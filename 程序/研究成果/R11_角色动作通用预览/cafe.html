@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>旧版固定席位排演室 · R11</title>
+  <link rel="stylesheet" href="/cafe.css">
+  <script type="module" src="/vendor/model-viewer.js"></script>
+  <script type="module" src="/cafe-room.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div><p class="eyebrow">R11 · 角色动作通用预览</p><h1>旧版固定席位排演室</h1></div>
+      <!--workbench-cafe-->
+      <a class="back" href="/">返回动作室</a>
+    </header>
+    <section class="workspace">
+      <div class="preview-card">
+        <div class="preview-head"><span>实时预览</span><span id="status" role="status">准备中…</span></div>
+        <p id="room-status" class="room-status" role="status" aria-live="polite"></p>
+        <div class="stage-wrap"><model-viewer id="stage" camera-controls interaction-prompt="none" loading="eager" shadow-intensity="0" exposure=".95" alt="咖啡厅排演室三维预览"></model-viewer><div id="loader" class="loader" aria-hidden="true">正在载入预览…</div></div>
+        <div class="timeline"><button id="play" type="button" disabled>播放</button><button id="reset" type="button" disabled>复位</button><input id="time" type="range" min="0" max="1" step="0.01" value="0" disabled aria-label="时间轴"><output id="readout">0.00 / 0.00 s</output></div>
+        <section id="floor-plan" class="floor-plan" aria-labelledby="floor-title" hidden>
+          <div class="floor-heading">
+            <h2 id="floor-title">房间布置</h2>
+            <div class="floor-tools">
+              <label class="floor-choice" for="floor-furniture">家具</label>
+              <select id="floor-furniture"></select>
+              <button id="floor-rotate" class="secondary" type="button">旋转 90°</button>
+            </div>
+          </div>
+          <p id="floor-help" class="floor-help">点地图摆放，或在地图上用方向键移动，每格 0.25 米。虚线表示定位点范围。</p>
+          <svg id="floor-map" tabindex="0" role="group" aria-label="家具摆位图" aria-describedby="floor-help"></svg>
+          <div class="floor-readout">
+            <p id="floor-feedback" class="feedback" role="status"></p>
+            <p id="floor-position"></p>
+          </div>
+        </section>
+      </div>
+      <aside class="controls" aria-label="排演室控制">
+        <section class="panel">
+          <div class="panel-title"><h2>演员编排</h2><span class="hint">已加载席位可独立选择</span></div>
+          <p class="hint free-edit-hint">位置、朝向可自由微调</p>
+          <div id="groups"></div>
+          <div class="add-furniture" hidden>
+            <select id="add-furniture" aria-label="选择要添加的家具"></select>
+            <button id="add-furniture-button" class="secondary" type="button">添加家具</button>
+          </div>
+          <div id="add-placement-note" hidden><p role="status"></p><button id="add-free" class="secondary" type="button">允许重叠，按自由摆位添加</button></div>
+        </section>
+        <section class="panel"><div class="panel-title"><h2>取景</h2></div><button id="reset-view" class="secondary" type="button" disabled>看全房间</button></section>
+        <section class="panel actions"><button id="save" class="primary" type="button" disabled>保存布局</button><p id="feedback" class="feedback" role="status"></p></section>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

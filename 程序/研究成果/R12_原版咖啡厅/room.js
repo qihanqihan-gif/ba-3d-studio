@@ -1,0 +1,1921 @@
+import { createLocalId } from '/shared/device-input.js';
+import {measureFootprint,corners,placeOnFloor,centerOf,placedPoint,levelOnFloor,horizontalSize,verticalSize} from './cafe-placement.js';
+import {createGalleryPicker} from './gallery.js';
+import {setTargetsVisible} from './room-visibility.js';
+import {createRacingRoomGroup,installRacingRoomPanel,racingRoles} from './room-racing.js';
+import {createPairedFurniture,installPairedFurniturePanel} from './room-paired-furniture.js';
+import {createCandidatePlacement} from './candidate-placement.js';
+import {createCandidateWander} from './candidate-wander.js';
+import {readGlobal,writeGlobal} from './global-settings.js';
+let placeHandles, candidatePlacement, candidateWander, placeCatalogFurniture;
+let placementConflict=null;
+let readCamera, frameRoom, panStage, applyCamera, bindPanKeys, setCameraLimit, constrainCameraTarget, bindCameraPanBounds;
+
+const el = id => document.getElementById(id);
+if (parent !== window && document.referrer && new URL(document.referrer).origin === location.origin) {
+  document.documentElement.toggleAttribute('data-workbench-embedded',true);
+  el('browse-victories').addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    parent.postMessage({type:'ba-browse-victories'}, location.origin);
+  });
+}
+const stage=el('stage'), map=el('map'), items=new Map();
+let scene, config, catalog, actors, kinds, selected, cast, busy=false, clock=0, playing=true, previous=0;
+let roomSpec, moveTarget=null, markerPoint, nextReadout=0, stageActive=true;
+let handleTarget=null, canScaleInstances=false;
+let placementDrag=null;
+const undoPlacements=new Map();
+const transformFields=['x','y','z','pitch','yaw','roll','scale','sx','sy','sz'];
+// Scene-instance scale is intentionally wider than the old 50–200% test range.
+// It changes only the outer placement group.  The effective per-axis value
+// remains bounded so a saved layout cannot create an unbounded render object.
+const instanceScaleMin=.05, instanceScaleMax=5;
+// Standing points in furniture-local metres; yaw faces into the entrance.
+// The bench set includes a table in front of the seat. Approach from its open side.
+const entrances={
+  desk:  {x:0,   z:.60, yaw:180},
+  bench: {x:.12, z:.63, yaw:180}
+};
+const visitorRadius=.18, walkSpeed=.75;
+const standingRadius=row=>visitorRadius*horizontalSize(row);
+let planWalk, walk=null;
+let autoSeat=null;
+const visitors=new Set(), manualActors=new Set();
+let visitDirty=false,autoWork=null,manualQueued=false,motionBusy=false,performances;
+let racingPanel,pairedPanel,roomSurfaces;
+let layoutRevision=0,savedLayoutRevision=0,transferringLayout=false;
+let objectOptions;
+
+function confirmUnsavedLayout(event){
+  if(transferringLayout){transferringLayout=false;return;}
+  event.preventDefault();
+  event.returnValue=true;
+}
+function markLayoutEdited(){
+  if(layoutRevision===savedLayoutRevision)window.addEventListener('beforeunload',confirmUnsavedLayout);
+  layoutRevision++;
+}
+function cue(type,actorId,itemId,reason,motion){
+  if((type==='seat-enter' || type==='cafe-reaction' || type==='actor-action') && !playing)return;
+  stage.dispatchEvent(new CustomEvent('r12:cue',{detail:{type,actorId,itemId,roomTime:clock,reason,motion}}));
+}
+const getJSON=async url=>{
+  const res=await fetch(url);
+  if (!res.ok) throw Error('无法读取 '+url+'（'+res.status+'）');
+  return res.json();
+};
+function setupCafeTabs(){
+  const tabs=[['cafe-tab-object','object-body'],['cafe-tab-surfaces','room-surfaces'],['cafe-tab-advanced','room-tools']];
+  const activate=id=>{
+    for(const [button,panel] of tabs){
+      const b=el(button), target=el(panel);
+      if(!b)continue;
+      const active=b.id===id;
+      b.setAttribute('aria-selected',String(active));
+      b.tabIndex=active?0:-1;
+      if(target)target.hidden=panel==='room-tools' ? id==='cafe-tab-object' : !active;
+      if(target && panel==='room-surfaces' && active)target.open=true;
+      if(panel==='room-tools' && target)target.dataset.cafeTab=id==='cafe-tab-advanced'?'advanced':'surfaces';
+    }
+    const placement=el('placement');
+    if(placement)placement.hidden=id!=='cafe-tab-surfaces';
+    document.querySelector('.room-selection').hidden=id!=='cafe-tab-object';
+    if(id==='cafe-tab-object' && el('inventory')?.open)el('inventory').open=false;
+  };
+  for(const [button] of tabs){
+    const b=el(button);if(!b)continue;
+    b.onclick=()=>activate(button);
+    b.onkeydown=e=>{
+      if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+      e.preventDefault();
+      const i=tabs.findIndex(x=>x[0]===button),next=tabs[(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length][0];
+      activate(next);el(next)?.focus();
+    };
+  }
+  activate('cafe-tab-object');
+  return activate;
+}
+const modelLoads=new Set();
+let roomStatus={text:'正在打开咖啡厅…',error:false,loading:true};
+let startupFailed=false;
+function renderStatus(){
+  const loading=startupFailed?null:[...modelLoads].at(-1);
+  const current=loading??roomStatus;
+  const status=el('status');
+  const label=el('status-text');
+  const meter=el('model-progress');
+  if(label.textContent!==current.text)label.textContent=current.text;
+  status.dataset.error=String(current.error);
+  status.dataset.loading=String(current.loading);
+  meter.hidden=!loading;
+  if(current.value===undefined)meter.removeAttribute('value');
+  else meter.value=current.value;
+}
+function message(text,error=false,loading=false){
+  roomStatus={text,error,loading};
+  renderStatus();
+}
+function trackModelProgress(viewer,source,name){
+  const prefix='正在载入'+name+'… ';
+  const current={text:prefix+'等待模型数据',error:false,loading:true};
+  modelLoads.add(current);
+  renderStatus();
+  let preparing=false;
+  let hasData=false;
+  const start=performance.now();
+  const resourceURL=new URL(source);
+  resourceURL.hash='';
+  const completedRead=entry=>entry.startTime>=start && entry.responseEnd>0;
+  function prepare(){
+    preparing=true;
+    current.text=prefix+'正在准备模型';
+    current.value=undefined;
+    renderStatus();
+  }
+  // model-viewer 4.1.0 reports a combined value including the environment.
+  // A transfer with no known size can report one model update on its first
+  // chunk. Require another model update while the resource is still arriving.
+  function progress({detail}){
+    const value=detail?.totalProgress;
+    if(preparing || detail?.reason!=='model-load' || !(value>0 && value<1))return;
+    if(performance.getEntriesByName(resourceURL.href,'resource').some(completedRead)){prepare();return;}
+    if(hasData){
+      const phase=/^https?:$/.test(resourceURL.protocol)?'正在下载模型':'正在读取模型';
+      current.text=prefix+phase+' · 综合加载进度';
+      current.value=value;
+    }else{
+      hasData=true;
+      current.text=prefix+'正在读取模型数据';
+    }
+    renderStatus();
+  }
+  // A completed resource read also identifies preparation when total size
+  // is unknown or before the loader reports its next preparation milestone.
+  let observer;
+  if(window.PerformanceObserver?.supportedEntryTypes?.includes('resource')){
+    observer=new PerformanceObserver(list=>{
+      if(list.getEntriesByName(resourceURL.href).some(completedRead))prepare();
+    });
+    observer.observe({type:'resource'});
+  }
+  viewer.addEventListener('before-render',prepare,{once:true});
+  viewer.addEventListener('progress',progress);
+  return ()=>{
+    viewer.removeEventListener('before-render',prepare);
+    viewer.removeEventListener('progress',progress);
+    observer?.disconnect();
+    modelLoads.delete(current);
+    renderStatus();
+  };
+}
+const failedLoads=new Map();
+async function open(viewer,url,name){
+  const attempt=failedLoads.get(url)??0;
+  // model-viewer remembers rejected loads by full URL. A fragment retries the
+  // loader while preserving the HTTP resource URL and its version validator.
+  const source=new URL(url,document.baseURI);
+  if(attempt)source.hash+='r12-retry-'+attempt;
+  const stopProgress=name?trackModelProgress(viewer,source,name):null;
+  try{
+    await new Promise((resolve,reject)=>{
+      function loaded(){viewer.removeEventListener('error',failed);resolve();}
+      function failed(){
+        viewer.removeEventListener('load',loaded);
+        if((failedLoads.get(url)??0)===attempt)failedLoads.set(url,attempt+1);
+        reject(Error('无法加载 '+url));
+      }
+      viewer.addEventListener('load',loaded,{once:true});
+      viewer.addEventListener('error',failed,{once:true});
+      viewer.src=source.href;
+    });
+  }finally{stopProgress?.();}
+  const symbol=Object.getOwnPropertySymbols(viewer).find(s=>s.description==='scene');
+  if (!viewer[symbol]?.model) throw Error('查看器没有返回房间模型');
+  return viewer[symbol];
+}
+async function loadModel(url,name){
+  const viewer=document.createElement('model-viewer');
+  viewer.className='loader';viewer.loading='eager';viewer.setAttribute('aria-hidden','true');
+  document.body.append(viewer);
+  try{
+    const modelScene=await open(viewer,url,name);
+    return {model:modelScene.model,mixer:modelScene.mixer,animations:modelScene.animations,animationsByName:modelScene.animationsByName,releaseLoader:()=>viewer.remove()};
+  }catch(error){viewer.remove();throw error;}
+}
+const frame=()=>{
+  frameRoom(stage,config);
+  // The camera component applies the programmatic overview on its next
+  // render. Refresh the selected object's screen handles after that render.
+  if(placeHandles)requestAnimationFrame(()=>requestAnimationFrame(updateMarker));
+};
+const cameraPose=()=>readCamera(stage);
+const restoreCamera=pose=>applyCamera(stage,pose);
+const panCamera=(side,forward)=>panStage(stage,config.step,side,forward,config);
+function bounds(row, footprint) {
+  let pts;
+  const low=footprint.minY, high=footprint.maxY;
+  if(!(row.pitch || row.roll)){
+    pts=corners(row,footprint);
+    const sy=verticalSize(row), y=row.y??0;
+    return {minX:Math.min(...pts.map(p=>p.x)),maxX:Math.max(...pts.map(p=>p.x)),
+      minZ:Math.min(...pts.map(p=>p.z)),maxZ:Math.max(...pts.map(p=>p.z)),minY:y+low*sy,maxY:y+high*sy};
+  }
+  pts=[];
+  for(const x of [footprint.minX,footprint.maxX])for(const y of [low,high])for(const z of [footprint.minZ,footprint.maxZ])
+    pts.push(placedPoint(row,x,y,z));
+  return {minX:Math.min(...pts.map(p=>p.x)),maxX:Math.max(...pts.map(p=>p.x)),
+          minY:Math.min(...pts.map(p=>p.y)),maxY:Math.max(...pts.map(p=>p.y)),
+          minZ:Math.min(...pts.map(p=>p.z)),maxZ:Math.max(...pts.map(p=>p.z))};
+}
+function isWallItem(row){
+  return row && kinds?.get(row.kind)?.placementLayer==='wall';
+}
+function wallSide(row){return row.yaw===90?'left':'right';}
+function onWall(row,side){
+  const f=config.floor, inset=.008;
+  return side==='left'
+    ? {...row,z:f.minZ+inset,yaw:90,pitch:0,roll:0}
+    : {...row,x:f.maxX-inset,yaw:0,pitch:0,roll:0};
+}
+function findWallSpace(row,footprint){
+  const f=config.floor,step=config.step;
+  const heights=[3.5,2.5,4.5,1.5,5.5,.5,6.5].map(n=>n*step);
+  for(const side of ['right','left']){
+    const axis=side==='left'?'x':'z';
+    const min=side==='left'?f.minX:f.minZ;
+    const max=side==='left'?f.maxX:f.maxZ;
+    const center=(min+max)/2;
+    const positions=Array.from({length:Math.ceil((max-min)/step)},(_,i)=>min+(i+.5)*step)
+      .sort((a,b)=>Math.abs(a-center)-Math.abs(b-center));
+    for(const y of heights)for(const along of positions){
+      const candidate=onWall({...row,y,[axis]:along},side);
+      if(!fit(candidate,footprint))return candidate;
+    }
+  }
+  throw Error('当前墙面没有放得下这件墙饰的位置。');
+}
+function isFloorRug(row){
+  return kinds.get(row.kind)?.placementLayer==='rug' && levelOnFloor(row);
+}
+function fit(row, footprint) {
+  const a=bounds(row,footprint), f=config.floor, eps=1e-6;
+  if(isWallItem(row)){
+    const left=wallSide(row)==='left';
+    const edge=left ? a.minX<f.minX-eps||a.maxX>f.maxX+eps : a.minZ<f.minZ-eps||a.maxZ>f.maxZ+eps;
+    if(edge || a.minY < -eps || a.maxY > 7*config.step+eps)return '墙饰超出墙面。';
+    const mounted=onWall(row,wallSide(row));
+    if(Math.abs(row.x-mounted.x)>eps || Math.abs(row.z-mounted.z)>eps ||
+       row.yaw!==mounted.yaw || row.pitch || row.roll)return '墙饰需沿墙面摆放。';
+  }else if (a.minX<f.minX-eps||a.maxX>f.maxX+eps||a.minZ<f.minZ-eps||a.maxZ>f.maxZ+eps) return '家具超出地板。';
+  for (const it of items.values()){
+    if(it.row.id===row.id || isFloorRug(row)!==isFloorRug(it.row))continue;
+    const b=bounds(it.row,it.footprint);
+    if(a.maxY>b.minY+eps&&b.maxY>a.minY+eps&&a.maxX>b.minX+eps&&b.maxX>a.minX+eps&&a.maxZ>b.minZ+eps&&b.maxZ>a.minZ+eps)
+      return '与「'+kinds.get(it.row.kind).name+'」重叠。';
+  }
+  return '';
+}
+function findSpace(row,footprint){
+  if(isWallItem(row))return findWallSpace(row,footprint);
+  const f=config.floor,step=config.step,points=[];
+  for(let ix=Math.ceil(f.minX/step);ix<=Math.floor(f.maxX/step);ix++){
+    for(let iz=Math.ceil(f.minZ/step);iz<=Math.floor(f.maxZ/step);iz++)
+      points.push({x:ix*step,z:iz*step});
+  }
+  points.sort((a,b)=>Math.hypot(a.x-row.x,a.z-row.z)-Math.hypot(b.x-row.x,b.z-row.z));
+  for(const yaw of [row.yaw,(row.yaw+90)%360])for(const p of points){
+    const next={...row,...p,yaw};
+      if(!fit(next,footprint)){
+        const area=bounds(next,footprint);
+        if(isFloorRug(next) || !(cast?.rows()??[]).some(a=>standingInArea(a,area)))return next;
+      }
+  }
+  throw Error('当前房间没有放得下这件家具的空位。');
+}
+function actorArea(actor){
+  const customSize=['sx','sy','sz'].some(k=>Math.abs((actor.scale??1)*(actor[k]??1)-1)>1e-6);
+  if(actor.id && (customSize || actor.pitch || actor.roll)){
+    const footprint=cast?.actorFootprint(actor.id);
+    if(footprint)return bounds(actor,footprint);
+  }
+  const r=standingRadius(actor),y=actor.y??0;
+  return {minX:actor.x-r,maxX:actor.x+r,minZ:actor.z-r,maxZ:actor.z+r,minY:y,maxY:y+verticalSize(actor)};
+}
+function overlapVolume(a,b){
+  const dx=Math.min(a.maxX,b.maxX)-Math.max(a.minX,b.minX);
+  const dy=Math.min(a.maxY,b.maxY)-Math.max(a.minY,b.minY);
+  const dz=Math.min(a.maxZ,b.maxZ)-Math.max(a.minZ,b.minZ);
+  return dx>1e-6 && dy>1e-6 && dz>1e-6 ? dx*dy*dz : 0;
+}
+function standingInArea(actor,area){
+  return overlapVolume(actorArea(actor),area)>0;
+}
+function actorPlacementError(row,previous){
+  const next=actorArea(row), old=actorArea(previous), floor=config.floor;
+  // An older layout can already protrude. Moving away in small drags must work.
+  for(const side of ['minX','maxX','minZ','maxZ']){
+    const sign=side.startsWith('min')?-1:1;
+    if(sign*(next[side]-floor[side])>Math.max(0,sign*(old[side]-floor[side]))+1e-6)
+      return '演员已到达地板边缘。';
+  }
+  for(const it of items.values()){
+    if(isFloorRug(it.row))continue;
+    const area=bounds(it.row,it.footprint);
+    if(overlapVolume(next,area)>overlapVolume(old,area)+1e-9)
+      return '这里已有家具，请选一块空地。';
+  }
+  return '';
+}
+async function prepare(row, instanceModel){
+  const world=new scene.model.constructor();
+  world.name='R12_'+row.id;world.visible=false;scene.model.add(world);
+  let group, child;
+  try{
+    const cfg=kinds.get(row.kind);
+    if(cfg.racing && cast && row.racingSeats){
+      group=await createRacingRoomGroup({world,seats:row.racingSeats,loadModel,getJSON});
+    }else if(cfg.pairedRoles && cast && row.groupSeats){
+      const seatModels=cfg.allowRetarget ? Object.fromEntries(Object.entries(row.groupSeats)
+        .map(([role,id])=>[role,cast.seatCandidate(id)])) : {};
+      group=await createPairedFurniture({world,definition:cfg,seats:row.groupSeats,loadModel,seatModels});
+    }else if(instanceModel || row.actor){
+      const {createCafeGroup}=await import('./cafe-group.js');
+      group=await createCafeGroup({world,stageScene:scene,sceneId:row.kind,actorId:instanceModel?.id??row.actor,
+        catalog,library:instanceModel?[instanceModel]:actors,loadModel,getJSON});
+      if(cfg.idleTimeline)group.setMode('interaction');
+      if(instanceModel){
+        try { group.inspect(); }
+        catch { throw Error(instanceModel.name+' 的席位姿势无法读取。请核对骨盆、头与左右手的 BA 骨架映射。'); }
+      }
+    }else{
+      child=await loadModel(cfg.furniture,cfg.name);child.mixer.stopAllAction();world.add(child.model);
+      if(cfg.placementLayer==='rug')child.model.traverse(node=>{
+        if(!node.isMesh || !node.material)return;
+        // The source rug is almost coplanar with the tiled floor. Bias its
+        // raster depth only, keeping measured bounds and instance pose exact.
+        for(const material of [node.material].flat()){
+          material.polygonOffset=true;
+          material.polygonOffsetFactor=-1;
+          material.polygonOffsetUnits=-4;
+        }
+      });
+    }
+    const footprint=group ? group.footprint : measureFootprint(child.model,world);
+    if(!footprint)throw Error('该家具没有可用的地面轮廓');
+    return {world,group,row,footprint,seatStart:clock-(row.seatTime??0),dispose(){group?.dispose();child?.releaseLoader();world.removeFromParent();}};
+  }catch(error){group?.dispose();child?.releaseLoader();world.removeFromParent();throw error;}
+}
+function setFurnitureVisibility(it,visible){
+  if(it.group){
+    // cafe-group marks only the furniture meshes, leaving the seated actor
+    // and its interaction effects alive while the furniture is hidden.
+    const targets=[];
+    it.world.traverse(node=>{if(node.isMesh && node.userData.cafeFurnitureGeometry)targets.push(node);});
+    setTargetsVisible(targets,visible);
+    return;
+  }
+  it.world.visible=visible;
+}
+function position(it){
+  placeOnFloor(it.world,it.row,config.floorY??0);
+  it.group?.sample(seatTime(it));
+  // Hidden furniture remains in the layout and selectable from the object
+  // list; only its rendered instance is suppressed.
+  it.world.visible=true;
+  setFurnitureVisibility(it,!it.row.hidden);
+  scene.queueRender();
+}
+function seatTime(it){
+  if(!it.group || it.row.seatPaused)return it.row.seatTime??0;
+  return Math.max(0,clock-it.seatStart);
+}
+function setSeatPlaying(it,on,elapsed=seatTime(it)){
+  it.group.sample(elapsed);
+  it.row.seatTime=elapsed;it.row.seatPaused=!on;it.seatStart=clock-elapsed;
+  if(!on)for(const id of occupiedActors(it.row))cue('seat-pause',id,it.row.id);
+  controls();scene.queueRender();requestTick();
+}
+async function install(row, search=false, instanceModel=null,focus=true,beforeCommit=null){
+  const it=await prepare(row,instanceModel);
+  try{
+    if(search)it.row=findSpace(row,it.footprint);
+    const conflict=fit(it.row,it.footprint);
+    if(conflict)throw Error(conflict);
+    if(beforeCommit)await beforeCommit();
+    position(it);
+  }catch(error){it.dispose();throw error;}
+  items.get(row.id)?.dispose();items.set(row.id,it);
+  if(focus){cast?.deselect();selected=row.id;}
+  navigationChanged();requestTick();
+}
+async function installEdited(...args){
+  await install(...args);
+  markLayoutEdited();
+}
+const explicitSeats=row=>row.racingSeats??row.groupSeats;
+const occupiedActors=row=>explicitSeats(row)?Object.values(explicitSeats(row)):row.occupant?[row.occupant]:[];
+async function occupy(it,id,assertActive){
+  const model=cast.seatCandidate(id);
+  if(!model || !kinds.get(it.row.kind)?.donor || it.row.actor
+    || [...items.values()].some(other=>occupiedActors(other.row).includes(id) && other!==it)
+    || (it.row.occupant && (it.row.occupant!==id || it.group)))throw Error('演员或席位已被占用，无法入席。');
+  await install({...it.row,occupant:id,seatTime:it.row.seatTime??0},false,model,autoSeat?.phase!=='walking',assertActive);
+  cast.setSeat(id,it.row.id);
+}
+async function assignGroupSeats(it,selection,restore=false,beforeCommit=null){
+  const definition=it && kinds.get(it.row.kind);
+  const roles=definition?.racing?racingRoles:definition?.pairedRoles;
+  if(!roles)throw Error('请选择房内多人互动家具。');
+  const field=definition.racing?'racingSeats':'groupSeats';
+  const seats=Object.fromEntries(Object.entries(selection).filter(([,id])=>id));
+  const previous=occupiedActors(it.row);
+  const next=Object.values(seats);
+  if(definition.pairedRoles && next.length && next.length!==Object.keys(roles).length)
+    throw Error('请选齐原班演员，再应用席位。');
+  for(const [role,id] of Object.entries(seats)){
+    const actor=cast.row(id);
+    const replaceable=definition.allowRetarget && cast.seatCandidate(id)?.url;
+    if(!actor || !roles[role] || (!replaceable && actor.model!==roles[role].model) || (actor.seatId && actor.seatId!==it.row.id)
+      || [...items.values()].some(other=>other!==it && occupiedActors(other.row).includes(id)))
+      throw Error(definition.allowRetarget?'请选择一位能入席且空闲的演员。':'席位只接受对应造型的空闲演员。');
+  }
+  if(new Set(next).size!==next.length)throw Error('同一演员只能占一个席位。');
+  if(!restore && next.length===previous.length &&
+    Object.entries(seats).every(([role,id])=>explicitSeats(it.row)?.[role]===id))return;
+  if(!restore)for(const id of next)if(!previous.includes(id))await manualActor(id);
+  const keptTime=restore ? it.row.seatTime??0 : definition.pairedRoles && it.group ? seatTime(it) : 0;
+  const {racingSeats,groupSeats,seatTime:oldTime,seatPaused,...row}=it.row;
+  await install(next.length?{...row,[field]:seats,seatTime:keptTime,seatPaused:seatPaused??false}:row,
+    false,null,!restore,beforeCommit);
+  for(const id of previous)if(!next.includes(id)){
+    cast.setSeat(id,null);manualActors.delete(id);cue('seat-leave',id,row.id);
+  }
+  for(const id of next){
+    cast.setSeat(id,row.id);
+    if(!restore && !previous.includes(id))cue('seat-enter',id,row.id);
+  }
+  if(!restore)markLayoutEdited();
+}
+async function restoreSeats(){
+  const failures=[];
+  for(const it of items.values()){
+    if(explicitSeats(it.row) && !it.group){
+      try{await assignGroupSeats(it,explicitSeats(it.row),true);}
+      catch(error){
+        const actors=occupiedActors(it.row);
+        delete it.row.racingSeats;delete it.row.groupSeats;delete it.row.seatTime;delete it.row.seatPaused;
+        for(const id of actors)cast.setSeat(id,null);
+        failures.push(kinds.get(it.row.kind).name+'席位暂无法恢复。'+error.message);
+      }
+      continue;
+    }
+    const id=it.row.occupant;
+    if(!id || it.group || !cast.seatCandidate(id))continue;
+    try{await occupy(it,id);}
+    catch(error){
+      // Keep the actor available when its rig cannot bind; the old on-disk layout is untouched.
+      delete it.row.occupant;delete it.row.seatTime;
+      cast.setSeat(id,null);
+      failures.push(kinds.get(it.row.kind).name+'恢复入席失败，演员已回到原位。'+error.message);
+    }
+  }
+  return failures;
+}
+function walkGoal(row,radius=visitorRadius){
+  const entry=entrances[row.kind];
+  const scale=row.scale??1, yaw=(entry.yaw+row.yaw)%360;
+  const clearance=Math.max(0,radius-visitorRadius*scale*(row.sz??1));
+  const goal=placedPoint(row,entry.x,0,entry.z);
+  return {x:goal.x-clearance*Math.sin(yaw*Math.PI/180),z:goal.z-clearance*Math.cos(yaw*Math.PI/180),yaw};
+}
+function walkTick(delta){
+  if(!walk || walk.done)return;
+  // Only advance by time we can visibly animate after a rendering stall.
+  const dt=Math.min(delta,.1);
+  walk.elapsed+=dt;
+  const next=walk.points[walk.next],dx=next?next.x-walk.x:0,dz=next?next.z-walk.z:0;
+  const distance=Math.hypot(dx,dz);
+  const heading=distance>1e-7?Math.atan2(dx,dz)*180/Math.PI:walk.goal.yaw;
+  const turn=((heading-walk.yaw+540)%360)-180;
+  walk.yaw=(walk.yaw+Math.sign(turn)*Math.min(Math.abs(turn),dt*420)+360)%360;
+  if(next){
+    const alignment=Math.max(0,Math.cos((heading-walk.yaw)*Math.PI/180));
+    const travel=walkSpeed*dt*alignment;
+    if(distance<=travel+1e-7){walk.x=next.x;walk.z=next.z;walk.next++;}
+    else {walk.x+=dx*travel/distance;walk.z+=dz*travel/distance;}
+  }
+  cast.walkPose(walk.actorId,walk,walk.elapsed);
+  if(!next && Math.abs(turn)<=dt*420){
+    walk.done=true;
+    walk.resolve(true);
+  }
+}
+function openEntrance(it){
+  return it && entrances[it.row.kind] && levelOnFloor(it.row) && !it.row.occupant && !it.row.actor;
+}
+function walkContext(id){
+  const free=cast.rows(),start=free.find(a=>a.id===id),height=verticalSize(start);
+  const obstacles=[];
+  for(const {row,footprint} of items.values()){
+    if(isFloorRug(row))continue;
+    const area=bounds(row,footprint);
+    if(area.maxY<0 || area.minY>height)continue;
+    if(row.pitch || row.roll){obstacles.push(area);continue;}
+    const sx=(row.scale??1)*(row.sx??1),sz=(row.scale??1)*(row.sz??1);
+    obstacles.push({originX:row.x,originZ:row.z,yaw:row.yaw,minX:footprint.minX*sx,maxX:footprint.maxX*sx,
+      minZ:footprint.minZ*sz,maxZ:footprint.maxZ*sz});
+  }
+  for(const a of free){
+    const r=standingRadius(a);
+    if(a.id!==id && (a.y??0)<=height && (a.y??0)+verticalSize(a)>=0)
+      obstacles.push({minX:a.x-r,maxX:a.x+r,minZ:a.z-r,maxZ:a.z+r});
+  }
+  return {start,floor:config.floor,obstacles,step:config.step/2,radius:standingRadius(start)};
+}
+function seatRoute(it,context){
+  const goal=walkGoal(it.row,context.radius), points=planWalk({...context,goal});
+  return points ? {start:context.start,goal,points} : null;
+}
+async function walkToSeat(it,id,planned){
+  if(!openEntrance(it))throw Error('请选择空席与一位自由演员。');
+  const name=kinds.get(it.row.kind).name;
+  const route=planned??seatRoute(it,walkContext(id));
+  if(!route)throw Error('走不到「'+name+'」。请在俯视图的橙色圆环处留出入口，检查沿途和演员脚下是否有空地。');
+  const {start,goal,points}=route;
+  cast.startWalk(id);
+  let seated=false,stopSent=false;
+  try{
+    const arrival=new Promise((resolve,reject)=>{
+      walk={actorId:id,itemId:it.row.id,goal,points,next:1,x:start.x,z:start.z,yaw:start.yaw,
+        elapsed:0,done:false,resolve,reject};
+    });
+    controls();message('正走向「'+name+'」。');requestTick();cue('walk-start',id,it.row.id);
+    const arrived=await arrival;
+    cue('walk-stop',id,it.row.id,arrived?'arrived':'cancelled');stopSent=true;
+    if(!arrived){message('行走已取消，演员已回到起点。');return;}
+    controls();
+    await occupy(it,id);seated=true;cue('seat-enter',id,it.row.id);
+    message('已到达「'+name+'」并入席。');
+    return true;
+  }finally{
+    if(!stopSent)cue('walk-stop',id,it.row.id,'interrupted');
+    walk=null;
+    cast.finishWalk(id,seated?goal:null);
+    scene.queueRender();
+  }
+}
+function cancelWalk(){
+  if(walk && !walk.done){walk.done=true;walk.resolve(false);}
+}
+function finishSeatChoice(id){
+  cast.endSeatWait(id);
+  visitors.delete(id);
+  if(autoSeat?.actorId===id)autoSeat=null;
+}
+async function manualActor(id){
+  candidateWander?.interrupt(id);
+  const previous={manual:manualActors.has(id),visiting:visitors.has(id)};
+  manualActors.add(id);
+  if(autoWork && walk?.actorId===id){
+    cancelWalk();await autoWork;
+  }
+  finishSeatChoice(id);
+  return previous;
+}
+function rollbackActor(id,previous){
+  if(previous.manual)return;
+  manualActors.delete(id);
+  if(previous.visiting && cast.canWalk(id)){
+    cast.startSeatWait(id);visitors.add(id);navigationChanged();
+  }
+}
+// Furniture and standing actors can change a route. Coalesce edits while the
+// room is busy and evaluate again after it unlocks; idle animation changes no routes.
+function navigationChanged(){
+  candidateWander?.invalidate();
+  if(performances)queueMicrotask(()=>performances.update(motionBusy || (busy && !canInterruptWalk())));
+  if(!visitors.size)return;
+  visitDirty=true;
+  if(!busy && !manualQueued)queueMicrotask(checkAutoSeat);
+}
+function checkAutoSeat(){
+  if(!playing || busy || motionBusy || autoWork || manualQueued || document.hidden || !visitDirty || !visitors.size)return;
+  visitDirty=false;
+  const entrancesInRoom=[...items.values()].filter(it=>entrances[it.row.kind] && levelOnFloor(it.row)),empty=entrancesInRoom.filter(openEntrance);
+  let best=null, shortest=Infinity;
+  for(const id of visitors){
+    const context=walkContext(id);
+    if(!context.start || manualActors.has(id)){finishSeatChoice(id);continue;}
+    for(const it of empty){
+      const route=seatRoute(it,context);
+      if(!route)continue;
+      let length=0;
+      for(let i=1;i<route.points.length;i++){
+        const a=route.points[i-1], b=route.points[i];
+        length+=Math.hypot(b.x-a.x,b.z-a.z);
+      }
+      if(length<shortest-1e-6){shortest=length;best={it,route,id};}
+    }
+  }
+  if(!best){
+    const id=visitors.values().next().value;
+    autoSeat=id?{actorId:id,phase:'waiting',name:cast.actorName(id),
+      reason:empty.length?'有 '+empty.length+' 个空席，通往入口的路被挡住了。':entrancesInRoom.length?'可步行入席的位置都有人。':'请先摆入白子课桌或晴奈长椅。'}:null;
+    autoSeatControls();return;
+  }
+  const {id,it,route}=best;
+  autoSeat={actorId:id,name:cast.actorName(id),phase:'walking',destination:kinds.get(it.row.kind).name};
+  autoWork=action(async()=>{
+    try{
+      await walkToSeat(it,id,route);
+      if(cast.row(id)?.seatId || manualActors.has(id) || !visitors.has(id))finishSeatChoice(id);
+      else cast.startSeatWait(id);
+    }catch(error){finishSeatChoice(id);throw error;}
+  }).finally(()=>{
+    autoWork=null;autoSeat=null;autoSeatControls();navigationChanged();
+  });
+}
+function canInterruptWalk(){return autoSeat?.phase==='walking' && walk && !walk.done;}
+function startVisitors(){
+  if(busy || visitors.size)return;
+  for(const a of cast.choices()){
+    if(a.seatId || manualActors.has(a.id) || cast.performance(a.id) || !cast.canWalk(a.id))continue;
+    try{cast.startSeatWait(a.id);visitors.add(a.id);}catch(error){message(error.message,true);}
+  }
+  if(!visitors.size){message('暂无可找座的自由访客。正在演出或缺少咖啡厅走路片段的演员会留在原处。');return;}
+  autoSeatControls();navigationChanged();requestTick();
+}
+function autoSeatControls(){
+  el('visit').disabled=!cast || busy || visitors.size>0;
+  el('visit').setAttribute('aria-pressed',String(visitors.size>0));
+  el('visiting').hidden=!visitors.size;
+  el('auto-seat-state').textContent=autoSeat?autoSeat.name+(autoSeat.phase==='waiting'?'正在等座。'+autoSeat.reason:'正在走向「'+autoSeat.destination+'」。'):'正在检查可达空席。';
+}
+function seatControls(it){
+  const panel=el('seat-controls'),list=el('seat-instance'),prior=list.value;
+  panel.hidden=!it || !kinds.get(it.row.kind)?.donor;
+  if(panel.hidden)return;
+  const id=it.row.occupant, choices=cast?.choices()??[];
+  const available=choices.filter(a=>!a.seatId || a.id===id);
+  list.replaceChildren(...available.map(a=>new Option(a.name,a.id)));
+  if(id && !available.length)list.add(new Option('等待关联原模型',id));
+  if(available.some(a=>a.id===prior))list.value=prior;
+  const blocked=Boolean(id || it.row.actor);
+  list.disabled=(busy&&!canInterruptWalk())||!available.length;
+  el('seat-enter').disabled=list.disabled||blocked;
+  el('seat-walk').hidden=!entrances[it.row.kind];
+  updateWalkButton(it);
+  el('walk-cancel').hidden=!walk || walk.done || autoSeat?.phase==='walking';
+  el('seat-leave').disabled=busy||!id;
+  el('seat-state').textContent=walk?.itemId===it.row.id?'访客正在前往这处席位。':id&&!it.group?'已为待找回的演员保留席位。':'';
+}
+function updateWalkButton(it){
+  const list=el('seat-instance'),button=el('seat-walk');
+  button.disabled=list.disabled||Boolean(it.row.actor||it.row.occupant)||!levelOnFloor(it.row)||!cast?.canWalk(list.value);
+  button.title=levelOnFloor(it.row)?'让可步行的地面演员走向入口':'将家具落地摆正后可步行入席，当前可直接出演';
+}
+function placementState(kind,id){
+  const row=kind==='actor'?cast?.row(id):kind==='item'?items.get(id)?.row:null;
+  return row?placementStateValues(row):null;
+}
+function placementKey(kind,id){return kind+':'+id;}
+function samePlacement(a,b){return Boolean(a&&b)&&transformFields.every(key=>a[key]===b[key]);}
+function recordPlacementEdit(kind,id,before,after=placementState(kind,id)){
+  const key=placementKey(kind,id);
+  if(placementDrag?.key===key)return;
+  const transform=placementStateValues(before);
+  if(samePlacement(transform,after))return;
+  undoPlacements.set(key,{kind,id,transform});
+  markLayoutEdited();
+  updateUndoButton();
+}
+function placementStateValues(row){
+  return Object.fromEntries(transformFields.map(key=>[key,row[key]??({y:0,pitch:0,roll:0,scale:1,sx:1,sy:1,sz:1}[key]??row[key])]));
+}
+function updateUndoButton(){
+  const button=el('undo-placement');if(!button)return;
+  const actor=cast?.current(),kind=actor?'actor':selected?'item':null,id=actor?.id??selected;
+  const record=kind&&undoPlacements.get(placementKey(kind,id));
+  button.hidden=undoPlacements.size===0;
+  button.disabled=!record||busy||motionBusy;
+  button.textContent=record?'还原上次摆位':'选择可还原的对象';
+  button.title=record?'将当前对象还原到上次有效摆位前；若受碰撞等规则阻止，会保留当前位置。':'从上方对象列表选择有摆位记录的演员或家具。';
+}
+function onPlacementDragStart(event){
+  const id=event.detail?.id;if(typeof id!=='string')return;
+  const actor=cast?.row(id),kind=actor?'actor':items.has(id)?'item':null;
+  if(!kind)return;
+  const key=placementKey(kind,id),previous=undoPlacements.get(key);
+  placementDrag={kind,id,key,before:placementStateValues(actor??items.get(id).row),
+    previousUndo:previous?{...previous,transform:{...previous.transform}}:null};
+}
+function onPlacementDragEnd(event){
+  placementConflict=null;
+  updateMarker();
+  const drag=placementDrag;if(!drag||event.detail?.id!==drag.id)return;
+  const after=placementState(drag.kind,drag.id);
+  if(event.detail?.cancelled){
+    if(samePlacement(drag.before,after)){
+      if(drag.previousUndo)undoPlacements.set(drag.key,drag.previousUndo);else undoPlacements.delete(drag.key);
+      message('已取消拖动。');
+    }else{
+      try{
+        applyTransform(drag.kind,drag.id,drag.before);
+        if(drag.previousUndo)undoPlacements.set(drag.key,drag.previousUndo);else undoPlacements.delete(drag.key);
+        message('已取消拖动并恢复到起点。');
+      }catch(error){
+        undoPlacements.set(drag.key,{kind:drag.kind,id:drag.id,transform:drag.before});
+        markLayoutEdited();
+        message('取消拖动未能恢复到起点；可用“还原上次摆位”恢复。'+error.message,true);
+      }
+    }
+    placementDrag=null;
+    controls();
+    return;
+  }
+  placementDrag=null;
+  if(after&&!samePlacement(drag.before,after)){
+    undoPlacements.set(drag.key,{kind:drag.kind,id:drag.id,transform:drag.before});
+    markLayoutEdited();
+  }
+  updateUndoButton();
+}
+function undoPlacement(){
+  const actor=cast?.current(),kind=actor?'actor':selected?'item':null,id=actor?.id??selected;
+  if(!kind)return;
+  const key=placementKey(kind,id),record=undoPlacements.get(key);
+  if(!record)return;
+  try{
+    applyTransform(kind,id,record.transform);
+    undoPlacements.delete(key);
+    message('已还原该对象的上次摆位。');
+  }catch(error){message('无法还原摆位。'+error.message,true);}
+  controls();
+}
+function move(changes,id=selected){
+  const it=items.get(id);if(!it||busy)return;
+  let row={...it.row,...changes};
+  if(isWallItem(row))row=onWall(row,wallSide(row));
+  const conflict=fit(row,it.footprint);
+  if(conflict){showPlacementConflict(it,row);message('保持原位。'+conflict,true);return;}
+  const area=bounds(row,it.footprint),oldArea=bounds(it.row,it.footprint);
+  for(const actor of isFloorRug(row)?[]:cast.rows()){
+    const occupied=actorArea(actor);
+    if(overlapVolume(occupied,area)>overlapVolume(occupied,oldArea)+1e-9){
+      showPlacementConflict(it,row);
+      message('这里已有演员，请给演员留出空间。',true);return false;
+    }
+  }
+  recordPlacementEdit('item',id,it.row,placementStateValues(row));
+  placementConflict=null;
+  it.row=row;position(it);draw();message('摆位已更新。');
+  navigationChanged();return true;
+}
+function showPlacementConflict(item,row){
+  if(placementDrag?.id!==row.id || selected!==row.id)return;
+  placementConflict={...item,row};
+  updateMarker();
+}
+function keyOfSelection(){
+  return cast?.current()?'actor:'+cast.current().id:selected?'item:'+selected:'';
+}
+function setMoveMode(key){
+  moveTarget=key;
+  handleTarget=key;
+  el('move-mode').hidden=!key;
+  stage.classList.toggle('placing',Boolean(key));
+  updateMarker();
+}
+function updateMarker(){
+  const marker=el('selection-marker'),actor=cast?.current();
+  const item=actor?null:items.get(selected);
+  const conflict=Boolean(item && placementConflict?.row.id===item.row.id);
+  const footprintItem=conflict?placementConflict:item;
+  candidatePlacement?.update({item:isWallItem(footprintItem?.row)?null:footprintItem,conflict});
+  const row=actor?.seatId?items.get(actor.seatId)?.row:actor??item?.row;
+  const active=Boolean(handleTarget) && handleTarget===keyOfSelection() && !busy && !motionBusy && !actor?.seatId;
+  const local=active&&row?localPivot(row):null;
+  const pivot=local?placedPoint(row,local.x,local.y,local.z):null;
+  if(pivot)pivot.y+=config.floorY??0;
+  placeHandles?.(row,scene,pivot?.y??0,active,canScaleInstances,pivot);
+  if(!row || !scene.camera){marker.hidden=true;return;}
+  markerPoint??=scene.model.position.clone();
+  if(active){marker.hidden=true;return;}
+  markerPoint.set(row.x,(config.floorY??0)+(row.y??0)+.02,row.z);
+  scene.model.localToWorld(markerPoint).project(scene.camera);
+  const {x,y,z}=markerPoint;
+  marker.hidden=Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>1;
+  marker.style.left=(x+1)*50+'%';marker.style.top=(1-y)*50+'%';
+}
+function localPivot(row){
+  const item=items.get(row.id);
+  return item?centerOf(item.footprint):cast.pivot(row.id);
+}
+// Explicit instance IDs let the pointer and the connected AI edit the same layout.
+function applyTransform(kind,id,patch){
+  if(busy || motionBusy)throw Error('请等当前加载或入席完成。');
+  const actor=kind==='actor',row=actor?cast.row(id):kind==='item'?items.get(id)?.row:null;
+  if(!row)throw Error('场景中找不到指定实例。');
+  if(actor && row.seatId)throw Error('这位演员已入席，请调整所坐的家具或先退出互动。');
+  const fields=['x','y','z','pitch','yaw','roll','scale','sx','sy','sz'];
+  const changes={...patch},keys=Object.keys(changes);
+  if(!keys.length || keys.some(k=>!fields.includes(k) || !Number.isFinite(changes[k])))throw Error('摆位参数无效。');
+  for(const k of ['pitch','yaw','roll'])if(k in changes)changes[k]=((changes[k]%360)+360)%360;
+  const next={...row,...changes},s=next.scale??1;
+  if(Math.abs(next.y??0)>30)throw Error('高度范围为 −30 到 30 米。');
+  if(s<instanceScaleMin || s>instanceScaleMax || ['sx','sy','sz'].some(k=>s*(next[k]??1)<instanceScaleMin-1e-9 || s*(next[k]??1)>instanceScaleMax+1e-9))
+    throw Error('每轴大小范围为 5% 到 500%。');
+  if(actor)candidateWander?.interrupt(id);
+  if(!(actor?cast.move(changes,id):move(changes,id)))throw Error(roomStatus.text||'当前位置无法摆放。');
+  const selectedItem=items.get(selected),current=cast.current();
+  el('ground-object').hidden=!selectedItem || isWallItem(selectedItem.row) || levelOnFloor(selectedItem.row);
+  el('ground-actor').hidden=!current || current.seatId!=null || levelOnFloor(current);
+  if(selectedItem && entrances[selectedItem.row.kind])updateWalkButton(selectedItem);
+  return actor?cast.row(id):{...items.get(id).row};
+}
+function gizmoMove(changes){
+  const row=cast.current()??items.get(selected)?.row;
+  if(!row || busy || motionBusy)return false;
+  if(!cast.current() && isWallItem(row) && ['pitch','yaw','roll'].some(key=>key in changes)){
+    message('墙饰沿墙安装。请用「切换墙面」改变朝向。');
+    return false;
+  }
+  const next={...row,...changes};
+  if(['pitch','yaw','roll','scale','sx','sy','sz'].some(k=>k in changes)){
+    const c=localPivot(row),before=placedPoint(row,c.x,c.y,c.z),after=placedPoint(next,c.x,c.y,c.z);
+    const floorScale=levelOnFloor(row) && ['scale','sx','sy','sz'].some(k=>k in changes);
+    changes={...changes,x:row.x+before.x-after.x,y:floorScale?(row.y??0):(row.y??0)+before.y-after.y,z:row.z+before.z-after.z};
+  }
+  try{applyTransform(cast.current()?'actor':'item',row.id,changes);return true;}
+  catch(error){message(error.message,true);return false;}
+}
+function seatSizeNote(actor,seat){
+  const uniform=actor.scale??1,seatUniform=seat.scale??1;
+  const axes=['sx','sy','sz'];
+  if(axes.every(k=>Math.abs(uniform*(actor[k]??1)-seatUniform*(seat[k]??1))<1e-6))return '';
+  const sizes=axes.map(k=>Math.round(100*uniform*(actor[k]??1))+'%');
+  const label=sizes.every(v=>v===sizes[0])?sizes[0]:'宽 '+sizes[0]+'、高 '+sizes[1]+'、深 '+sizes[2];
+  return ' · 随家具大小，离席恢复'+label;
+}
+function bindTransformPanel(){
+  const panel=el('transform-panel'), fields=el('transform-fields'), feedback=el('transform-feedback');
+  const inputs=[...fields.querySelectorAll('input[data-field]')];
+  const scaleAxis={scaleX:'sx',scaleY:'sy',scaleZ:'sz'};
+  let owner='',draft=null,seatId=null;
+  function note(text='',error=false){
+    feedback.textContent=text;
+    feedback.hidden=!text;
+    feedback.dataset.error=String(error);
+  }
+  function readField(row,key){
+    if(scaleAxis[key])return 100*(row.scale??1)*(row[scaleAxis[key]]??1);
+    const value=row[key]??0;
+    if(['pitch','yaw','roll'].includes(key))return value>180?value-360:value;
+    return value;
+  }
+  function refresh(){
+    const actor=cast?.current(),seat=actor?.seatId??null,key=keyOfSelection();
+    const row=seat?items.get(seat)?.row:actor??items.get(selected)?.row;
+    if(owner!==key || seat!==seatId){
+      owner=key;seatId=seat;draft=null;
+      note(seat?'入席期间显示所坐家具的摆位。离席后恢复演员自己的数值。':'');
+    }
+    panel.hidden=!row;
+    if(!row)return;
+    el('transform-seat').hidden=!seat;
+    el('transform-seat').disabled=busy||motionBusy;
+    fields.disabled=Boolean(seat)||busy||motionBusy;
+    const sizes=Object.keys(scaleAxis).map(axis=>Number(readField(row,axis).toFixed(2)));
+    const summary=seat?'随家具摆位':sizes.every(n=>n===sizes[0])?sizes[0]+'%':sizes.join(' / ')+'%';
+    if(el('transform-size').textContent!==summary)el('transform-size').textContent=summary;
+    if(!panel.open)return;
+    for(const input of inputs){
+      if(input===draft)continue;
+      const value=String(Number(readField(row,input.dataset.field).toFixed(3)));
+      if(input.value!==value)input.value=value;
+    }
+  }
+  function scalePatch(row,axis,value){
+    const current=row.scale??1;
+    if(!el('transform-lock').checked)return {[scaleAxis[axis]]:value/(100*current)};
+    const factor=value/readField(row,axis);
+    const scale=Math.max(instanceScaleMin,Math.min(instanceScaleMax,current*factor));
+    // At an effective-size limit a loaded layout may put most of its size
+    // in either scale or the axis multipliers. Preserve the visible proportions.
+    const patch={scale};
+    for(const key of Object.values(scaleAxis))patch[key]=(row[key]??1)*factor*(current/scale);
+    return patch;
+  }
+  function apply(changes){
+    const actor=cast?.current();
+    try{
+      applyTransform(actor?'actor':'item',actor?.id??selected,changes);
+      note();
+    }catch(error){note(error.message,true);}
+    refresh();
+  }
+  function commit(input){
+    if(draft!==input)return;
+    draft=null;
+    const row=cast?.current()??items.get(selected)?.row;
+    if(!row || owner!==keyOfSelection() || fields.disabled){refresh();return;}
+    const key=input.dataset.field,value=input.valueAsNumber;
+    if(!Number.isFinite(value)){note('请输入有效数值。',true);refresh();return;}
+    if(scaleAxis[key] && (value<100*instanceScaleMin || value>100*instanceScaleMax)){
+      note('每轴大小范围为 5% 到 500%。',true);refresh();return;
+    }
+    apply(scaleAxis[key]?scalePatch(row,key,value):{[key]:value});
+  }
+  panel.addEventListener('toggle',refresh);
+  for(const input of inputs){
+    input.addEventListener('input',()=>{draft=input;note();});
+    input.addEventListener('change',()=>commit(input));
+    input.addEventListener('blur',()=>commit(input));
+    input.addEventListener('keydown',event=>{
+      if(event.key==='Enter'){event.preventDefault();commit(input);}
+      if(event.key==='Escape'){event.stopPropagation();event.preventDefault();draft=null;refresh();}
+    });
+  }
+  el('reset-scale').onclick=()=>apply({scale:1,sx:1,sy:1,sz:1});
+  el('reset-rotation').onclick=()=>apply({pitch:0,yaw:0,roll:0});
+  el('transform-seat').onclick=()=>{
+    if(!seatId)return;
+    const picker=el('object-select');
+    picker.value='item:'+seatId;
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  return refresh;
+}
+const syncTransformPanel=bindTransformPanel();
+function updateReadout(){
+  const actor=cast?.current(), it=actor?.seatId?items.get(actor.seatId):items.get(selected);
+  if(it?.group)el('seat-clock').textContent=(playing?(it.row.seatPaused?'已暂停':'播放中'):'全场已暂停')+' · '+seatTime(it).toFixed(1)+' 秒';
+  racingPanel?.updateTime();
+  pairedPanel?.updateTime();
+  if(!actor)return;
+  const state=cast.playback(actor.id);
+  if(actor.seatId){
+    const where=kinds.get(it?.row.kind)?.name??'家具';
+    el('actor-state').textContent=it?.group?'在「'+where+'」出演 · '+el('seat-clock').textContent+
+      seatSizeNote(actor,it.row):'正在等待恢复席位';
+  }else{
+    const time=state.duration>0?state.time%state.duration:state.time;
+    const status=playing?state.state:'全场已暂停 · '+(state.state==='个人已暂停'?'此人也已暂停':'等待全场继续');
+    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.clip||'无动作')+' · '+time.toFixed(1)+' 秒';
+  }
+}
+function draw(){
+  const f=config.floor, ctx=map.getContext('2d'), w=map.width,h=map.height;
+  const sx=x=>(x-f.minX)/(f.maxX-f.minX)*w,sz=z=>(z-f.minZ)/(f.maxZ-f.minZ)*h;
+  ctx.fillStyle='#eef0e9';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#d7dfd6';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let x=Math.ceil(f.minX/config.step)*config.step;x<f.maxX;x+=config.step){ctx.moveTo(sx(x),0);ctx.lineTo(sx(x),h);}
+  for(let z=Math.ceil(f.minZ/config.step)*config.step;z<f.maxZ;z+=config.step){ctx.moveTo(0,sz(z));ctx.lineTo(w,sz(z));}ctx.stroke();
+  for(const it of items.values()){
+    let pts=corners(it.row,it.footprint);
+    if(it.row.pitch || it.row.roll){
+      const b=bounds(it.row,it.footprint);
+      pts=[{x:b.minX,z:b.minZ},{x:b.maxX,z:b.minZ},{x:b.maxX,z:b.maxZ},{x:b.minX,z:b.maxZ}];
+    }
+    ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(sx(p.x),sz(p.z)):ctx.moveTo(sx(p.x),sz(p.z)));ctx.closePath();
+    ctx.fillStyle=it.row.id===selected?'#70aa98':'#adbdbf';ctx.fill();ctx.strokeStyle='#3c625d';ctx.lineWidth=2;ctx.stroke();
+  }
+  if(walk && !walk.done){
+    ctx.beginPath();ctx.moveTo(sx(walk.x),sz(walk.z));
+    for(let i=walk.next;i<walk.points.length;i++)ctx.lineTo(sx(walk.points[i].x),sz(walk.points[i].z));
+    ctx.strokeStyle='#a95d24';ctx.lineWidth=2;ctx.stroke();
+  }
+  for(const actor of cast?.rows()??[]){
+    const x=sx(actor.x),y=sz(actor.z);
+    ctx.beginPath();ctx.arc(x,y,7,0,2*Math.PI);ctx.fillStyle=actor.id===cast.current()?.id?'#c16c30':'#876647';ctx.fill();
+    ctx.strokeStyle='#fff';ctx.stroke();
+  }
+  const furniture=items.get(selected)?.row;
+  if(furniture && entrances[furniture.kind] && levelOnFloor(furniture)){
+    const goal=walkGoal(furniture);
+    ctx.beginPath();ctx.arc(sx(goal.x),sz(goal.z),9,0,2*Math.PI);
+    ctx.strokeStyle='#a95d24';ctx.lineWidth=3;ctx.stroke();
+  }
+  const row=cast?.current()??items.get(selected)?.row;
+  el('position').textContent=row?
+    '位置 X '+row.x.toFixed(2)+'　Y '+(row.y??0).toFixed(2)+'　Z '+row.z.toFixed(2)+' 米'+
+    ' · 旋转 '+[row.pitch??0,row.yaw,row.roll??0].map(n=>Math.round(n)+'°').join(' / ')+
+    ' · 大小 '+['sx','sy','sz'].map(k=>Math.round((row.scale??1)*(row[k]??1)*100)+'%').join(' / '):'未选中摆放对象';
+  syncTransformPanel();
+  updateMarker();
+}
+function controls(){
+  const list=el('object-select'),counts=new Map(), castChoices=cast?.choices()??[];
+  const choices=[['',castChoices.length||items.size?'选择场上的演员或家具':'场上暂无对象']];
+  for(const a of castChoices)choices.push(['actor:'+a.id,a.name]);
+  for(const {row} of items.values()){
+    const ordinal=(counts.get(row.kind)??0)+1;
+    counts.set(row.kind,ordinal);
+    choices.push(['item:'+row.id,kinds.get(row.kind).name+' '+ordinal]);
+  }
+  if(choices.length!==objectOptions?.length || choices.some(([value,text],i)=>
+      value!==objectOptions[i][0] || text!==objectOptions[i][1])){
+    list.replaceChildren(...choices.map(([value,text])=>new Option(text,value)));
+    objectOptions=choices;
+  }
+  const actor=cast?.current();
+  const current=actor?'actor:'+actor.id:selected?'item:'+selected:'';
+  if(list.value!==current)list.value=current;
+  const locked=motionBusy || (busy&&!canInterruptWalk());
+  list.disabled=locked||list.length<2;
+  el('actor-context').hidden=!actor;el('object-empty').hidden=Boolean(actor||items.has(selected));
+  el('editor').hidden=!items.has(selected);
+  if(items.has(selected))el('actor').value=items.get(selected).row.actor??'';
+  for(const id of ['actor','rotate','remove','save'])el(id).disabled=busy;
+  const selectedItem=items.get(selected);
+  if(moveTarget && (moveTarget!==keyOfSelection() || locked || actor?.seatId))setMoveMode(null);
+  el('place-object').disabled=busy||!selectedItem;
+  el('place-object').hidden=Boolean(isWallItem(selectedItem?.row));
+  el('rotate').textContent=isWallItem(selectedItem?.row)?'切换墙面':'旋转 90°';
+  el('place-actor').disabled=busy||!actor||Boolean(actor.seatId);
+  el('ground-object').hidden=!selectedItem || isWallItem(selectedItem.row) || levelOnFloor(selectedItem.row);
+  el('ground-actor').hidden=!actor || actor.seatId!=null || levelOnFloor(actor);
+  el('ground-object').disabled=el('ground-actor').disabled=locked;
+  for(const id of ['hide-object','item-hide']) if(el(id)){
+    el(id).disabled=busy||motionBusy||!selectedItem;
+    el(id).textContent=selectedItem?.row.hidden?'恢复家具':'隐藏家具';
+    el(id).title='按家具实例隐藏/恢复；隐藏后仍可从场上对象列表重新选中。';
+  }
+  el('enlarge').disabled=busy||motionBusy||Boolean(visitors.size);
+  if(selectedItem && (selectedItem.row.occupant || !kinds.get(selectedItem.row.kind).donor))el('actor').disabled=true;
+  cast?.controls(locked);
+  const limit=Number(el('cast-limit').value), full=limit>0 && castChoices.length>=limit;
+  el('open-actors').disabled=!cast || locked || el('cast-model').disabled || full;
+  el('limit-shortcut').hidden=!full;
+  el('tools-random').disabled=el('first-random').disabled;
+  const swap=el('swap-actor'), state=actor && cast.playback(actor.id);
+  swap.hidden=!actor;
+  const unavailable=actor?.seatId ? '退席后可更换这位角色。'
+    : ['走向席位','等座待机'].includes(state?.state) ? '结束找座后可更换这位角色。' : '';
+  swap.disabled=locked || !actor || Boolean(unavailable);
+  const feedback=el('cast-feedback');
+  feedback.textContent=[full?'演员已满 '+limit+' 位。':'',unavailable].filter(Boolean).join(' ');
+  feedback.hidden=!feedback.textContent;
+  autoSeatControls();
+  seatControls(selectedItem);
+  performances?.update(locked);
+  racingPanel?.update(kinds.get(selectedItem?.row.kind)?.racing?selectedItem:null,locked);
+  pairedPanel?.update(selectedItem,kinds.get(selectedItem?.row.kind),locked);
+  updateUndoButton();
+  updateReadout();
+  draw();
+}
+async function action(fn,target={},requireReady=false){
+  const trigger=document.activeElement;
+  if(requireReady && (busy || motionBusy || manualQueued || autoWork || placementDrag))throw Error('房间正在处理其他操作，请稍后重试。');
+  if(motionBusy)return;
+  if(canInterruptWalk() && autoWork && !manualQueued){
+    manualQueued=true;
+    if(walk.actorId===target.actorId || walk.itemId===target.itemId)cancelWalk();
+    try{await autoWork;}finally{manualQueued=false;}
+  }
+  if(busy)return;busy=true;controls();
+  try{return await fn();}catch(e){message(e.message,true);if(requireReady)throw e;}finally{
+    busy=false;controls();
+    if(trigger?.matches('select,button') && !trigger.disabled && trigger.checkVisibility() &&
+       document.activeElement===document.body)trigger.focus({preventScroll:true});
+    if(visitDirty)queueMicrotask(checkAutoSeat);
+  }
+}
+async function changeMotion(id,fn){
+  if(!autoWork || !canInterruptWalk() || walk.actorId===id)return action(fn,{actorId:id});
+  if(motionBusy || manualQueued)return;
+  // This clip belongs to a different skeleton. Its load cannot change the walker's route or seat.
+  motionBusy=true;controls();
+  try{await fn();}catch(error){message(error.message,true);}
+  finally{motionBusy=false;controls();if(visitDirty)queueMicrotask(checkAutoSeat);}
+}
+function update(time){
+  clock=time;for(const it of items.values())if(!it.row.seatPaused)it.group?.sample(seatTime(it));scene.queueRender();
+  if(time>=nextReadout){el('clock').textContent=time.toFixed(1)+' s';updateReadout();nextReadout=time+.1;}
+  performances?.drawMarker();
+}
+function inventory(rows){
+  const query=el('query'), found=el('found'), filter=el('inventory-filter');
+  let visible=60;
+  const more=document.createElement('button');more.type='button';more.textContent='显示更多家具';more.hidden=true;
+  more.style.cssText='width:100%;margin-top:7px';el('inventory').append(more);
+  const sceneByPrefab=new Map();
+  for(const scene of catalog.scenes){
+    const key=String(scene.communityFurniture||'').toLowerCase();
+    if(!key)continue;
+    const list=sceneByPrefab.get(key)||[];list.push(scene);sceneByPrefab.set(key,list);
+  }
+  const indexedPrefabs=new Set(rows.map(row=>row.prefab.split('/').pop().toLowerCase()));
+  for(const [prefab,scenes] of sceneByPrefab){
+    if(!indexedPrefabs.has(prefab))rows.push({id:null,name:scenes[0].name,prefab,ready:null});
+  }
+  const photos={desk:'desk',bench:'bench',nikobench:'bench',workdesk:'workdesk',beachswing:'beachswing'};
+  const cards=rows.filter(row=>!['Wallpaper','Floor','Background'].includes(row.type)).map(row=>{
+    const key=row.prefab.split('/').pop().toLowerCase();
+    const singleScenes=sceneByPrefab.get(key)??[];
+    const choices=[...singleScenes.filter(scene=>!scene.previewOnly),...(row.roomGroups??[]).filter(group=>kinds.has(group.id))];
+    const favorite=kinds.get(row.ready);
+    if(favorite?.donor){
+      const index=choices.findIndex(s=>s.defaultActor && s.defaultActor===favorite.defaultActor);
+      if(index>=0)choices.splice(index,1);
+      choices.unshift(favorite);
+    }
+    const photo=photos[row.ready];
+    const preview=singleScenes.some(scene=>!scene.previewOnly)?'/furniture-previews/'+key+'.webp':photo?'/furniture-previews/'+photo+'.png':null;
+    const dedicatedPreview=row.independentPreview??(key==='my_event15_teapartytable' ? {
+      href:'/interaction/tea',
+      label:'预览三人互动',
+      detail:'事件15茶会桌 · 三席共钟（R09/R11）'
+    } : null);
+    const sourcePreviews=singleScenes.filter(scene=>scene.previewOnly).map(scene=>({
+      href:'/interaction/source-furniture/?scene='+encodeURIComponent(scene.id),
+      label:scene.name,detail:scene.previewNote,aliases:[scene.studentLabel]
+    }));
+    const multiPreviews=[...(row.independentPreviews??[]),...(dedicatedPreview?[dedicatedPreview]:[]),...sourcePreviews];
+    return {...row,choices,preview,multiPreviews,typeLabel:choices.length||favorite?.racing||favorite?.pairedRoles?'可互动':favorite?'可摆布景':multiPreviews.length?'原班互动预览':'仅目录'};
+  });
+  el('inventory').querySelector('summary').textContent='家具图鉴 · '+cards.length+' 项';
+  function search(){
+    const q=query.value.trim().toLowerCase();
+    const mode=filter.value;
+    const result=cards.filter(r=>{
+      const text=[r.id,r.name,r.originalName,r.prefab,r.type,...(r.searchTerms??[]),...r.multiPreviews.flatMap(preview=>preview.aliases??[]),
+        ...(r.roomGroupActors??[]),...r.choices.map(s=>s.name)].some(word=>String(word??'').toLowerCase().includes(q));
+      const wall= r.type==='WallDecoration'||kinds.get(r.ready)?.placementLayer==='wall';
+      return text && (mode==='all'||(mode==='usable'&&(r.choices.length||kinds.has(r.ready)||r.multiPreviews.length))||
+        (mode==='interactive'&&r.typeLabel==='可互动')||(mode==='decor'&&r.typeLabel==='可摆布景')||
+        (mode==='wall'&&wall)||(mode==='trophy'&&r.type==='Trophy'&&kinds.has(r.ready))||(mode==='catalog'&&r.typeLabel==='仅目录'));
+    })
+      .sort((a,b)=>{
+        const score=r=>((r.typeLabel==='可互动')?4:0)+(r.multiPreviews.length?2:0)+(r.preview?1:0);
+        return score(b)-score(a)||String(a.name||a.prefab).localeCompare(String(b.name||b.prefab),'zh');
+      });
+    el('match').textContent=cards.length?'匹配 '+result.length+' 项'+(result.length>visible?'，已显示 '+visible+' 项':''):'';
+    const elements=result.slice(0,visible).map(r=>{
+      const card=document.createElement('article');card.className='furniture-card';card.setAttribute('role','listitem');
+      const preview=document.createElement('div');preview.className='furniture-card__preview';
+      if(r.preview){const img=document.createElement('img');img.loading='lazy';img.decoding='async';img.alt='';img.src=r.preview;img.style.cssText='width:100%;height:100%;object-fit:contain;display:block';preview.append(img);}
+      else {preview.classList.add('furniture-card__preview--empty');preview.textContent='暂无预览';card.classList.add('furniture-card--no-preview');}
+      const title=document.createElement('strong');title.className='furniture-card__title';title.title=r.name||r.prefab;title.textContent=r.name||kinds.get(r.ready)?.name||r.prefab.split('/').at(-1);
+      const meta=document.createElement('small');meta.className='furniture-card__meta';meta.textContent=(r.id?'#'+r.id+' · ':'')+(r.placementNote??r.typeLabel)+(r.choices.length>1?' · '+r.choices.length+' 段演出':'');
+      card.append(preview,title,meta);
+      if(r.roomGroupActors?.length && kinds.get(r.ready)?.pairedRoles){
+        const note=document.createElement('small');note.className='hint';
+        note.textContent='原班入席 · '+r.roomGroupActors.join('、');card.append(note);
+      }
+      if(r.typeLabel==='仅目录'&&r.roomUnavailableNote){
+        const note=document.createElement('small');note.className='hint';
+        note.textContent=r.roomUnavailableNote;card.append(note);
+      }
+      let choice;
+      if(r.choices.length>1){
+        choice=document.createElement('select');choice.setAttribute('aria-label',title.textContent+'的互动');
+        for(const s of r.choices)choice.add(new Option(s.studentLabel||s.name,s.id));
+        card.append(choice);
+      }
+      if(r.choices.length||kinds.has(r.ready)){
+        const btn=document.createElement('button');btn.textContent='放置';
+        if(r.id!=null)btn.dataset.catalogId=String(r.id);
+        btn.onclick=()=>{if(!busy)void placeCatalogFurniture(choice?.value??r.choices[0]?.id??r.ready);};
+        card.append(btn);
+      }
+      for(const performance of r.multiPreviews){
+        const link=document.createElement('a');
+        link.className='furniture-card__multi-preview';
+        link.href=performance.href;link.target='_blank';link.rel='noopener';
+        link.textContent=performance.label;link.title=performance.detail;
+        card.append(link);
+      }
+      return card;
+    });
+    found.replaceChildren(...(elements.length?elements:[Object.assign(document.createElement('p'),{className:'furniture-empty',textContent:cards.length?'没有匹配家具。':'当前没有已安装的家具扩展。'})]));
+    more.hidden=result.length<=visible;
+    more.textContent='显示更多家具（'+Math.min(60,result.length-visible)+' 项）';
+  }
+  more.onclick=()=>{visible+=60;search();};
+  query.oninput=()=>{visible=60;search();};filter.onchange=()=>{visible=60;search();};search();
+}
+let raf=0, frameRunning=false;
+const lowRenderInterval=1000/30;
+let lowRenderMode=false, lowRenderDue=0;
+function lowRenderGate(now){
+  const enabled=document.documentElement.hasAttribute('data-stage-low-render');
+  if(enabled!==lowRenderMode){lowRenderMode=enabled;lowRenderDue=0;}
+  if(!enabled)return true;
+  const due=lowRenderDue||now;
+  if(now+1<due)return false;
+  // Keep the nominal 30 Hz phase instead of resetting to each RAF timestamp;
+  // the unadvanced previous timestamp preserves real elapsed time in delta.
+  const missed=Math.floor(Math.max(0,now-due)/lowRenderInterval);
+  lowRenderDue=due+(missed+1)*lowRenderInterval;
+  return true;
+}
+function needsTick(){return playing && stageActive && !document.hidden && (cast?.hasPlaying() || candidateWander?.hasWork() || (walk && !walk.done) || [...items.values()].some(it=>it.group&&!it.row.seatPaused));}
+function tick(now){
+  raf=0;
+  if(!needsTick())return;
+  if(!lowRenderGate(now)){raf=requestAnimationFrame(tick);return;}
+  // A frame timestamp can precede performance.now() from the click that requested it.
+  const frameTime=Math.max(previous,now), delta=(frameTime-previous)/1000;
+  previous=frameTime;
+  // Actor transitions can request a tick while this frame is still advancing.
+  // Keep a single RAF owner so a stopped or starting wanderer cannot fork the clock.
+  frameRunning=true;
+  try{
+    cast?.advance(delta);
+    candidateWander?.tick(Math.min(delta,.075));
+    if(walk && !walk.done){
+      try{walkTick(delta);}
+      catch(error){walk.done=true;walk.reject(error);}
+    }
+    update(clock+delta);
+  }finally{
+    frameRunning=false;
+    if(needsTick())raf=requestAnimationFrame(tick);
+  }
+}
+function requestTick(){
+  if(raf || frameRunning || !needsTick())return;
+  previous=performance.now();raf=requestAnimationFrame(tick);
+}
+function toggle(on){
+  const changed=on!==playing;
+  playing=on;el('play').textContent=on?'暂停全场':'继续全场';
+  if(!on){cancelAnimationFrame(raf);raf=0;lowRenderDue=0;}
+  updateReadout();requestTick();
+  if(on && visitDirty)queueMicrotask(checkAutoSeat);
+  if(changed)cue(on?'room-play':'room-pause',null,null);
+}
+async function main(){
+  document.title='咖啡厅排演 · BA 3D Studio';
+  let note='';
+  const draftKey='r12-enlarged-layout', draft=sessionStorage.getItem(draftKey);
+  const demoCafe=new URLSearchParams(location.search).get('demo')==='cafe';
+  const readLayout=async()=>{
+    if(draft){
+      const stored=JSON.parse(draft);
+      return {saved:stored.layout??stored, recovering:false, tag:stored.tag??null, draftNeedsCopy:!stored.layout||stored.exportOnly===true,imported:stored.imported===true};
+    }
+    if(demoCafe)return {saved:await getJSON('/presets/cafe.json'),recovering:false,tag:null,draftNeedsCopy:true,imported:true};
+    const res=await fetch('/api/r12-layout');
+    if(res.status===422)return {saved:null,recovering:true};
+    if(!res.ok)throw Error('无法读取 /api/r12-layout（'+res.status+'）');
+    return {saved:await res.json(),recovering:false,tag:res.headers.get('ETag')};
+  };
+  const [serverInfo,{saved,recovering,tag,draftNeedsCopy,imported}]=await Promise.all([getJSON('/api/r12'),readLayout()]);
+  let layoutTag=tag??null, exportOnly=Boolean(recovering||draftNeedsCopy);
+  function offerLayoutCopy(text){
+    const save=el('save');
+    save.textContent='导出布局副本';
+    const hint=document.createElement('p');
+    hint.className='hint';
+    hint.id='layout-recovery-note';
+    hint.setAttribute('role','status');
+    hint.textContent=text;
+    document.querySelector('header').after(hint);
+    save.setAttribute('aria-describedby',hint.id);
+  }
+  if(recovering)offerLayoutCopy('原布局读不出来，已打开空房。可以继续布置并导出 JSON 副本，原存档仍保留。');
+  if(draftNeedsCopy)offerLayoutCopy(imported?'当前是布局预览，可以导出 JSON 副本。':'这份扩建草稿可以导出布局副本。');
+  if(!serverInfo.roomTransport)throw Error('这个地址仍在运行旧版服务。请从新版「打开双入口」进入。');
+  canScaleInstances=Boolean(serverInfo.spatialHandles);
+  roomSpec=saved?(saved.roomSpec??'local-12x10'):'display-20x20';
+  const large=roomSpec==='display-20x20';
+  message('正在打开墙地与当前布局…',false,true);
+  const initial=saved??{items:[],actors:[]};
+  const oldLamp=initial.surfaces?.wallHangings?.find(row=>row.id==='my_ariussummer_01_wallacc_01');
+  if(oldLamp?.anchor){
+    const {x,y,z,scale=1}=oldLamp.anchor;
+    initial.items.push({id:createLocalId(),kind:'candidate-wall-17107',actor:null,x,y,z,yaw:0,scale});
+    initial.surfaces={...initial.surfaces,wallHangings:[]};
+  }
+  const [camera, path, {setupCast}, room, furniture, library, content, loadedScene]=await Promise.all([
+    import('./room-camera.js'), import('./room-path.js'), import('./room-cast.js'),
+    getJSON(large?'/room20-config.json':'/room-config.json'),getJSON('/catalog.json'),getJSON('/api/r12-actors'),getJSON('/api/candidate-content'),
+    customElements.whenDefined('model-viewer').then(()=>open(stage,large?'/room20.glb':'/room.glb','墙地')),
+  ]);
+  ({cameraPose:readCamera,frameRoom,panCamera:panStage,restoreCamera:applyCamera,bindPanKeys,setRoomCameraLimit:setCameraLimit,
+    constrainCameraTarget,bindCameraPanBounds}=camera);
+  ({planWalk}=path);
+  config=room;catalog=furniture;actors=library.actors;scene=loadedScene;
+  candidatePlacement=createCandidatePlacement({scene,config});
+  try{
+    const {setupRoomSurfaces}=await import('./candidate-surfaces.js');
+    roomSurfaces=setupRoomSurfaces({stage,scene,config,loadModel,saved:initial.surfaces,message,content,onEdit:markLayoutEdited,
+      changed:()=>{scene.queueRender();requestTick();}});
+    await roomSurfaces.ready;
+  }catch(error){note+='房间外观恢复失败，保存布局时会保留原外观。'+error.message+' ';}
+  const gallery=createGalleryPicker({id:'actor-gallery',inputId:'actor-query',gridId:'actor-cards'});
+  const activateCafeTab=setupCafeTabs();
+  playing=!initial.scenePaused;
+  el('room-size').textContent=config.columns+' × '+config.rows+' 格 · 每格 '+config.step.toFixed(2)+' 米';
+  el('enlarge').hidden=large;
+  actors.push(...catalog.actors.filter(a=>a.library));
+  kinds=new Map([...(config.decor??[]),...catalog.scenes.filter(scene=>!scene.previewOnly)].map(s=>[s.id,s]));
+  frame();
+  bindCameraPanBounds(stage,config);
+  if(initial.camera && (demoCafe || imported || readGlobal().keepCamera))restoreCamera(constrainCameraTarget(initial.camera,config));
+  const f=config.floor;map.height=Math.round(map.width*(f.maxZ-f.minZ)/(f.maxX-f.minX));
+  el('actor').add(new Option('空席',''));for(const a of actors)el('actor').add(new Option(a.name,a.id));
+  for(const savedItem of initial.items){
+    const row=isWallItem(savedItem)?onWall(savedItem,wallSide(savedItem)):savedItem;
+    message('正在摆入'+(kinds.get(row.kind)?.name??row.kind)+'…',false,true);
+    try{await install(row);}
+    catch(e){note+='载入'+(kinds.get(row.kind)?.name??row.kind)+'失败。'+e.message+' ';}
+  }
+  cast=setupCast({stage,scene,models:actors,config,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
+    onPlacementChange:(id,before,after)=>recordPlacementEdit('actor',id,before,after),
+    onLayoutEdit:markLayoutEdited,
+    onManualActor:manualActor,canInterrupt:id=>visitors.has(id)||Boolean(candidateWander?.owns(id)),
+    async onActorLeaving(row){
+      candidateWander?.interrupt(row.id);
+      if(row.seatId)await leaveSeat(items.get(row.seatId),null,row.id);
+      finishSeatChoice(row.id);
+      manualActors.delete(row.id);
+      cue('actor-pause',row.id,null,'removed');
+    },
+    onClipStarted(id,name){if(name)cue(/^cafe_reaction(?:$|_)/i.test(name)?'cafe-reaction':'actor-action',id,null,null,name);},
+    onActorPaused(id){cue('actor-pause',id,null);},
+    onRelink:restoreSeats,
+    reservedSeat:id=>[...items.values()].find(it=>occupiedActors(it.row).includes(id))?.row.id??null,
+    canShareSeat:(seat,id)=>Object.values(explicitSeats(items.get(seat)?.row??{})??{}).includes(id),
+    selectActor(){selected=null;controls();},
+    actorPlacementError,
+    furnitureAt(actor){return [...items.values()].some(it=>!isFloorRug(it.row)&&standingInArea(actor,bounds(it.row,it.footprint)));}});
+  const seed=new URL(location.href).searchParams.get('wanderSeed');
+  let seedState=seed===null?0:Number(seed)>>>0;
+  const random=seed===null?Math.random:()=>{
+    seedState=(Math.imul(1664525,seedState)+1013904223)>>>0;
+    return seedState/4294967296;
+  };
+  candidateWander=createCandidateWander({cast,walkContext,planWalk,requestTick,random,
+    eligible:id=>!manualActors.has(id)&&!visitors.has(id)&&walk?.actorId!==id
+  });
+  busy=true;
+  if(initial.actors?.length)message('正在恢复场上的演员和席位…',false,true);
+  const failures=await cast.restore(initial.actors??[]);
+  failures.push(...await restoreSeats());
+  racingPanel=installRacingRoomPanel({editor:el('editor'),selected:()=>items.get(selected),
+    clock:seatTime,cast,action,occupy:assignGroupSeats,leave:leaveSeat,pause:setSeatPlaying});
+  pairedPanel=installPairedFurniturePanel({editor:el('editor'),selected:()=>items.get(selected),
+    clock:seatTime,cast,action,occupy:assignGroupSeats,leave:leaveSeat,pause:setSeatPlaying});
+  busy=false;
+  if(failures.length)note+=failures.join('；')+'。';
+  if(cast.missing().length)note+='暂未显示的演员将保留在存档中。';
+  for(const [id,dir] of [['cam-left',-1],['cam-right',1]]){
+    el(id).disabled=false;el(id).onclick=()=>panCamera(dir);
+  }
+  const cameraSpeed=el('camera-speed');
+  const speedKey='r13.cafe.camera.panSpeed';
+  try {
+    const savedSpeed=localStorage.getItem(speedKey);
+    if(Array.from(cameraSpeed.options).some(option=>option.value===savedSpeed))cameraSpeed.value=savedSpeed;
+  } catch {}
+  let panSpeed=Number(cameraSpeed.value);
+  cameraSpeed.disabled=false;
+  cameraSpeed.onchange=()=>{
+    panSpeed=Number(cameraSpeed.value);
+    try {localStorage.setItem(speedKey,cameraSpeed.value);} catch {}
+  };
+  bindPanKeys(stage,config.step,{readSpeed:()=>panSpeed,roomConfig:config,scene});
+  if(saved?.items?.length && items.size!==saved.items.length)note+='保存将写入当前显示的家具。';
+  const selectItem=id=>{cast.deselect();selected=items.has(id)?id:null;controls();};
+  const expand=open=>{
+    el('object-body').hidden=!open;el('drawer-toggle').textContent=open?'收起详情':'展开详情';
+    el('drawer-toggle').setAttribute('aria-expanded',String(open));
+  };
+  function pick({type,id}){
+    if(busy&&!canInterruptWalk())return;
+    if(el('cafe-tab-object').getAttribute('aria-selected')!=='true' || el('inventory').open)
+      activateCafeTab('cafe-tab-object');
+    if(el('object-body').hidden || el('drawer-toggle').getAttribute('aria-expanded')!=='true')expand(true);
+    handleTarget=id?type+':'+id:null;
+    if(type==='actor')cast.select(id);else selectItem(id);
+    const key=keyOfSelection();
+    if(handleTarget!==key){handleTarget=key;updateMarker();}
+  }
+  el('object-select').onchange=e=>{const [type,id]=e.target.value.split(':');pick({type,id});};
+  el('drawer-toggle').onclick=()=>expand(el('object-body').hidden);
+  const libraryDialog=document.createElement('dialog');
+  libraryDialog.id='furniture-library';
+  libraryDialog.setAttribute('aria-label','家具图鉴');
+  document.body.append(libraryDialog);
+  libraryDialog.append(el('inventory'));
+  libraryDialog.addEventListener('close',()=>{el('inventory').open=false;});
+  el('tools-open').onclick=()=>{
+    const active=el('room-tools').hidden;
+    activateCafeTab(active?'cafe-tab-advanced':'cafe-tab-object');
+    el('tools-open').setAttribute('aria-expanded',String(active));
+  };
+  el('cafe-tab-surfaces')?.addEventListener('click',()=>el('room-surfaces')?.scrollIntoView({block:'nearest'}));
+  el('cafe-tab-advanced')?.addEventListener('click',()=>el('room-tools')?.scrollIntoView({block:'nearest'}));
+  function restorePickerFocus(button){
+    if(document.activeElement===document.body && !document.querySelector('dialog[open]')){
+      (button.disabled?el('object-select'):button).focus({preventScroll:true});
+    }
+  }
+  const models=el('cast-model'), addActor=el('open-actors'), swapActor=el('swap-actor');
+  addActor.onclick=()=>gallery.open(models,{title:'添加角色到咖啡厅',trigger:addActor,selectedValue:null,
+    onChoose:async id=>{
+      await cast.addFromCatalog(id);
+      expand(true);
+      restorePickerFocus(addActor);
+    }});
+  swapActor.onclick=()=>{
+    const actor=cast.current();
+    if(!actor)return;
+    gallery.open(models,{title:'更换「'+cast.actorName(actor.id)+'」',trigger:swapActor,selectedValue:actor.model,
+      onChoose:async id=>{
+        if(id===actor.model)return;
+        await action(async()=>{
+          candidateWander?.interrupt(actor.id);
+          message('正在更换角色…',false,true);
+          const next=await cast.replaceActor(actor.id,id);
+          message('已更换为'+next.modelName+'。');
+        },{actorId:actor.id});
+        restorePickerFocus(swapActor);
+      }});
+  };
+  el('tools-random').onclick=()=>el('first-random').click();
+  el('limit-shortcut').onclick=()=>{
+    if(window.parent===window)window.ANI002Settings?.open();
+    else if(document.referrer)parent.postMessage({channel:'ani002:stage-appearance:v1',kind:'open-room-settings'},new URL(document.referrer).origin);
+  };
+  el('cast-limit').addEventListener('change',controls);
+  el('cast-gallery-open').onclick=event=>gallery.open(models,{title:'选择待添加的造型',trigger:event.currentTarget,focusAfterSelect:el('cast-add')});
+  el('motion-gallery-open').onclick=event=>{
+    const source=el('motion-source'), trigger=event.currentTarget;
+    gallery.open(source,{title:'为「'+cast.actorName(cast.current().id)+'」选择动作来源',trigger,
+      onChoose:async id=>{
+        source.value=id;
+        await source.onchange();
+        const clip=el('motion-clip');
+        if(document.activeElement===document.body || document.activeElement===trigger){
+          (clip.disabled?trigger:clip).focus();
+        }
+      }});
+  };
+  el('open-furniture').disabled=false;
+  el('open-furniture').onclick=()=>{
+    el('inventory').open=true;
+    libraryDialog.showModal();
+    el('query')?.focus();
+  };
+  const snap=n=>Math.round(n/config.step)*config.step;
+  const moveSelected=changes=>{
+    if(busy)return;
+    const actor=cast.current();
+    if(!actor&&!items.has(selected))return false;
+    const moved=actor?cast.move(changes):move(changes);
+    return moved;
+  };
+  if(serverInfo.spatialHandles){
+    const {bindPlacementHandles}=await import('./room-gizmo.js');
+    placeHandles=bindPlacementHandles(stage,()=>cast.current()??items.get(selected)?.row,gizmoMove,config.step);
+    document.addEventListener('placement-drag-start',onPlacementDragStart);
+    document.addEventListener('placement-drag-end',onPlacementDragEnd);
+  }
+  new ResizeObserver(()=>{updateMarker();setCameraLimit(stage,config);}).observe(stage);
+  el('undo-placement').onclick=undoPlacement;
+  for(const name of ['place-object','place-actor'])el(name).onclick=()=>{
+    setMoveMode(keyOfSelection());stage.focus();
+  };
+  for(const name of ['ground-object','ground-actor'])el(name).onclick=()=>{
+    const actor=cast.current();
+    try{applyTransform(actor?'actor':'item',actor?.id??selected,{y:0,pitch:0,roll:0});controls();message('已落地摆正。');}
+    catch(error){message(error.message,true);}
+  };
+  el('move-cancel').onclick=()=>setMoveMode(null);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')setMoveMode(null);});
+  const [{setupPerformances},{bindRoomPicking}]=await Promise.all([import('./room-performance.js'),import('./room-pick.js')]);
+  performances=setupPerformances({items,kinds,actors,cast,selected:()=>selected,selectItem,install:installEdited,action,setSeatPlaying,
+    manual:manualActor,rollbackActor,releaseManual:id=>manualActors.delete(id),leave:leaveSeat,refresh:controls,message,stage,scene,
+    async castSeat(it,row,id){
+      const def=cast.seatCandidate(id);
+      if(!def || cast.row(id)?.seatId)throw Error('该演员暂时无法入席。');
+      await installEdited({...row,actor:null,occupant:id,seatTime:0,seatPaused:false},!it,def);
+      if(row.occupant){cast.setSeat(row.occupant,null);cue('seat-leave',row.occupant,row.id,'replaced');}
+      cast.setSeat(id,row.id);cue('seat-enter',id,row.id);
+    }});
+  bindRoomPicking({stage,scene,objects:()=>[
+    ...cast.sceneRoots().map(a=>({...a,type:'actor'})),
+    ...[...items.values()].map(it=>({type:'item',id:it.row.id,root:it.world}))],onPick:pick,
+    placing:()=>Boolean(moveTarget),onFloor(point){
+      if(moveTarget!==keyOfSelection() || busy)return;
+      if(!point){message('请点房间里露出的地板。',true);return;}
+      if(moveSelected({x:snap(point.x),z:snap(point.z)})){setMoveMode(null);message('已移到所选地格。');}
+    }});
+  const wanderButton=document.createElement('button');
+  wanderButton.type='button';wanderButton.id='candidate-wander';
+  function setWandering(on){
+    candidateWander.setEnabled(on);
+    wanderButton.textContent=on?'停止随机走动':'学生随机走动';
+    wanderButton.setAttribute('aria-pressed',String(on));
+  }
+  setWandering(demoCafe || readGlobal().wander);
+  window.addEventListener('ani002:global-applied',({detail})=>{
+    if(demoCafe || typeof detail.wander!=='boolean' || detail.wander===candidateWander.inspect().enabled)return;
+    if(detail.wander && visitors.size)el('auto-seat-cancel').click();
+    setWandering(detail.wander);
+  });
+  wanderButton.onclick=()=>{
+    const on=wanderButton.getAttribute('aria-pressed')!=='true';
+    if(on&&autoWork){message('请先结束正在进行的找座。',true);return;}
+    if(on && visitors.size)el('auto-seat-cancel').click();
+    setWandering(on);
+    if(!demoCafe)writeGlobal('wander',on);
+    message(on?'空闲学生会在房间里走动。':'已停止学生随机走动。');
+  };
+  el('visit').after(wanderButton);
+  el('visit').onclick=()=>{setWandering(false);writeGlobal('wander',false);startVisitors();};
+  el('auto-seat-cancel').onclick=()=>{
+    for(const id of [...visitors])finishSeatChoice(id);
+    if(walk && autoWork)cancelWalk();
+    visitDirty=false;autoSeatControls();message('已取消访客找座。');
+  };
+  el('frame').onclick=frame;el('frame').disabled=false;el('play').onclick=()=>toggle(!playing);el('play').disabled=false;toggle(playing);
+  async function addItem(kind,assertActive){
+    const def=kinds.get(kind);
+    if(!def)throw Error('此家具尚不可摆入。');
+    const name=def.name,id=createLocalId();
+    message('正在摆入'+name+'…',false,true);
+    await installEdited({id,kind,actor:null,x:0,z:0,yaw:0},true,null,true,assertActive);
+    message('已放入'+name+'。');
+    return id;
+  }
+  placeCatalogFurniture=async kind=>{
+    const id=await action(()=>addItem(kind));
+    if(!id)return;
+    if(libraryDialog.open)libraryDialog.close();
+    pick({type:'item',id});
+    stage.focus({preventScroll:true});
+  };
+  // Earlier local tools address the paired surfaces and the single sun lamp by ID.
+  // Keep those operations on the live room objects while the catalog handles normal placement.
+  if(roomSurfaces){
+    const legacy=document.createElement('div');
+    legacy.hidden=true;
+    const style=document.createElement('select');
+    style.id='surface-style';
+    for(const [id,label] of [['default','原木'],['blue','蓝格'],['arius','海滨']])style.add(new Option(label,id));
+    legacy.append(style);
+    const command=(id,run)=>{
+      const button=document.createElement('button');
+      button.id=id;button.type='button';button.onclick=run;legacy.append(button);
+    };
+    command('surface-apply',()=>roomSurfaces.select({floor:style.value,wall:style.value}).catch(error=>message(error.message,true)));
+    const lamp=()=>[...items.values()].find(it=>it.row.kind==='candidate-wall-17107' && wallSide(it.row)==='right');
+    command('surface-hang',()=>{if(!lamp())void placeCatalogFurniture('candidate-wall-17107');});
+    command('surface-unhang',()=>{const it=lamp();if(it){pick({type:'item',id:it.row.id});el('remove').click();}});
+    el('room-surfaces').append(legacy);
+  }
+  el('remove').onclick=()=>{if(busy)return;const it=items.get(selected);if(!it)return;
+    undoPlacements.delete(placementKey('item',selected));
+    it.dispose();items.delete(selected);
+    markLayoutEdited();
+    for(const id of occupiedActors(it.row))if(cast.seatCandidate(id)){
+      cast.setSeat(id,null);manualActors.delete(id);cue('seat-leave',id,it.row.id,'removed');
+    }
+    selected=items.keys().next().value;
+    controls();scene.queueRender();message('已移出房间。');navigationChanged();};
+  el('rotate').onclick=()=>{
+    const item=items.get(selected);
+    if(!item)return;
+    if(!isWallItem(item.row)){move({yaw:(item.row.yaw+90)%360});return;}
+    const next=wallSide(item.row)==='right'?'left':'right';
+    const f=config.floor;
+    const along=next==='left'
+      ? f.minX + (item.row.z-f.minZ)*(f.maxX-f.minX)/(f.maxZ-f.minZ)
+      : f.minZ + (item.row.x-f.minX)*(f.maxZ-f.minZ)/(f.maxX-f.minX);
+    move(onWall({...item.row,[next==='left'?'x':'z']:along},next));
+  };
+  el('actor').onchange=e=>{const actor=e.target.value||null;action(async()=>{
+    if((items.get(selected).row.actor??null)===actor)return;
+    const {seatTime,seatPaused,...row}=items.get(selected).row;
+    await installEdited({...row,actor});message(actor?'学生已就位。':'已留出空席。');requestTick();
+  });};
+  el('seat-enter').onclick=()=>{
+    const it=items.get(selected), id=el('seat-instance').value;
+    action(async()=>{
+      await manualActor(id);
+      await occupy(it,id);
+      markLayoutEdited();
+      cue('seat-enter',id,it.row.id);
+      message('场上演员已入席。');
+    },{actorId:id,itemId:it?.row.id});
+  };
+  const toggleFurnitureVisibility=()=>{
+    if(busy||motionBusy)return;
+    const it=items.get(selected);if(!it)return;
+    it.row.hidden=!it.row.hidden;setFurnitureVisibility(it,!it.row.hidden);
+    markLayoutEdited();
+    controls();scene.queueRender();navigationChanged();
+    message(it.row.hidden?'已隐藏该家具实例；仍可从对象列表恢复。':'已恢复该家具实例。');
+  };
+  for(const id of ['hide-object','item-hide']) if(el(id))el(id).onclick=toggleFurnitureVisibility;
+  if(el('cast-hide')) el('cast-hide').onclick=()=>{
+    if(busy||motionBusy)return;
+    const actor=cast.current();if(!actor)return;
+    const result=cast.toggleVehicleVisibility(actor.id);
+    if(!result.changed)message(result.reason,true);
+    else{
+      markLayoutEdited();
+      message(result.hidden?'已隐藏此人的载具。':'已恢复此人的载具。');
+    }
+    controls();scene.queueRender();
+  };
+  el('seat-walk').onclick=()=>{
+    const id=el('seat-instance').value;
+    const it=items.get(selected);
+    return action(async()=>{
+      await manualActor(id);
+      if(await walkToSeat(it,id))markLayoutEdited();
+    },{actorId:id,itemId:it?.row.id});
+  };
+  el('walk-cancel').onclick=cancelWalk;
+  async function leaveSeat(it,beforeRelease=null,onlyActor=null){
+    if(!it)return;
+    if(explicitSeats(it.row)){
+      const remaining=onlyActor && it.row.racingSeats
+        ?Object.fromEntries(Object.entries(it.row.racingSeats).filter(([,id])=>id!==onlyActor)):{};
+      await assignGroupSeats(it,remaining,false,beforeRelease);
+      if(!beforeRelease)message('互动席位已更新。');
+      return;
+    }
+    const id=it.row.occupant;
+    const {occupant,seatTime,seatPaused,...empty}=it.row;
+    await install({...empty,actor:null},false,null,true,beforeRelease);
+    if(occupant||it.row.actor)markLayoutEdited();
+    if(id && cast.seatCandidate(id)){cast.setSeat(id,null);manualActors.delete(id);cue('seat-leave',id,it.row.id,'left');}
+    if(!beforeRelease)message('空席已恢复。');
+  }
+  el('seat-leave').onclick=()=>action(()=>leaveSeat(items.get(selected)));
+  map.onclick=e=>{const box=map.getBoundingClientRect();map.focus();moveSelected({x:snap(f.minX+(e.clientX-box.left)/box.width*(f.maxX-f.minX)),z:snap(f.minZ+(e.clientY-box.top)/box.height*(f.maxZ-f.minZ))});};
+  map.onkeydown=e=>{const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],row=cast.current()??items.get(selected)?.row;
+    if(dir&&row){e.preventDefault();moveSelected({x:snap(row.x+dir[0]*config.step),z:snap(row.z+dir[1]*config.step)});}};
+  const snapshot=()=>{
+    const surfaces=roomSurfaces?.save()??initial.surfaces;
+    return {version:12,roomSpec,scenePaused:!playing,camera:cameraPose(),actors:cast.save(),
+      ...(surfaces?{surfaces}:{}),
+      items:[...items.values()].map(it=>it.group?{...it.row,seatTime:seatTime(it)}:{...it.row})};
+  };
+  function downloadLayout(layout){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(layout,null,2)],{type:'application/json'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='咖啡厅布局.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    message('已导出咖啡厅布局。');
+  }
+  const layoutFile=el('layout-file');
+  el('layout-open').onclick=()=>layoutFile.click();
+  el('layout-export').onclick=()=>action(async()=>{
+    await roomSurfaces?.whenSettled();
+    downloadLayout(snapshot());
+  });
+  layoutFile.onchange=async()=>{
+    const file=layoutFile.files?.[0];
+    layoutFile.value='';
+    if(!file)return;
+    try{
+      if(file.size>262144)throw Error('布局 JSON 超出 256 KB。');
+      const value=JSON.parse(await file.text());
+      if(value?.schema==='ani002-free-stage' && value.version===1){
+        if(parent!==window && document.referrer && new URL(document.referrer).origin===location.origin)
+          parent.postMessage({type:'ba-open-free-scene',scene:value},location.origin);
+        else message('这是自由舞台场景。请从工作台进入自由舞台并打开它。');
+        return;
+      }
+      if(value?.version!==12 || !Array.isArray(value.items))
+        throw Error('请选择咖啡厅导出的布局 JSON。');
+      const response=await fetch('/api/r12-layout/validate',{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error || '无法读取咖啡厅布局。');
+      if(layoutRevision!==savedLayoutRevision && !window.confirm('打开布局会替换当前尚未保存的摆位。继续吗？'))return;
+      sessionStorage.setItem(draftKey,JSON.stringify({layout:result,tag:layoutTag,exportOnly:true,imported:true}));
+      transferringLayout=layoutRevision!==savedLayoutRevision;
+      location.reload();
+    }catch(error){message(error instanceof SyntaxError?'文件不是有效的布局 JSON。':error.message,true);}
+  };
+  el('enlarge').onclick=()=>{
+    if(large||busy||visitors.size)return;
+    const draft=snapshot();draft.roomSpec='display-20x20';delete draft.camera;
+    try{
+      sessionStorage.setItem(draftKey,JSON.stringify({layout:draft,tag:layoutTag,exportOnly}));
+      transferringLayout=layoutRevision!==savedLayoutRevision;
+      location.reload();
+    }catch{
+      transferringLayout=false;
+      message('浏览器未能保留当前摆位，无法扩建。',true);
+    }
+  };
+  el('save').onclick=()=>action(async()=>{
+    await roomSurfaces?.whenSettled();
+    const layout=snapshot();
+    const savingRevision=layoutRevision;
+    if(exportOnly){downloadLayout(layout);return;}
+    if(!serverInfo.localMotionSources && layout.actors.some(a=>a.motionSource!==a.model && a.motionSource?.startsWith('local:')))
+      throw Error('当前服务可以预览。保存本机供体的借播布局需要新版咖啡厅服务。');
+    const headers={'Content-Type':'application/json'};
+    if(layoutTag)headers['If-Match']=layoutTag;
+    const res=await fetch('/api/r12-layout',{method:'PUT',headers,body:JSON.stringify(layout)});
+    if(res.status===412){
+      exportOnly=true;
+      const text='另一窗口已保存了更新的布局。当前摆位仍在，可以导出副本，再刷新读取最新存档。';
+      offerLayoutCopy(text);
+      message(text,true);
+      return;
+    }
+    if(!res.ok)throw Error('布局保存失败。');
+    layoutTag=res.headers.get('ETag')??layoutTag;
+    savedLayoutRevision=savingRevision;
+    if(layoutRevision===savedLayoutRevision){
+      window.removeEventListener('beforeunload',confirmUnsavedLayout);
+      message('布局已保存。');
+    }else message('本次布局已保存，之后的改动尚未保存。');
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){cancelAnimationFrame(raf);raf=0;lowRenderDue=0;}
+    else {requestTick();checkAutoSeat();}
+    cue(document.hidden?'room-hidden':'room-visible',null,null);
+  });
+  stage.addEventListener('camera-change',()=>{updateMarker();for(const it of items.values())if(!playing||it.row.seatPaused)it.group?.faceCamera?.();scene.queueRender();});
+  if(window.parent!==window){
+    const visible=new IntersectionObserver(entries=>{
+      stageActive=entries[entries.length-1].isIntersecting;
+      if(stageActive)requestTick();else {cancelAnimationFrame(raf);raf=0;}
+    });
+    visible.observe(document.documentElement);
+  }
+  const readyNote=imported?'布局预览已就绪。':draft?'已扩为 20 × 20 格。点击「保存布局」保留。':'';
+  controls();message(note||readyNote,Boolean(note));
+  if(draft){
+    sessionStorage.removeItem(draftKey);
+    if(!imported)markLayoutEdited();
+  }
+  el('inventory').addEventListener('toggle',async function loadIndex(){
+    if(!this.open)return;
+    try{inventory(await getJSON('/furniture-index.json'));this.removeEventListener('toggle',loadIndex);}
+    catch(e){el('match').textContent=e.message;}
+  });
+  const inventoryPanel=el('inventory');
+  if(inventoryPanel){
+    const close=document.createElement('button');
+    close.type='button';close.id='inventory-close';close.textContent='关闭图鉴';
+    close.addEventListener('click',()=>libraryDialog.close());
+    const heading=document.createElement('div'),title=document.createElement('h2');
+    heading.className='catalog-heading';title.textContent='家具图鉴';heading.append(title,close);
+    inventoryPanel.insertBefore(heading,inventoryPanel.firstChild);
+  }
+  window.baCafe12={inspect:()=>({roomTransport:1,roomSpec,scenePaused:!playing,time:clock,autoSeat:autoSeat?{actorId:autoSeat.actorId,phase:autoSeat.phase}:null,walk:walk?{actorId:walk.actorId,itemId:walk.itemId,
+    goal:{...walk.goal},points:walk.points.map(({x,z})=>({x,z})),elapsed:walk.elapsed}:null,
+    actors:cast.inspect(),missingActors:cast.missing(),camera:cameraPose(),surfaces:roomSurfaces?.save()??null,
+    surfaceRender:roomSurfaces?.inspect()??null,
+    selectedId:selected,placement:candidatePlacement?.inspect()??null,wander:candidateWander?.inspect()??null,
+    items:[...items.values()].map(it=>({...it.row,...(it.group?{seatTime:seatTime(it)}:{}),footprint:it.footprint,seat:it.group?.inspect()??null}))})};
+  // Keep the normal empty-room startup free of MCP connections and camera scans.
+  // The optional voice module queries this only when its idle timer expires.
+  stage.r12IdleVoiceTime=id=>{
+    if(!playing || busy || !stageActive || document.hidden)return null;
+    return cast.playback(id)?.idle?clock:null;
+  };
+  // Only fetch the extended furniture index when a connected client searches it.
+  let indexedFurniture;
+  async function searchLibrary({kind,query='',sourceId,limit=20}){
+    if(!Number.isInteger(limit) || limit<1 || limit>100)throw Error('搜索数量须为 1 至 100 的整数。');
+    const normalize=value=>String(value).normalize('NFKC').toLocaleLowerCase();
+    const needle=normalize(query.trim());
+    let rows;
+    if(kind==='actor'){
+      if(needle)await gallery.ready;
+      rows=cast.modelChoices().filter(def=>!needle || gallery.matchesModel(def,query))
+        .map(def=>({assetId:def.id,name:def.name,sourceName:def.sourceName??null,available:true}));
+    }else if(kind==='item'){
+      indexedFurniture??=getJSON('/furniture-index.json').catch(error=>{indexedFurniture=null;throw error;});
+      const entries=await indexedFurniture;
+      const byPrefab=new Map(entries.map(entry=>[entry.prefab.split('/').at(-1).toLowerCase(),entry]));
+      const byKind=new Map(entries.filter(entry=>entry.ready).map(entry=>[entry.ready,entry]));
+      const placed=new Set();
+      rows=[...kinds.values()].map(def=>{
+        const entry=byPrefab.get(def.communityFurniture?.toLowerCase())??byKind.get(def.id);
+        if(entry)placed.add(entry.id);
+        return {assetId:def.id,name:def.name,catalogId:entry?.id??null,originalName:entry?.originalName??null,catalogName:entry?.name??null,
+          prefab:entry?.prefab??def.communityFurniture??null,available:true,interactive:Boolean(def.donor),
+          originalActorId:def.donor?performances.original(def)?.id??null:null,donor:def.donor??null};
+      });
+      for(const entry of entries){
+        if(placed.has(entry.id))continue;
+        rows.push({assetId:'catalog:'+entry.id,name:entry.name||entry.prefab,catalogId:entry.id,originalName:entry.originalName??null,
+          prefab:entry.prefab,available:false,interactive:false,...(entry.independentPreview?{preview:entry.independentPreview}:{})});
+      }
+    }else if(kind==='clip'){
+      const current=cast.current();
+      sourceId??=current?.motionSource??current?.model;
+      if(!sourceId)throw Error('请使用演员库返回的 assetId 指定动作来源 sourceId。');
+      rows=(await cast.readSource(sourceId)).map(clip=>({assetId:clip.index,sourceId,clipIndex:clip.index,
+        name:clip.name,durationSeconds:clip.duration??null,available:clip.ready!==false}));
+    }else throw Error('未知资料库类型。');
+    const matches=kind==='actor'?rows:rows.filter(row=>[row.assetId,row.catalogId,row.name,row.originalName,row.catalogName,row.sourceName,row.prefab,row.donor,...(row.preview?.aliases??[])]
+      .some(value=>value!=null && normalize(value).includes(needle)));
+    // An exact identity or display name stays visible even for a short result limit.
+    const exact=row=>[row.assetId,row.name,row.sourceName].some(value=>value!=null && normalize(value)===needle);
+    if(needle)matches.sort((a,b)=>Number(exact(b))-Number(exact(a)) || Number(b.available)-Number(a.available));
+    return {kind,...(kind==='clip'?{sourceId}:{}),total:matches.length,results:matches.slice(0,limit)};
+  }
+  function performanceState(id){
+    const row=cast.row(id),it=row?.seatId?items.get(row.seatId):null;
+    if(!row)throw Error('找不到指定的场上演员。');
+    if(it){
+      if(it.row.occupant!==id || !it.group)throw Error('该席位的演员关联尚未恢复。');
+      const sample=it.group.inspect(),def=kinds.get(it.row.kind);
+      return {actorId:id,itemId:it.row.id,mode:'furniture',itemAssetId:it.row.kind,
+        sourceId:performances.original(def)?.id??null,donor:sample.donor,clipIndex:null,clipName:sample.segment?.clip??null,
+        timeSeconds:seatTime(it),localTimeSeconds:sample.localTime,durationSeconds:sample.duration,
+        playing:!it.row.seatPaused,scenePaused:!playing};
+    }
+    const p=cast.playback(id);
+    return {actorId:id,itemId:null,mode:row.motionSource===row.model?'own':'borrowed',sourceId:row.motionSource,
+      clipIndex:row.clipIndex,clipName:p.clip,timeSeconds:p.time,localTimeSeconds:p.duration>0?p.time%p.duration:p.time,
+      durationSeconds:p.duration,playing:row.playing,scenePaused:!playing};
+  }
+  async function rehearsal(tool,args,assertActive){
+    if(tool==='search_library')return searchLibrary(args);
+    return action(async()=>{
+      assertActive?.();
+      if(tool==='add_instance'){
+        const {kind,assetId}=args;
+        if(!assetId || !['actor','item'].includes(kind))throw Error('请指定要添加的模型或家具。');
+        const id=kind==='actor'?await cast.addActor(assetId,assertActive):await addItem(assetId,assertActive);
+        const row=kind==='actor'?cast.row(id):items.get(id).row;
+        return {kind,assetId,id,[kind+'Id']:id,position:{x:row.x,y:row.y??0,z:row.z}};
+      }
+      const {actorId,itemId,sourceId,clipIndex,timeSeconds}=args,row=cast.row(actorId);
+      if(!row)throw Error('找不到指定的场上演员。');
+      const previous=await manualActor(actorId);
+      try{
+        assertActive?.();
+        if(tool==='set_playback'){
+          if(!Number.isFinite(timeSeconds) || timeSeconds<0)throw Error('播放时间必须为非负有限秒数。');
+          const on=args.playing??false;
+          if(row.seatId){
+            const it=items.get(row.seatId);
+            if(!it?.group || it.row.occupant!==actorId)throw Error('该席位的演员关联尚未恢复。');
+            setSeatPlaying(it,on,timeSeconds);
+          }else cast.seekActor(actorId,timeSeconds,on);
+        }else if(tool==='play_performance' && itemId){
+          if(sourceId!=null || clipIndex!=null)throw Error('家具演出与自由片段不能同时指定。');
+          const it=items.get(itemId);
+          if(!it || !kinds.get(it.row.kind)?.donor)throw Error('指定家具不存在或没有互动。');
+          if(row.seatId===itemId && it.group && it.row.occupant===actorId)setSeatPlaying(it,true);
+          else{
+            if(row.seatId)throw Error('这位演员正在另一件家具出演。');
+            await occupy(it,actorId,assertActive);
+            markLayoutEdited();
+            setSeatPlaying(items.get(itemId),true,0);
+            cue('seat-enter',actorId,itemId);
+          }
+          message(cast.actorName(actorId)+'正在演「'+kinds.get(it.row.kind).name+'」。');
+        }else if(tool==='play_performance'){
+          const source=sourceId??row.model;
+          if(!Number.isInteger(clipIndex) || clipIndex<0)throw Error('请用动作库的原始 clipIndex 指定片段。');
+          if(row.seatId){
+            const seat=items.get(row.seatId);
+            if(!seat?.group || seat.row.occupant!==actorId)throw Error('该席位的演员关联尚未恢复。');
+            await leaveSeat(seat,()=>cast.playClip(actorId,source,clipIndex,row.seatId,assertActive));
+            manualActors.add(actorId);cast.select(actorId);
+          }else await cast.playClip(actorId,source,clipIndex,null,assertActive);
+        }else throw Error('未知排演命令。');
+        return performanceState(actorId);
+      }catch(error){rollbackActor(actorId,previous);throw error;}
+    },args,true);
+  }
+  const connectButton=el('scene-connect');
+  connectButton.disabled=false;
+  connectButton.onclick=async()=>{
+    connectButton.disabled=true;
+    try{
+      const {installSceneControl}=await import('./room-scene-control.js');
+      const control=installSceneControl({stage,scene,frameRoom:frame,readCamera:cameraPose,applyTransform,rehearsal,
+        restoreCamera,cast,items,kinds,roomSpec:()=>roomSpec,
+        selection:()=>cast.current()?{kind:'actor',id:cast.current().id}:selected?{kind:'item',id:selected}:null,
+        clock:()=>({time:clock,scenePaused:!playing}),ready:()=>!busy&&!motionBusy});
+      await control.enable();
+    }catch(error){el('scene-status').textContent=error.message;}
+    finally{connectButton.disabled=false;}
+  };
+  requestTick();
+}
+const retryRoom=el('retry-room');
+retryRoom.onclick=()=>{
+  retryRoom.disabled=true;
+  location.reload();
+};
+main().catch(error=>{
+  startupFailed=true;
+  message(error.message,true);
+  retryRoom.hidden=false;
+});

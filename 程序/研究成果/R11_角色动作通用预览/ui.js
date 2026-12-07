@@ -1,0 +1,1055 @@
+import {frameVehicle, pairedRides} from "./vehicle-view.js";
+import {MotionPlayer} from "./engine.js";
+import {motionLabel, motionClipSourceName, motionClipIndex, loadExSkillLabels, exSkillLabel} from "./motion-labels.js";
+import {setupGallery} from "./gallery.js";
+import {setupInteractions} from "./interactions.js";
+
+const byId = id => document.getElementById(id);
+const stage = byId("stage");
+const modelLoading = byId("modelLoading");
+const loadBar = modelLoading.querySelector("progress");
+const loadNumber = modelLoading.querySelector("span");
+const targetMenu = byId("target");
+const donorMenu = byId("donor");
+const range = byId("time");
+const gallery = setupGallery(targetMenu,donorMenu);
+const kinds = {cafe:"家具动作", jointVictory:"联合胜利"};
+const studioParams = new URLSearchParams(location.search);
+const emptyStudio = studioParams.get("empty") === "1";
+const studioDemo = new Map([
+  ["ensemble",{actor:"g85SWqBPjk8NzICm",donor:"g85SWqBPjk8NzICm",group:"1"}],
+  ["export",{actor:"Aj5e1umXFG0vrkh1",donor:"nnQ2BY2S7F1TDCu3"}],
+]).get(studioParams.get("demo"));
+const hubAttempt = studioParams.get("hubAttempt");
+const randomActor = byId("randomActor"), retryActor = byId("retryActor");
+let player, actors = [], donor, target, clip, epoch = 0, active = false;
+let ensemble, restoreSoloPlaying = false;
+const exportModelButton = byId("exportModel");
+let victoryGroups = [];
+let refreshSerial = 0, nextPlayback = {playing:true, time:0};
+let checkingStudioActor = false;
+const rejectedStudioActors = new Set();
+const alternateOutfitActors = new Set();
+const resumeKey = "ba-motion-studio-resume-v2";
+function readResume() { if (studioDemo) return {}; try { return JSON.parse(sessionStorage.getItem(resumeKey) || "null") || {}; } catch { return {}; } }
+function saveResume(extra = {}) { if (studioDemo) return; try { sessionStorage.setItem(resumeKey, JSON.stringify({...readResume(), ...extra, updatedAt:Date.now()})); } catch {} }
+let voicePending = false, voiceMotionKey = null;
+function stopStudioVoice() { voicePending = false; voiceMotionKey = null; stage.dispatchEvent(new CustomEvent("studio:voice-stop")); }
+function requestStudioVoice() {
+  voicePending = true;
+  voiceMotionKey = null;
+  stage.dispatchEvent(new CustomEvent("studio:voice-intent"));
+}
+function emitStudioVoiceIfReady(state) {
+  if (!voicePending || document.hidden || !state?.playing || !clip?.ready || !target?.id) return;
+  const key = `${target.id}:${keyOf(clip)}`;
+  if (voiceMotionKey !== key) {
+    voiceMotionKey = key;
+    stage.dispatchEvent(new CustomEvent("studio:motion-start", {detail:{model:target.id, motion:clip.name}}));
+  }
+  voicePending = false;
+}
+const outfitToggle = byId("alternateOutfit");
+const equipmentToggle = byId("showUnusedEquipment");
+const scenes = setupInteractions(() => target, () => {
+  if (!active || !player.inspect().playing) return false;
+  player.pause();
+  transport();
+  return true;
+}, () => { if (active && !ensemble?.controlled()) {player.play(); transport();} }, (key) => {
+  if (!ensemble) return false;
+  void ensemble.mount(key);
+  return true;
+});
+
+function title(actor) { return actor?.label || actor?.sourceName || "—"; }
+function renderIdentities() {
+  const actorButton = byId("identity-target"), donorButton = byId("identity-donor");
+  actorButton.querySelector("strong").textContent = target ? title(target) : "选择角色";
+  donorButton.querySelector("strong").textContent = donor ? title(donor) : "本人";
+  byId("identity-voice").textContent = title(target);
+  actorButton.disabled = targetMenu.disabled;
+  donorButton.disabled = donorMenu.disabled;
+  byId("identity-swap").disabled = !target?.ready || !donor?.ready || target.id === donor.id;
+  refreshExport();
+}
+const exportDialog=byId("glb-export-dialog");
+let exporting=false;
+function refreshExport() {
+  const canExport=active && !!player?.session?.duration && !!target?.ready && !!clip?.ready && !checkingStudioActor && !ensemble?.controlled();
+  exportModelButton.disabled=exporting || !canExport;
+}
+exportModelButton.addEventListener("click",async()=>{
+  if(exportModelButton.disabled) return;
+  const session=player.session, serial=epoch, startTime=session.time, auxiliaryTime=session.auxiliaryTime;
+  const resume=session.playing;
+  const recipe={actor:target.id,donor:donor.id,clip:clip.name,name:title(target)+" · "+title(donor)+" · "+clip.name};
+  const url=player.inspect().loadedModel.url || target.url;
+  const current=()=>exportDialog.open && epoch===serial && session===player.session && hubVisible;
+  exporting=true;
+  player.pause();
+  refreshExport();
+  byId("glb-export-progress").value=0;
+  const status=byId("glb-export-status");
+  status.textContent="";
+  exportDialog.showModal();
+  try {
+    const {bakeStudioGlb}=await import("./studio-export.js");
+    const result=await bakeStudioGlb({player,url,...recipe,stillCurrent:current,
+      progress:v=>{byId("glb-export-progress").value=v;}});
+    if(!current()) throw new DOMException("导出已取消","AbortError");
+    const link=document.createElement("a");
+    const blobUrl=URL.createObjectURL(result.blob);
+    link.href=blobUrl;
+    link.download=(recipe.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g,"_").slice(0,155) || "角色动作")+".glb";
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(blobUrl),60000);
+    status.textContent=result.warnings.length?"已导出身体与动作。"+result.warnings.join("；"):"已导出模型和当前动作";
+  } catch(error) {
+    status.textContent=error.name==="AbortError"?"已取消导出":"导出失败 · "+error.message;
+  } finally {
+    if(exportDialog.open)exportDialog.close();
+    if(session===player.session && serial===epoch){
+      player._pose(startTime,auxiliaryTime);
+      if(resume && hubVisible && !document.hidden)player.play();
+    }
+    exporting=false;refreshExport();transport();
+  }
+});
+exportDialog.querySelector("button").onclick=()=>exportDialog.close();
+byId("identity-target").onclick = event => gallery.open(targetMenu, event.currentTarget);
+byId("identity-donor").onclick = event => gallery.open(donorMenu, event.currentTarget);
+byId("identity-swap").onclick = () => {
+  if (!target?.ready || !donor?.ready || target.id === donor.id) return;
+  stopStudioVoice();
+  const preference = {playing:playbackState().playing, time:0};
+  const nextTarget = donor.id, nextDonor = target.id;
+  byId("query").value = "";
+  saveResume({target:nextTarget, donor:nextDonor, clip:null, ...preference});
+  if (emptyStudio) return selectStudio(nextTarget, nextDonor, preference);
+  fillSelectors(nextTarget, nextDonor);
+  clip = selectPreferred(donor.clips, null);
+  drawClips();
+  perform(preference);
+};
+function keyOf(item) {
+  if (item.kind === "supplemental") return JSON.stringify([item.kind, item.sourceKey, item.sourceIndex, item.name]);
+  if (item.kind === "cafe") return JSON.stringify([item.kind, item.name, item.sourceName]);
+  return JSON.stringify([item.kind, item.index ?? null, item.name]);
+}
+let exLabelsRequested = false;
+function clipTitle(item) {
+  if (item.framing==="vehicle" && item.sourceLabel && item.sourceName) {
+    const action = item.sourceName.replace(/^(?:SM|CH)\d+_/i, "");
+    return item.sourceLabel + " · " + (motionLabel(action) || action);
+  }
+  let name = item.labelZh || motionLabel(item.name);
+  if (!name && item.kind === "supplemental" && item.sourceName && item.sourceLabel) {
+    name = `附加包 · ${motionLabel(item.sourceName) || item.sourceName}（${item.sourceLabel}）`;
+  }
+  const category = name || motionLabel(motionClipSourceName(item)) || item.name;
+  const skill = exSkillLabel(item, donor?.id);
+  return skill ? skill.name + " · " + category : category;
+}
+function message(text, loading = false) {
+  const box = byId("notice");
+  byId("noticeText").textContent = text;
+  box.hidden = !text;
+  modelLoading.hidden = !loading;
+  loadBar.removeAttribute("value");
+  loadNumber.textContent = "";
+}
+function selectPreferred(clips, previous) {
+  const same = previous && clips.find(c => keyOf(c) === keyOf(previous));
+  return same || clips.find(c => c.ready && c.name === "Cafe_Walk") || clips.find(c => c.ready)
+    || clips.find(c => c.name === "Cafe_Walk") || clips.find(c => c.kind !== "cafe") || null;
+}
+
+function fillSelectors(keepTarget, keepDonor) {
+  const available = actors.filter(a => a.ready);
+  const list = byId("allActors").checked ? actors : available;
+  for (const menu of [targetMenu, donorMenu]) {
+    menu.replaceChildren();
+    if (emptyStudio) {
+      const placeholder = new Option(menu === targetMenu ? "选择出镜角色" : "与出镜角色相同", "");
+      placeholder.disabled = true;
+      menu.add(placeholder);
+    }
+    for (const actor of list) {
+      const display = title(actor);
+      const option = new Option(display + (actor.ready ? "" : " · 未就绪"), actor.id);
+      option.title = actor.sourceName;
+      option.dataset.label = display;
+      option.dataset.ready = String(actor.ready);
+      option.dataset.aliases = (actor.aliases || []).join(" ");
+      if (actor.icon) option.dataset.icon = actor.icon;
+      menu.add(option);
+    }
+    menu.disabled = !list.length || (emptyStudio && menu === donorMenu && !keepTarget);
+  }
+  if (emptyStudio) {
+    targetMenu.value = list.some(a => a.id === keepTarget) ? keepTarget : "";
+    donorMenu.value = list.some(a => a.id === keepDonor) ? keepDonor : "";
+    randomActor.disabled = !available.length;
+  } else {
+    target = list.find(a => a.id === keepTarget) || available[0] || list[0];
+    donor = list.find(a => a.id === keepDonor) || available.find(a => a.id !== target?.id && a.clips.some(c => c.ready)) || target;
+    if (target) targetMenu.value = target.id;
+    if (donor) donorMenu.value = donor.id;
+  }
+  gallery.refresh();
+  renderIdentities();
+}
+
+const motionCategories = new Map([
+  ["daily", "日常与编队"], ["combat", "战斗与移动"], ["ex", "技能与特写"],
+  ["victory", "胜利与合演"], ["furniture", "家具互动"], ["minigame", "小游戏"], ["other", "其他动作"],
+  ["pending", "仅登记"],
+]);
+let drawnDonorId, drawnClipFilter;
+const clipRows = new Map();
+let markedClipRow;
+
+function victoryFor(option) {
+  return option?.kind === "jointVictory" && victoryGroups.find(group =>
+    group.actors?.includes(donor?.id) && (group.clips?.[donor.id] || [])
+      .some(raw => raw === option.name || raw === option.sourceName));
+}
+
+function motionCategory({option, binding, victory, original}) {
+  if (!option.ready && !binding?.scene && !binding?.choices?.length && !victory) return "pending";
+  if (option.kind === "supplemental" && option.sourceKey === "minigame") return "minigame";
+  if (option.kind === "cafe" || binding?.scene || binding?.choices?.length ||
+      /(?:^|_)furniture_/i.test(original)) return "furniture";
+  if (victory || option.kind === "jointVictory" || /(?:^|_)victory(?:_|$)/i.test(original)) return "victory";
+  if (/(?:^|_)(?:riding_?)?(?:exs?|cutin|public|gearpublic)\d*(?:_| |$)/i.test(original)) return "ex";
+  if (/(?:^|_)(?:cafe|formation|fomation|nonweapon|rearrange)(?:_| |$)/i.test(original)) return "daily";
+  if (/(?:^|_)(?:attack|battleready|tactical|move|vital|reload|callsign|death|respawn|kneel|stand)\d*(?:_| |$)/i.test(original)) return "combat";
+  return "other";
+}
+
+function drawMotionExtras(entries, donorChanged) {
+  const previews = byId("groupPreviews");
+  const linkedVictories = new Set(entries.flatMap(({victory}) => victory ? [victory.url] : []));
+  const linkedScenes = new Set(entries.flatMap(({binding}) =>
+    (binding?.choices || [binding?.scene]).map(scene => scene?.id)));
+  const groupLinks = [];
+  for (const group of victoryGroups) {
+    if (!group.actors?.includes(donor?.id) || linkedVictories.has(group.url)) continue;
+    linkedVictories.add(group.url);
+    const link = document.createElement("a");
+    link.className = "cafe-entry";
+    link.href = group.url;
+    link.textContent = "原班合演 · " + group.label + " · 胜利 ↗";
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      if (ensemble) void ensemble.mount(group.key);
+      else openPreviewUrl(group.url, "原班合演 · " + group.label);
+    });
+    groupLinks.push(link);
+  }
+  const actorScenes = scenes.localActorScenes(donor?.id).filter(scene => !linkedScenes.has(scene.id)).map(scene => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = scene.name + " · 家具互动";
+    button.setAttribute("aria-haspopup","dialog");
+    button.onclick = () => scenes.open(scene);
+    return button;
+  });
+  previews.replaceChildren(...groupLinks, ...actorScenes);
+  previews.hidden = !previews.childElementCount;
+  const extras = byId("motionExtras");
+  extras.hidden = previews.hidden;
+  if (donorChanged || extras.hidden) extras.open = false;
+}
+
+function createClipRow({option, victory, binding, scene, label, original, index, skill}) {
+  if (binding?.choices?.length) {
+    const detail = document.createElement("details");
+    detail.className = "clip-choices";
+    const summary = document.createElement("summary");
+    summary.textContent = "可选演出 · " + original;
+    detail.append(summary);
+    for (const choice of binding.choices) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = choice.name + (choice.href ? " · 原班 ↗" : " · 单席");
+      if (!choice.href) open.setAttribute("aria-haspopup","dialog");
+      open.onclick = () => scenes.open(choice);
+      detail.append(open);
+    }
+    return detail;
+  }
+  const row = document.createElement("button");
+  row.type = "button";
+  row.dataset.key = keyOf(option);
+  if (option.descriptionZh) row.title = option.descriptionZh;
+  if (option.ready && Number.isInteger(option.index)) row.dataset.clipIndex = String(option.index);
+  row.setAttribute("aria-pressed", String(option === clip));
+  row.disabled = !option.ready && !scene && !victory;
+  row.classList.toggle("pending", row.disabled);
+  if ((scene && !scene.href) || victory) row.setAttribute("aria-haspopup","dialog");
+  const name = document.createElement("span");
+  if (label !== original) {
+    const translation = document.createElement("strong");
+    translation.textContent = label;
+    translation.title = option.descriptionZh || (scene ? "打开家具与角色的共用时间轴"
+      : skill ? "动作来源的 EX 技能名与片段用途" : "动作类别释义");
+    const raw = document.createElement("span");
+    raw.className = "raw-name";
+    raw.textContent = original;
+    name.append(translation,raw);
+  } else name.textContent = original;
+  const detail = document.createElement("small");
+  const status = victory ? "原班合演 · 可选开始/结束"
+    : scene ? (scene.href ? "打开原演 ↗" : scene.id === "tea" ? "打开三席"
+    : scene.sourceWindow ? "打开游戏时间轴" : "打开互动")
+    : option.ready ? Number(option.duration).toFixed(2) + " s"
+    : (binding?.note || kinds[option.kind] || (donor?.ready ? "缺片段" : "未入库"));
+  const caption = [index, status].filter(Boolean).join(" · ");
+  detail.textContent = option === clip ? "已选 · " + caption : caption;
+  clipRows.set(option, {row, detail, caption});
+  if (option === clip) markedClipRow = clipRows.get(option);
+  row.append(name, detail);
+  if (victory) row.onclick = () => {
+    const raw = (victory.clips?.[donor.id] || []).find(value => value === option.name || value === option.sourceName) || "";
+    const phase = /(?:^|_)(?:end|finish)(?:_|$)/i.test(raw) ? "end" : "start";
+    if (ensemble) {
+      if (motionPicker.open) motionPicker.close();
+      void ensemble.mount(victory.key, phase === "end" ? "loop" : "start");
+      return;
+    }
+    const url = new URL(victory.url, location.href);
+    url.searchParams.set("phase", phase);
+    openPreviewUrl(url.href, "原班合演 · " + (victory.label || option.name));
+  };
+  return row;
+}
+
+function updateClipSelection() {
+  const next = clipRows.get(clip);
+  if (markedClipRow !== next) {
+    if (markedClipRow) {
+      markedClipRow.row.setAttribute("aria-pressed", "false");
+      markedClipRow.detail.textContent = markedClipRow.caption;
+    }
+    if (next) {
+      next.row.setAttribute("aria-pressed", "true");
+      next.detail.textContent = "已选 · " + next.caption;
+    }
+    markedClipRow = next;
+  }
+  byId("motionSummary").textContent = clip ? clipTitle(clip) : donor ? "选择动作" : "先选择角色";
+  byId("motionSummary").title = clip?.descriptionZh || "";
+}
+
+function drawClips() {
+  const list = byId("clips");
+  const menu = byId("motionCategory");
+  const query = byId("query").value.trim().toLowerCase();
+  list.classList.toggle("show-original", !!query);
+  const all = donor?.clips || [];
+  const donorChanged = drawnDonorId !== donor?.id;
+  drawnDonorId = donor?.id;
+  if (!exLabelsRequested && all.some(item => item.ready && /exs/i.test(item.name))) {
+    exLabelsRequested = true;
+    loadExSkillLabels().then(() => { drawClips(); if (active) transport(); });
+  }
+  const groups = new Map([...motionCategories.keys()].map(category => [category, []]));
+  const entries = all.map(option => {
+    const victory = victoryFor(option);
+    const binding = scenes.forClip(donor?.id, option);
+    const scene = binding?.scene;
+    const label = scene ? scene.name + " · " + (scene.type === "native" || scene.id === "tea" ? "原班演出" : "家具互动")
+      : clipTitle(option);
+    const original = motionClipSourceName(option);
+    const index = motionClipIndex(option);
+    const skill = exSkillLabel(option, donor?.id);
+    const entry = {option, victory, binding, scene, label, original, index, skill};
+    groups.get(motionCategory(entry)).push(entry);
+    return entry;
+  });
+  drawMotionExtras(entries, donorChanged);
+  const categories = [...groups].filter(([, items]) => items.length);
+  const categorized = all.length > 8 && categories.length > 1;
+  const oldCategory = donorChanged ? "" : menu.value;
+  menu.replaceChildren(new Option("全部动作 · " + all.length, ""), ...categories.map(([category, items]) =>
+    new Option(motionCategories.get(category) + " · " + items.length, category)));
+  menu.value = categorized && groups.get(oldCategory)?.length ? oldCategory : "";
+  menu.hidden = !categorized || !!query;
+  const category = query ? "" : menu.value;
+  const filter = JSON.stringify([donor?.id, category, query]);
+  const scrollTop = drawnClipFilter === filter ? list.scrollTop : 0;
+  drawnClipFilter = filter;
+  const focusedKey = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  clipRows.clear();
+  markedClipRow = undefined;
+  const fragment = document.createDocumentFragment();
+  const exactIndex = /^#\d+$/.test(query);
+  const matchingRows = items => items.filter(({option, original, label, index, victory, skill, binding}) =>
+    exactIndex ? index === query : !query || [option.name, original, label, index, option.sourceName, option.archiveName, option.descriptionZh,
+      victory?.label, ...(skill?.aliases || []), ...(binding?.choices || []).map(choice => choice.name)]
+      .some(text => String(text || "").toLowerCase().includes(query))).map(createClipRow);
+  if (categorized && !category) {
+    for (const [id, items] of categories) {
+      const rows = matchingRows(items);
+      if (!rows.length) continue;
+      const section = document.createElement("section");
+      section.className = "clip-group";
+      const heading = document.createElement("h3");
+      heading.textContent = motionCategories.get(id) + " · " + rows.length;
+      section.append(heading, ...rows);
+      fragment.append(section);
+    }
+  } else {
+    fragment.append(...matchingRows(category ? groups.get(category) : entries));
+  }
+  if (!fragment.childElementCount) {
+    const hint = document.createElement("p");
+    hint.className = "empty";
+    hint.textContent = query ? "没有匹配的动作" : emptyStudio && !donor ? "选择角色后查看动作" : "此模型没有已登记的动作";
+    fragment.append(hint);
+  }
+  list.replaceChildren(fragment);
+  if (focusedKey) {
+    const focusedRow = [...list.querySelectorAll("button[data-key]")].find(row => row.dataset.key === focusedKey);
+    focusedRow?.focus({preventScroll:true});
+  }
+  list.scrollTop = scrollTop;
+  const linked = entries.filter(({binding}) => binding?.scene || binding?.choices?.length).length;
+  byId("clipCount").textContent = emptyStudio && !donor ? "" : all.filter(c => c.ready).length + " 可播"
+    + (linked ? " · " + linked + " 互动" : "") + " / " + all.length + " 项";
+  updateClipSelection();
+  byId("open-motion-picker").disabled = !all.length;
+  renderIdentities();
+}
+
+function transport() {
+  refreshExport();
+  const state = ensemble?.controlled() ? ensemble.inspect() : active ? player.inspect() : null;
+  const duration = state?.duration || 0;
+  const time = Math.max(0, state?.time || 0);
+  byId("play").disabled = byId("zero").disabled = range.disabled = !state?.ready || !duration;
+  byId("play").textContent = state?.playing ? "暂停" : "播放";
+  if (document.activeElement !== range || !range.matches(":active")) {
+    range.max = String(duration || 1);
+    range.value = String(time);
+  }
+  byId("clock").textContent = time.toFixed(2) + " / " + duration.toFixed(2) + " s";
+}
+function playbackState() {
+  if (!active) return {...nextPlayback};
+  const state = player.inspect();
+  return {playing:state.playing, time:state.time};
+}
+async function perform(preference) {
+  nextPlayback = preference;
+  retryActor.hidden = true;
+  byId("studioActions").hidden = !emptyStudio;
+  const request = ++epoch;
+  const link=byId("vehicleLink"), paired=clip?.name?.replace(/^SM015601_/,"");
+  const isCar=donor?.sourceName==="Iroha" && /^(SM015601_|Tank_)/.test(clip?.name||"");
+  const isRider=donor?.sourceName==="Ibuki" && /^(Riding|TSAInteraction)/.test(paired||"");
+  const isVehicleMotion=isRider || /^(Tank_|SM008101_)/.test(clip?.name||"");
+  const fullVehicle=clip?.framing==="vehicle";
+  const cameraMode=fullVehicle ? "vehicle-scene" : isCar ? "driver" : isVehicleMotion ? "vehicle" : "character";
+  const carActor=actors.find(a=>a.ready && a.sourceName==="Iroha");
+  const riderActor=actors.find(a=>a.ready && a.sourceName==="Ibuki");
+  link.hidden=!(carActor && riderActor && (isCar||isRider));
+  if (!link.hidden) {
+    const updateLink=(driver,rider)=>{
+      if (request !== epoch) return;
+      const hasPair=pairedRides(driver,rider).some(p=>p.passenger.name===paired);
+      const params=new URLSearchParams({clip:hasPair ? paired : "Riding_Idle"});
+      if(target?.ready) params.set(isCar ? "driver" : "passenger",target.id);
+      link.href="/interaction/vehicle?"+params;
+      link.textContent=hasPair ? "打开此动作的双乘预览 ↗" : "打开双乘待机对照 ↗";
+    };
+    updateLink(carActor,riderActor);
+    if (emptyStudio && (!carActor.clips || !riderActor.clips)) {
+      Promise.all([studioActor(carActor.id),studioActor(riderActor.id)])
+        .then(([driver,rider])=>updateLink(driver,rider)).catch(()=>{});
+    }
+  }
+  active = false;
+  byId("frame-options").hidden=true;
+  if (outfitToggle) outfitToggle.parentElement.hidden = true;
+  if (equipmentToggle) equipmentToggle.parentElement.hidden = true;
+  byId("camera").disabled = true;
+  byId("donorHalo").disabled = true;
+  const bagToggle = byId("hideMotionBags");
+  const skirtToggle=byId("seatSkirt");
+  if(skirtToggle) skirtToggle.parentElement.hidden=true;
+  if (bagToggle) {
+    bagToggle.disabled = true;
+    bagToggle.parentElement.hidden = true;
+  }
+  player.pause();
+  transport();
+  stage.style.visibility = "hidden";
+  byId("actorTitle").textContent = title(target);
+  const motionName = clip && [...new Set([clipTitle(clip), motionClipSourceName(clip), motionClipIndex(clip)])]
+    .filter(Boolean).join(" · ");
+  byId("motionTitle").textContent = clip ? title(donor) + " / " + motionName : "静态模型";
+  byId("motionTitle").title = clip?.name || "";
+  byId("binding").textContent = emptyStudio ? "正在加载模型" : "等待素材";
+  const missing = !target ? "将模型放入角色库，然后刷新。"
+    : !target.ready ? (target.error || "出镜模型未就绪，请加入对应的 GLB 后刷新。")
+    : !clip ? "" : !donor?.ready ? (donor?.error || "动作供体未就绪，请加入对应的 GLB 后刷新。")
+    : !clip.ready ? (kinds[clip.kind] ? kinds[clip.kind] + "已登记，独立演出资源尚未接入。" : "本地模型中未找到该动作。") : "";
+  if (missing) {
+    player.dispose();
+    if (emptyStudio) byId("binding").textContent = "加载失败";
+    message(missing);
+    return;
+  }
+  message("正在加载 " + title(target) + " 的模型…", true);
+  try {
+    const motionSource = clip?.playbackUrl ? {...donor, url:clip.playbackUrl} : donor || target;
+    const actor = target.id === donor?.id ? motionSource : target;
+    if (actor.url && new URL(actor.url,location.href).href!==new URL(stage.src||"",location.href).href) {
+      // model-viewer builds its default bounding sphere around cameraTarget during GLB load.
+      stage.cameraTarget="auto auto auto";
+    }
+    const options = isCar ? {...preference, rootPosition:"source"} : {...preference};
+    options.onStage = phase => {
+      if (request !== epoch) return;
+      const waitingOnDonor = phase === "donor";
+      const text = waitingOnDonor ? "正在加载 " + title(donor) + " 的动作模型"
+        : phase === "binding" ? "正在绑定借播动作" : "正在准备预览";
+      byId("binding").textContent = text;
+      message(text + "…", waitingOnDonor);
+    };
+    options.onModelProgress = fraction => {
+      if (request !== epoch || modelLoading.hidden) return;
+      const percent = Math.min(99, Math.floor(fraction * 100));
+      if (percent <= loadBar.value) return;
+      loadBar.value = percent;
+      loadNumber.textContent = percent + "%";
+    };
+    await player.set(actor, motionSource, clip, options);
+    if (request !== epoch) return;
+    if (alternateOutfitActors.has(target.id)) player.setAlternateOutfit(true);
+    const state = player.inspect();
+    if (!state.ready) throw Error("播放器未能建立骨架");
+    const modelChanged=framedModel!==state.loadedModel.uuid;
+    const geometry=player.framingAtPose();
+    const hadLarge=largeProp;
+    largeProp=Boolean(geometry?.large || (fullVehicle && geometry?.actor));
+    byId("frame-options").hidden=!largeProp;
+    if (largeProp) {
+      if (!hadLarge || modelChanged || framedDonor!==donor?.id) framingChoice="actor";
+      applyFraming(framingChoice,geometry);
+    } else if((isCar || fullVehicle) && (hadLarge || framedMode!==cameraMode || framedDonor!==donor.id || (fullVehicle && modelChanged))) {
+      stage.minCameraOrbit="auto";
+      frameActiveVehicle(cameraMode);
+    }
+    // A different clip in the same GLB can seat the actor well away from the
+    // previous pose. Check on selection only so a drag or zoom stays in charge.
+    const clipKey=clip ? keyOf(clip) : null;
+    const takeChanged=framedDonor!==donor?.id || framedClipKey!==clipKey;
+    const poseOutside = cameraMode==="character" && !largeProp && takeChanged && !player.actorFitsView(geometry?.actor);
+    const leftSeatView=framedOffsetActor && !geometry?.offsetActor && !manualDirection;
+    if(!largeProp && !isCar && !fullVehicle && (hadLarge || modelChanged || framedMode!==cameraMode || poseOutside || leftSeatView)) {
+      const resetDirection=hadLarge || framedMode==="driver" || framedMode==="vehicle-scene" || framedMode===null ||
+        (geometry?.offsetActor && !manualDirection) || leftSeatView;
+      if (cameraMode==="character") resetView(resetDirection,geometry);
+      else defaultView(resetDirection);
+    }
+    framedMode=cameraMode;
+    framedDonor=donor?.id;
+    framedModel=state.loadedModel.uuid;
+    framedClipKey=clipKey;
+    framedOffsetActor=Boolean(geometry?.offsetActor);
+    active = true;
+    if (outfitToggle && state.props?.outfit) {
+      outfitToggle.checked = state.props.outfit.alternate;
+      outfitToggle.parentElement.hidden = false;
+    }
+    if(skirtToggle && state.carriedSeatSkirt?.available){
+      skirtToggle.checked=state.carriedSeatSkirt.enabled;
+      skirtToggle.parentElement.hidden=false;
+    }
+    byId("camera").disabled = false;
+    scenes.pauseIfOpen();
+    byId("donorHalo").disabled = !state.props?.halo?.canBorrow;
+    byId("donorHalo").checked = state.props?.halo?.borrowed || false;
+    if (equipmentToggle && state.props?.guestEquipment?.unused.length) {
+      equipmentToggle.checked = state.props.guestEquipment.shown;
+      equipmentToggle.parentElement.hidden = false;
+    }
+    if (bagToggle && state.props?.bags?.available) {
+      bagToggle.checked = state.props.bags.hidden;
+      bagToggle.disabled = false;
+      bagToggle.parentElement.hidden = false;
+    }
+    stage.style.visibility = "";
+    message("");
+    const status = byId("binding");
+    status.textContent = !clip ? "静态模型" : target.id === donor.id ? "原生动作"
+      : "身体重定向 · " + state.mapped + " 处骨骼匹配";
+    if (emptyStudio) status.textContent = "就绪 · " + status.textContent;
+    const borrowed = state.props?.cloned || [];
+    if (borrowed.length) status.textContent += " · 道具随供体动作";
+    status.title = borrowed.join("、");
+    transport();
+    saveResume({target:target.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, playing:Boolean(state.playing), time:Number(state.time)||0});
+    emitStudioVoiceIfReady(state);
+  } catch (error) {
+    if (request !== epoch) return;
+    byId("binding").textContent = "加载失败";
+    message(error.message || String(error));
+    showStudioRetry(() => perform(preference));
+  }
+}
+
+function showStudioRetry(retry) {
+  byId("studioActions").hidden = false;
+  retryActor.hidden = false;
+  retryActor.onclick = () => {
+    retryActor.hidden = true;
+    retry();
+  };
+}
+
+function waitingForActor() {
+  stage.style.visibility = "hidden";
+  byId("camera").disabled = true;
+  byId("motionTitle").textContent = "选择出镜角色";
+  byId("binding").textContent = "空场就绪";
+  message(actors.some(a=>a.ready) ? "选一位出镜角色，或点击「随机选一人」。"
+    : "角色库暂无可选模型。加入 GLB 后刷新角色库。");
+  drawClips();
+}
+
+async function studioActor(id) {
+  const listed = actors.find(a => a.id === id);
+  if (listed?.clips) return listed;
+  try {
+    const response = await fetch("/api/studio-actor/" + encodeURIComponent(id), {cache:"no-store"});
+    if (response.ok) return await response.json();
+  } catch {}
+  throw Error("读取角色失败，请重试或刷新角色库。");
+}
+
+async function selectStudio(targetId, donorId, preference, {previousClip = null, random = false} = {}) {
+  ensemble?.remove();
+  const request = ++epoch;
+  const resume = () => selectStudio(targetId,donorId,preference,{previousClip,random});
+  checkingStudioActor = true;
+  if (outfitToggle) outfitToggle.parentElement.hidden = true;
+  if (equipmentToggle) equipmentToggle.parentElement.hidden = true;
+  retryActor.hidden = true;
+  stage.style.visibility = "hidden";
+  byId("camera").disabled = true;
+  byId("frame-options").hidden = true;
+  byId("vehicleLink").hidden = true;
+  active = false;
+  nextPlayback = preference;
+  player.pause();
+  transport();
+  byId("binding").textContent = "正在检查角色资源";
+  message(random ? "正在查找可播放的角色…" : "正在检查 "
+    + title(actors.find(a => a.id === (donorId !== donor?.id ? donorId : targetId))) + " 的模型和动作…");
+  try {
+    let appearance, source;
+    if (random) {
+      const candidates = actors.filter(a => a.ready && !rejectedStudioActors.has(a.id)
+        && (!a.clips || a.clips.some(c => c.ready)));
+      while (candidates.length && request === epoch) {
+        const [choice] = candidates.splice(Math.floor(Math.random() * candidates.length), 1);
+        const candidate = await studioActor(choice.id);
+        if (candidate.ready && candidate.clips.some(c => c.ready)) {
+          appearance = source = candidate;
+          break;
+        }
+        rejectedStudioActors.add(choice.id);
+      }
+      if (request !== epoch) return;
+      if (!appearance) throw Error("角色库没有可播放的造型。");
+    } else {
+      appearance = await studioActor(targetId);
+      if (request !== epoch) return;
+      if (!appearance.ready) throw Error(appearance.error || "这个造型尚未入库。");
+      source = targetId === donorId ? appearance : await studioActor(donorId);
+      if (request !== epoch) return;
+      if (!source.ready) throw Error(source.error || "这个动作供体尚未入库。");
+    }
+    for (const detail of new Set([appearance, source])) {
+      const index = actors.findIndex(a => a.id === detail.id);
+      if (index >= 0) actors[index] = detail;
+    }
+    target = appearance;
+    donor = source;
+    fillSelectors(target.id,donor.id);
+    const savedClip = readResume().clip && donor.clips.find(c => keyOf(c) === readResume().clip);
+    clip = selectPreferred(donor.clips.filter(c => c.ready), previousClip || savedClip);
+    drawClips();
+    checkingStudioActor = false;
+    await perform(preference);
+  } catch (error) {
+    if (request !== epoch) return;
+    checkingStudioActor = false;
+    fillSelectors(target?.id,donor?.id);
+    byId("binding").textContent = "加载失败";
+    message(error.message || String(error));
+    showStudioRetry(resume);
+  }
+}
+
+function reportStudioStartup(state) {
+  if (!hubAttempt || parent === window || !document.referrer) return;
+  parent.postMessage({type:"ba-studio-startup",attempt:hubAttempt,state},new URL(document.referrer).origin);
+}
+
+async function refreshStudio({initial = false} = {}) {
+  const serial = ++refreshSerial;
+  const selectionBeforeRefresh = epoch;
+  const saved = readResume();
+  const hadTarget = target?.id || saved.target, hadDonor = donor?.id || saved.donor, previousClip = clip;
+  const preference = target ? playbackState() : {playing: saved.playing !== false, time: Number(saved.time) || 0};
+  byId("refresh").disabled = true;
+  retryActor.hidden = true;
+  try {
+    const response = await fetch("/api/studio-actors", {cache:"no-store"});
+    if (!response.ok) throw Error("读取角色库失败");
+    const data = await response.json();
+    if (serial !== refreshSerial) return;
+    actors = data.actors.map(a => ({...a, ready:a.available}));
+    victoryGroups = data.victoryGroups || [];
+    rejectedStudioActors.clear();
+    registerStudioScenes(data);
+    const count = actors.filter(a => a.ready).length;
+    byId("inventory").textContent = "本地可选 " + count + " / " + actors.length + " 个造型";
+    if (!count) byId("allActors").checked = true;
+    if (selectionBeforeRefresh !== epoch) return;
+    fillSelectors(hadTarget,hadDonor);
+    if (initial) reportStudioStartup("ready");
+    if (hadTarget) await selectStudio(hadTarget,hadDonor,preference,{previousClip});
+    else waitingForActor();
+  } catch (error) {
+    if (initial) reportStudioStartup("failed");
+    byId("inventory").textContent = "读取角色库失败";
+    byId("binding").textContent = "加载失败";
+    message(error.message || String(error));
+  } finally {
+    if (serial === refreshSerial) byId("refresh").disabled = false;
+  }
+}
+
+function registerStudioScenes(data) {
+  scenes.register(data.singleSeats || [], data.furnitureClips || {}, data.groupSeats, victoryGroups, data.fixedSingleSeats);
+  const exEntry = byId("ex-entry");
+  if (exEntry) exEntry.hidden = data.exAvailable === false;
+}
+
+async function refresh() {
+  const serial = ++refreshSerial;
+  const previous = {target:target?.id, donor:donor?.id, clip, playback:playbackState()};
+  byId("refresh").disabled = true;
+  try {
+    const response = await fetch("/api/catalog", {cache:"no-store"});
+    if (!response.ok) throw Error("读取角色库失败");
+    const data = await response.json();
+    if (serial !== refreshSerial) return;
+    actors = data.actors;
+    victoryGroups = data.victoryGroups || [];
+    registerStudioScenes(data);
+    const n = actors.filter(a => a.ready).length;
+    byId("inventory").textContent = "本地就绪 " + n + " / " + actors.length + " 个造型";
+    byId("catalogStats").textContent = "动作目录 " + actors.reduce((sum,a) => sum + a.clips.length,0).toLocaleString("zh-CN")
+      + " 项 · 本地可选 " + actors.reduce((sum,a) => sum + a.clips.filter(c => c.ready).length,0) + " 项";
+    if (!n) byId("allActors").checked = true;
+    fillSelectors(previous.target, previous.donor);
+    clip = selectPreferred(donor?.clips || [], previous.clip);
+    drawClips();
+    await perform(previous.playback);
+  } catch (error) { message(error.message || String(error)); }
+  finally { if (serial === refreshSerial) byId("refresh").disabled = false; }
+}
+
+targetMenu.addEventListener("change", () => {
+  stopStudioVoice();
+  const preference = playbackState();
+  if (emptyStudio) {
+    const id = targetMenu.value;
+    if (id && (!active || id !== target?.id)) { saveResume({target:id,donor:donorMenu.value || id}); selectStudio(id,donorMenu.value || id,preference,{previousClip:clip}); }
+    return;
+  }
+  target = actors.find(a => a.id === targetMenu.value);
+  saveResume({target:target?.id});
+  perform(preference);
+});
+donorMenu.addEventListener("change", () => {
+  stopStudioVoice();
+  const playing = active ? player.inspect().playing : true;
+  if (emptyStudio) {
+    const id = donorMenu.value;
+    if (targetMenu.value && id && (!active || id !== donor?.id)) {
+      byId("query").value = "";
+      selectStudio(targetMenu.value,id,{playing,time:0});
+    }
+    return;
+  }
+  donor = actors.find(a => a.id === donorMenu.value);
+  saveResume({donor:donor?.id, clip:null, playing:true, time:0});
+  clip = selectPreferred(donor.clips, null);
+  byId("query").value = "";
+  drawClips();
+  perform({playing, time:0});
+});
+byId("clips").addEventListener("click", event => {
+  if (checkingStudioActor) return;
+  const button = event.target.closest("button[data-key]");
+  if (!button) return;
+  const selected = donor?.clips.find(c => keyOf(c) === button.dataset.key);
+  if (!selected || victoryFor(selected)) return;
+  const scene = scenes.forClip(donor?.id, selected)?.scene;
+  if (scene) { scenes.open(scene); return; }
+  if (!selected.ready) return;
+  ensemble?.controlSolo();
+  clip = selected;
+  if (motionPicker.open) motionPicker.close();
+  const filterChanged = Boolean(byId("query").value);
+  if (filterChanged) {
+    byId("query").value = "";
+    byId("motionCategory").value = "";
+  }
+  requestStudioVoice();
+  saveResume({target:target?.id, donor:donor?.id, clip:keyOf(clip), playing:true, time:0});
+  if (filterChanged) drawClips();
+  else updateClipSelection();
+  perform({playing:true, time:0});
+});
+byId("allActors").addEventListener("change", () => {
+  stopStudioVoice();
+  const preference = playbackState(), oldTarget = target, oldDonor = donor;
+  fillSelectors(target?.id, donor?.id);
+  if (emptyStudio) return;
+  if (target === oldTarget && donor === oldDonor) return;
+  clip = selectPreferred(donor?.clips || [], donor === oldDonor ? clip : null);
+  byId("query").value = "";
+  drawClips();
+  perform(preference);
+});
+const motionPicker = byId("motion-picker"), motionTrigger = byId("open-motion-picker");
+motionTrigger.addEventListener("click", () => {
+  motionPicker.showModal();
+  motionTrigger.setAttribute("aria-expanded","true");
+  const selected = byId("clips").querySelector('button[aria-pressed="true"]');
+  selected?.scrollIntoView({block:"nearest"});
+  byId(matchMedia("(pointer:fine)").matches ? "query" : "motion-picker-title").focus();
+});
+motionPicker.addEventListener("close", () => {
+  motionTrigger.setAttribute("aria-expanded","false");
+  motionTrigger.focus({preventScroll:true});
+});
+motionPicker.addEventListener("click", event => {
+  if (event.target !== motionPicker) return;
+  const rect = motionPicker.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) motionPicker.close();
+});
+byId("query").addEventListener("keydown", event => {
+  if (event.isComposing || (event.key !== "ArrowDown" && event.key !== "Enter")) return;
+  const rows = byId("clips").querySelectorAll("button:not(:disabled)");
+  if (!rows.length) return;
+  if (event.key === "Enter" && rows.length !== 1) return;
+  event.preventDefault();
+  if (event.key === "Enter") rows[0].click();
+  else rows[0].focus();
+});
+byId("query").addEventListener("input", drawClips);
+byId("clips").addEventListener("keydown", event => {
+  if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key) || !event.target.matches("button")) return;
+  const rows = [...byId("clips").querySelectorAll("button:not(:disabled)")].filter(row=>row.getClientRects().length);
+  const current = rows.indexOf(event.target);
+  if (current < 0) return;
+  event.preventDefault();
+  const next = {ArrowDown:Math.min(rows.length-1,current+1), ArrowUp:Math.max(0,current-1), Home:0, End:rows.length-1};
+  rows[next[event.key]].focus();
+});
+byId("motionCategory").addEventListener("change", drawClips);
+outfitToggle?.addEventListener("change", () => {
+  if (!active || !target) return;
+  if (outfitToggle.checked) alternateOutfitActors.add(target.id);
+  else alternateOutfitActors.delete(target.id);
+  player.setAlternateOutfit(outfitToggle.checked);
+});
+byId("donorHalo").addEventListener("change", event => player.setDonorHalo(event.target.checked));
+equipmentToggle?.addEventListener("change", () => player.showUnusedEquipment(equipmentToggle.checked));
+byId("hideMotionBags")?.addEventListener("change", event => player.setMotionBagsHidden(event.target.checked));
+byId("seatSkirt")?.addEventListener("change", event=>player.setCarriedSeatSkirt(event.target.checked));
+const toon = byId("toon");
+if (toon) toon.addEventListener("change", event => player.setToonEnabled(event.target.checked));
+byId("refresh").addEventListener("click", emptyStudio ? refreshStudio : refresh);
+randomActor?.addEventListener("click", () => {
+  byId("query").value = "";
+  selectStudio(null,null,{playing:true,time:0},{random:true});
+});
+byId("play").addEventListener("click", () => {
+  if (ensemble?.controlled()) { ensemble.toggle(); return; }
+  if (active) {
+    const state = player.inspect();
+    if (state.playing) { player.pause(); stopStudioVoice(); }
+    else { if (state.time <= 0.001) requestStudioVoice(); player.play(); emitStudioVoiceIfReady(player.inspect()); }
+    transport();
+  }
+});
+range.addEventListener("input", () => {
+  if (ensemble?.controlled()) ensemble.seek(Number(range.value));
+  else if (active) { stopStudioVoice(); player.seek(Number(range.value)); transport(); }
+});
+byId("zero").addEventListener("click", () => {
+  if (ensemble?.controlled()) ensemble.seek(0);
+  else if (active) {player.seek(0); transport();}
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopStudioVoice(); });
+let hubVisible = true, hubResume = false;
+window.addEventListener("message", event => {
+  if (event.source !== parent || !document.referrer || event.origin !== new URL(document.referrer).origin ||
+      event.data?.type !== "ba-hub-visibility" || hubVisible === Boolean(event.data.visible)) return;
+  hubVisible = Boolean(event.data.visible);
+  ensemble?.setVisible(hubVisible && !previewDialog?.open);
+  scenes.setVisible(hubVisible);
+  if (previewDialog?.open) previewIframe?.contentWindow?.postMessage({type:"r12-scene-visibility",visible:hubVisible}, previewOrigin);
+  if (!hubVisible) stopStudioVoice();
+  if (!hubVisible) {
+    hubResume = active && player.inspect().playing;
+    if (hubResume) { player.pause(); transport(); }
+  } else if (hubResume && active) { hubResume = false; player.play(); transport(); }
+});
+byId("camera").addEventListener("click", () => saveResume({target:target?.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, ...playbackState()}));
+const previewDialog = byId("previewDialog"), previewFrame = byId("previewFrame");
+let previewIframe = null, previewReady = false, previewResume = false, previewOrigin = location.origin;
+let previewOpener = null;
+function openPreviewUrl(url, title = "EX 演出试行") {
+  byId("previewTitle").textContent=title;
+  if(!previewDialog.open)previewOpener=document.activeElement;
+  scenes.discardHidden();
+  stopStudioVoice();
+  ensemble?.setVisible(false);
+  stage.dispatchEvent(new CustomEvent("studio:preview-open"));
+  previewResume = active && player.inspect().playing;
+  if (previewResume) { player.pause(); transport(); }
+  if (!previewIframe) {
+    previewIframe = document.createElement("iframe");
+    previewIframe.title = title;
+    previewIframe.addEventListener("load", () => {
+      previewReady = true;
+      const inner = previewIframe.contentDocument;
+      inner?.querySelector('a[href^="/?empty=1"]')?.addEventListener("click", e => e.preventDefault());
+      inner?.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); previewDialog.close(); } });
+      previewIframe.contentWindow?.postMessage({type:"r12-scene-visibility",visible:true}, previewOrigin);
+    });
+    previewFrame.append(previewIframe);
+  }
+  previewIframe.title = title;
+  const targetUrl = new URL(url, location.href);
+  previewOrigin = targetUrl.origin;
+  if (previewIframe.src !== targetUrl.href) { previewReady = false; previewIframe.src = targetUrl.href; }
+  if (!previewDialog.open) previewDialog.showModal();
+  if(previewReady)previewIframe.contentWindow?.postMessage({type:"r12-scene-visibility",visible:true}, previewOrigin);
+}
+window.baOpenPreview = openPreviewUrl;
+function openExPreview(event) { event.preventDefault(); openPreviewUrl("/studio/ex/"); }
+document.getElementById("ex-entry")?.addEventListener("click", openExPreview);
+byId("closePreview")?.addEventListener("click", () => previewDialog.close());
+window.addEventListener("message", event => {
+  if (event.source === previewIframe?.contentWindow && event.origin === previewOrigin && event.data?.type === "ba-preview-close") previewDialog.close();
+});
+previewDialog?.addEventListener("close", () => {
+  ensemble?.setVisible(hubVisible);
+  previewIframe?.contentWindow?.postMessage({type:"r12-scene-visibility",visible:false}, previewOrigin);
+  if (!previewReady) { previewIframe?.remove(); previewIframe = null; previewReady = false; }
+  if (previewResume && active) player.play();
+  previewResume = false;
+  if(previewOpener?.isConnected)previewOpener.focus({preventScroll:true});
+  else stage.focus?.();
+  previewOpener=null;
+});
+window.addEventListener("ba-furniture-open", () => {
+  if (!previewDialog?.open) return;
+  previewDialog.close();
+  previewIframe?.remove(); previewIframe = null; previewReady = false;
+});
+window.addEventListener("pagehide", () => saveResume({target:target?.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, ...playbackState()}));
+let framedMode=null, framedModel=null, framedDonor=null, framedClipKey=null;
+let largeProp=false,framingChoice="actor",framedOffsetActor=false;
+let manualDirection=false;
+stage.addEventListener("camera-change",event=>{
+  if(event.detail?.source==="user-interaction") manualDirection=true;
+});
+function applyFraming(choice,geometry) {
+  if(!player.frameCharacter({resetDirection:true,view:choice,geometry})) return;
+  manualDirection=false;
+  framingChoice=choice;
+  byId("frame-actor").setAttribute("aria-pressed",String(choice==="actor"));
+  byId("frame-wide").setAttribute("aria-pressed",String(choice==="wide"));
+}
+byId("frame-actor").onclick=()=>{if(active && largeProp) applyFraming("actor");};
+byId("frame-wide").onclick=()=>{if(active && largeProp) applyFraming("wide");};
+function frameActiveVehicle(mode) {
+  const root=player.session.destination.scene.target;
+  stage.maxCameraOrbit="auto auto 60m";
+  if (mode==="vehicle-scene") frameVehicle(stage,root,33,58,1.18);
+  else frameVehicle(stage,root,-55);
+}
+function resetView(resetDirection=true,geometry) {
+  if(resetDirection) manualDirection=false;
+  if (!player.frameCharacter({resetDirection,geometry})) defaultView(resetDirection);
+}
+function defaultView(resetDirection=true) {
+  const {theta,phi}=stage.getCameraOrbit();
+  stage.minCameraOrbit = "auto";
+  stage.maxCameraOrbit = "auto";
+  stage.cameraOrbit = resetDirection ? "0deg 83deg auto" : `${theta}rad ${phi}rad auto`;
+  stage.cameraTarget = "auto auto auto";
+  stage.fieldOfView = "auto";
+  stage.jumpCameraToGoal();
+}
+byId("camera").addEventListener("click",()=>{
+  if (largeProp) applyFraming(framingChoice);
+  else if (framedMode==="driver" || framedMode==="vehicle-scene") frameActiveVehicle(framedMode);
+  else if (framedMode==="vehicle") defaultView();
+  else resetView();
+});
+
+await customElements.whenDefined("model-viewer");
+player = new MotionPlayer(stage);
+window.baMotion = {inspect:() => ({target:target?.id, donor:donor?.id, clip:clip?.name, active,
+  source:donor?.sourceName, appearance:target?.sourceName, ...player.inspect(), ensemble:ensemble?.inspect()??null})};
+let ensembleReady;
+const addEnsemble = byId("ensemble-open");
+if (addEnsemble && byId("ensemble-overlay") && byId("ensemble-controller")) {
+  ensembleReady = import("./studio-ensemble.js").then(({setupStudioEnsemble})=>{
+    ensemble=setupStudioEnsemble({
+      stage, groups:()=>victoryGroups, actors:()=>actors,
+      solo:()=>({name:target?title(target):"",ready:active}),
+      changeControl(group) {
+        if (group) {
+          restoreSoloPlaying = Boolean(active && player.inspect().playing);
+          player.pause();
+          stopStudioVoice();
+        } else if (restoreSoloPlaying && active && hubVisible && !document.hidden) player.play();
+        if (!group) restoreSoloPlaying=false;
+      },
+      updateTransport:transport,
+    });
+    addEnsemble.disabled=false;
+  }).catch(()=>{addEnsemble.title="重新启动工作台服务以加载同场合演";});
+}
+if (emptyStudio) {
+  byId("studioActions").hidden = false;
+  randomActor.hidden = false;
+  byId("camera").disabled = true;
+  byId("binding").textContent = "正在读取角色库";
+  await refreshStudio({initial:true});
+  if (studioDemo) {
+    await selectStudio(studioDemo.actor,studioDemo.donor,{playing:!studioDemo.group,time:.35});
+    if (studioDemo.group && active) {
+      await ensembleReady;
+      await ensemble?.mount(studioDemo.group);
+    }
+  }
+} else await refresh();
+setInterval(transport, 125);

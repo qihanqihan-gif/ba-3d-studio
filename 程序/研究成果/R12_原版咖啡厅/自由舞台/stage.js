@@ -1,0 +1,586 @@
+import * as THREE from 'three';
+import { OrbitControls } from '/vendor/OrbitControls.js';
+import { GLTFLoader } from '/vendor/GLTFLoader.js';
+import { installStageTouch } from './touch-stage.js';
+import { bindDeviceInput, createLocalId } from '/shared/device-input.js';
+
+bindDeviceInput();
+if (window.parent !== window) document.body.classList.add('embedded');
+
+const element = id => document.getElementById(id);
+const viewport = element('view');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x344450);
+const camera = new THREE.PerspectiveCamera(43, 1, 0.01, 5000);
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({antialias:true, alpha:false});
+} catch (cause) {
+  const error = new Error('WebGL 2 context unavailable', {cause});
+  error.name = 'StageGraphicsUnavailable';
+  throw error;
+}
+const canvas = renderer.domElement;
+const screenTouch = matchMedia('(pointer: coarse)');
+const renderSettingsKey = 'ani002.stageAppearance.v1';
+function readLowRender() {
+  try {return JSON.parse(localStorage.getItem(renderSettingsKey))?.lowRenderQuality === true;}
+  catch {return false;}
+}
+let lowRender = readLowRender();
+const renderDpr = () => Math.min(devicePixelRatio, screenTouch.matches || lowRender ? 1.5 : 2);
+renderer.setPixelRatio(renderDpr());
+viewport.append(renderer.domElement);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.screenSpacePanning = true;
+const grid = new THREE.GridHelper(30, 30, 0x70b4ac, 0x586973);
+scene.add(grid, new THREE.HemisphereLight(0xfffaf2, 0xc6ccd8, 2.4));
+const sun = new THREE.DirectionalLight(0xfff6e7, 1.8);
+sun.position.set(3, 6, 4);
+scene.add(sun);
+const rows = new Map();
+const localAssetBuffers = new Map();
+let localRelinkRequest = null;
+const picker = element('objects');
+let serial = 0, frameRequest = 0, lastFrame = 0;
+let nextMotionAt = 0, pendingMotionTime = 0;
+const LOW_POWER_INTERVAL = 1000 / 30;
+let graphicsLost = false, stageVisible = true;
+function refresh() {
+  if (!frameRequest && stageVisible && !document.hidden && !graphicsLost) frameRequest=requestAnimationFrame(renderFrame);
+}
+const touch = installStageTouch({THREE,camera,orbit,canvas:renderer.domElement,refresh});
+const poseHistory = [];
+function toggleTools(open) {
+  document.body.dataset.tools = open ? 'open' : 'closed';
+  element('toolsToggle').setAttribute('aria-expanded',String(open));
+}
+element('toolsToggle').onclick = ()=>toggleTools(document.body.dataset.tools!=='open');
+element('roam').addEventListener('click',()=>toggleTools(false));
+orbit.addEventListener('change', refresh);
+function resizeViewport() {
+  const {width,height} = viewport.getBoundingClientRect();
+  if (!width || !height) return;
+  const ratio=renderDpr();
+  if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  refresh();
+}
+new ResizeObserver(resizeViewport).observe(viewport);
+screenTouch.addEventListener('change',resizeViewport);
+window.addEventListener('storage',event=>{
+  if(event.key===renderSettingsKey || event.key===null){lowRender=readLowRender();resizeViewport();}
+});
+
+function current() {return rows.get(picker.value);}
+function report(message) {element('status').textContent = message;}
+const SCHEMA = 'ani002-free-stage';
+const SCENE_VERSION = 1;
+const stageParentOrigin = (()=>{try{return document.referrer ? new URL(document.referrer).origin : '';}catch{return '';}})();
+function finiteArray(value, length, label) {
+  if (!Array.isArray(value) || value.length !== length || !value.every(Number.isFinite)) throw Error(label+' 数据无效');
+  return value;
+}
+function viewAll(box) {
+  const sphere = box && !box.isEmpty() ? box.getBoundingSphere(new THREE.Sphere()) : null;
+  const center = sphere?.center ?? new THREE.Vector3();
+  const radius = Math.max(0.1, sphere?.radius ?? 3);
+  const direction = camera.position.clone().sub(orbit.target);
+  if (!direction.lengthSq()) direction.set(1,0.8,1.25);
+  const halfAngle = THREE.MathUtils.degToRad(camera.fov/2);
+  const angle = Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * camera.aspect));
+  camera.position.copy(center).addScaledVector(direction.normalize(), radius * 1.15 / Math.sin(angle));
+  camera.far = Math.max(5000, radius * 100);
+  camera.updateProjectionMatrix();
+  orbit.target.copy(center);
+  orbit.update();
+  refresh();
+}
+function bounds(row) {return new THREE.Box3().setFromObject(row.root);}
+const transforms = ['tx','ty','tz','pitch','yaw','roll','scale'];
+function readPose(row) {
+  const p = row.root.position;
+  const {x,y,z} = row.root.rotation;
+  const degrees = THREE.MathUtils.radToDeg;
+  return {tx:p.x, ty:p.y, tz:p.z, pitch:degrees(x), yaw:degrees(y), roll:degrees(z), scale:row.root.scale.x};
+}
+function displayPose(row) {
+  const pose = readPose(row);
+  for (const id of transforms) element(id).value = Number(pose[id].toFixed(6));
+}
+function updateInspector() {
+  const row = current();
+  element('touchMove').disabled = !row;
+  if(!row) element('touchMove').checked = false;
+  document.body.dataset.draggingTool=element('touchMove').checked?'on':'off';
+  for (const id of ['focus','remove','transform']) element(id).disabled = !row;
+  const clips = element('clip');
+  clips.replaceChildren();
+  clips.disabled = !row?.clips.length;
+  if (!row) return;
+  displayPose(row);
+  clips.add(new Option(row.clips.length ? '静止' : '无内置动作','-1'));
+  row.clips.forEach((c,i)=>clips.add(new Option(c.name || '片段 '+(i+1),String(i))));
+  clips.value = String(row.clip);
+}
+function byId(id) {
+  const row = rows.get(id);
+  if (!row) throw Error('找不到该场上实例');
+  return row;
+}
+function applyTransform(id, patch) {
+  const row = byId(id);
+  const pose = {...readPose(row), ...patch};
+  if (Object.keys(patch).some(k=>!transforms.includes(k)) ||
+      !Object.values(pose).every(Number.isFinite) || pose.scale<=0) throw Error('摆位需使用有限数值，缩放必须为正。');
+  row.root.position.set(pose.tx,pose.ty,pose.tz);
+  const radians = THREE.MathUtils.degToRad;
+  row.root.rotation.set(radians(pose.pitch),radians(pose.yaw),radians(pose.roll));
+  row.root.scale.setScalar(pose.scale);
+  if (row === current()) displayPose(row);
+  refresh();
+  return readPose(row);
+}
+function rememberPose(row, before) {
+  const after = readPose(row);
+  if (!transforms.some(key=>Math.abs(before[key]-after[key])>1e-7)) return;
+  poseHistory.push({id:row.id,before});
+  if (poseHistory.length>32) poseHistory.shift();
+  element('undoPose').disabled = false;
+}
+function setTransform(id, patch) {
+  const row = byId(id);
+  const before = readPose(row);
+  const after = applyTransform(id,patch);
+  rememberPose(row,before);
+  return after;
+}
+element('undoPose').onclick = ()=>{
+  const entry = poseHistory.pop();
+  if (entry && rows.has(entry.id)) {
+    applyTransform(entry.id,entry.before);
+    report('已撤销 '+byId(entry.id).name+' 的上次摆位');
+  }
+  element('undoPose').disabled = !poseHistory.length;
+};
+function play(id, index) {
+  const row = byId(id);
+  if (!Number.isInteger(index) || index < -1 || index >= row.clips.length) throw Error('动作编号无效');
+  row.mixer.stopAllAction();
+  row.clip = index;
+  if (index >= 0) row.mixer.clipAction(row.clips[index]).reset().play();
+  if (row === current()) element('clip').value = String(index);
+  refresh();
+}
+function dispose(row) {
+  row.root.removeFromParent();
+  row.mixer.stopAllAction();
+  row.mixer.uncacheRoot(row.gltf.scene);
+  const resources = new Set(), images = new Set();
+  // A GLB may contain extra named scenes referring to the same materials.
+  for (const gltfScene of row.gltf.scenes) gltfScene.traverse(node=>{
+    if (node.geometry) resources.add(node.geometry);
+    if (node.skeleton) resources.add(node.skeleton);
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    for (const material of materials) {
+      if (!material) continue;
+      for (const value of Object.values(material)) {
+        if (!value?.isTexture) continue;
+        resources.add(value);
+        if (value.source?.data?.close) images.add(value.source.data);
+      }
+      resources.add(material);
+    }
+  });
+  for (const resource of resources) resource.dispose();
+  for (const image of images) image.close();
+}
+function readHeader(buffer) {
+  const view = new DataView(buffer);
+  if (buffer.byteLength<20 || view.getUint32(0,true)!==0x46546c67 ||
+      view.getUint32(4,true)!==2 || view.getUint32(8,true)!==buffer.byteLength ||
+      view.getUint32(16,true)!==0x4e4f534a) throw Error('请选择完整的 GLB 2.0 文件');
+  const length = view.getUint32(12,true);
+  if (length>buffer.byteLength-20) throw Error('GLB 数据不完整');
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,length)));
+  for (const entry of [...(json.buffers??[]),...(json.images??[])]) {
+    if (entry.uri && !entry.uri.startsWith('data:')) throw Error('请导出内嵌贴图及缓冲的自包含 GLB');
+  }
+}
+async function buildRow(buffer, name, assetRef = null, id = createLocalId()) {
+  readHeader(buffer);
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(url=>{
+    if (/^(blob:|data:)/.test(url)) return url;
+    throw Error('自包含模型无法读取外部资源');
+  });
+  const gltf = await new GLTFLoader(manager).parseAsync(buffer,'');
+  const root = new THREE.Group();
+  root.add(gltf.scene);
+  root.userData.freeStageId = id;
+  const row = {id, name, root, gltf, clips:gltf.animations, clip:-1, mixer:new THREE.AnimationMixer(gltf.scene), assetRef};
+  const box = bounds(row);
+  if (box.isEmpty() || ![...box.min.toArray(),...box.max.toArray()].every(Number.isFinite)) {
+    dispose(row);
+    throw Error('文件中没有可见几何体');
+  }
+  return row;
+}
+function commitRows(nextRows, fitView = false) {
+  const first = rows.size===0;
+  nextRows.forEach(row=>{scene.add(row.root); rows.set(row.id,row); picker.add(new Option(row.name+' · '+(++serial),row.id));});
+  if (nextRows.length) { picker.value=nextRows[nextRows.length-1].id; updateInspector(); }
+  if (fitView && nextRows.length) { const box=new THREE.Box3(); nextRows.forEach(row=>box.union(bounds(row))); viewAll(box); }
+  refresh();
+}
+async function place(buffer, name, assetRef = null) {
+  const row=await buildRow(buffer,name,assetRef);
+  commitRows([row],rows.size===0);
+  return row.id;
+}
+// Serialize user imports so duplicate names and repeated clicks retain the order of selection.
+let queue = Promise.resolve();
+function enqueue(name, bytes, assetRef = null) {
+  queue = queue.then(async()=>{
+    report('正在读取 '+name);
+    await place(await bytes(),name,assetRef);
+    report('已放入 '+name);
+  }).catch(error=>report('导入失败 · '+error.message));
+}
+const libraryPicker = element('libraryPicker');
+const assetChoices = element('assetChoices');
+const assetSearch = element('assetSearch');
+let catalog = [], catalogRequest = 0;
+function filterLibrary() {
+  const term=assetSearch.value.trim().toLocaleLowerCase();
+  const visible=catalog.filter(a=>(a.label+' '+a.sourceName).toLocaleLowerCase().includes(term));
+  assetChoices.replaceChildren(...visible.map(a=>new Option(a.label,a.id)));
+  if (visible.length) assetChoices.selectedIndex=0;
+  element('addChoice').disabled=!visible.length;
+  element('libraryStatus').textContent=visible.length+' / '+catalog.length+' 个造型';
+}
+element('openLibrary').onclick=async()=>{
+  const request=++catalogRequest;
+  catalog=[];
+  assetSearch.value='';
+  filterLibrary();
+  element('libraryStatus').textContent='正在读取角色库…';
+  libraryPicker.showModal();
+  try {
+    const response=await fetch('/api/stage-actors');
+    if (!response.ok) throw Error('角色库暂时不可用');
+    const result=await response.json();
+    if (request!==catalogRequest) return;
+    catalog=result.actors;
+    filterLibrary();
+  } catch(error) {
+    if (request===catalogRequest) element('libraryStatus').textContent=error.message;
+  }
+};
+assetSearch.oninput=filterLibrary;
+element('closeLibrary').onclick=()=>libraryPicker.close();
+element('addChoice').onclick=()=>{
+  const entry=catalog.find(actor=>actor.id===assetChoices.value);
+  if (!entry) return;
+  libraryPicker.close();
+  enqueue(entry.label,async()=>{
+    const response=await fetch('/stage-models/'+encodeURIComponent(entry.id));
+    if (!response.ok) throw Error('无法读取该造型，请重新打开角色库');
+    return response.arrayBuffer();
+  },{kind:'catalog',id:String(entry.id),label:entry.label,sourceName:entry.sourceName||''});
+};
+element('files').onchange = async event=>{
+  const files=[...event.target.files]; event.target.value='';
+  if (localRelinkRequest) {
+    const request=localRelinkRequest; localRelinkRequest=null;
+    try {
+      const supplied=new Map();
+      for (const file of files) { const bytes=await file.arrayBuffer(); const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''); supplied.set(hash,{bytes,name:file.name}); }
+      const resolved=request.refs.map(ref=>{const hit=supplied.get(ref.sha256); if(!hit || hit.bytes.byteLength!==ref.size) throw Error('未找到匹配文件 '+ref.name+'（需 SHA-256 '+ref.sha256+'）'); return {...ref,buffer:hit.bytes,name:hit.name};});
+      resolved.forEach(({buffer,...ref})=>localAssetBuffers.set(ref.sha256,{buffer,name:ref.name,ref}));
+      request.resolve(resolved);
+    } catch(error) { request.reject(error); }
+    return;
+  }
+  for (const file of files) {
+    const ref={kind:'local',name:file.name,size:file.size,lastModified:file.lastModified};
+    enqueue(file.name,async()=>{const bytes=await file.arrayBuffer(); ref.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''); localAssetBuffers.set(ref.sha256,{buffer:bytes,name:file.name,ref}); return bytes;},ref);
+  }
+};
+function scenePayload() {
+  return {schema:SCHEMA,version:SCENE_VERSION,createdAt:new Date().toISOString(),
+    grid:!!element('grid').checked,selected:picker.value||null,
+    camera:{position:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov},
+    objects:[...rows.values()].map(row=>({id:row.id,name:row.name,asset:row.assetRef||{kind:'unknown',name:row.name},pose:readPose(row),clip:row.clip,time:row.mixer.time}))};
+}
+function validateScene(data) {
+  if (!data || data.schema!==SCHEMA || data.version!==SCENE_VERSION) throw Error('仅支持 ani002-free-stage v1 场景');
+  if (!Array.isArray(data.objects) || data.objects.length>100) throw Error('场景对象数量无效');
+  finiteArray(data.camera?.position,3,'相机位置'); finiteArray(data.camera?.target,3,'相机目标');
+  if (!Number.isFinite(data.camera.fov) || data.camera.fov<10 || data.camera.fov>120) throw Error('相机视角无效');
+  const ids=new Set();
+  data.objects.forEach((item,index)=>{
+    if (!item || typeof item.name!=='string' || !item.asset || !['catalog','local'].includes(item.asset.kind)) throw Error('第 '+(index+1)+' 个对象资源无效');
+    if (typeof item.id!=='string' || !/^[\w-]{1,80}$/.test(item.id) || ids.has(item.id))
+      throw Error('第 '+(index+1)+' 个对象编号缺失或重复');
+    ids.add(item.id);
+    const pose=item.pose;
+    if (!pose || !transforms.every(key=>Number.isFinite(pose[key])) || pose.scale<=0) throw Error('第 '+(index+1)+' 个对象摆位无效');
+    if (!Number.isInteger(item.clip) || item.clip < -1 || !Number.isFinite(item.time) || item.time<0) throw Error('第 '+(index+1)+' 个对象动作时间无效');
+    if (item.asset.kind==='catalog' && !String(item.asset.id||'')) throw Error('第 '+(index+1)+' 个角色缺少稳定 ID');
+    if (item.asset.kind==='local' && (!String(item.asset.sha256||'').match(/^[a-f0-9]{64}$/i) || !Number.isFinite(item.asset.size))) throw Error('第 '+(index+1)+' 个本机 GLB 缺少稳定哈希');
+  });
+  return data;
+}
+function downloadScene() {
+  const blob=new Blob([JSON.stringify(scenePayload(),null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob), link=document.createElement('a');
+  link.href=url; link.download='ani002-free-stage-'+new Date().toISOString().slice(0,10)+'.json';
+  link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); report('场景 JSON 已下载');
+}
+function clearScene() {
+  [...rows.values()].forEach(dispose); rows.clear(); picker.replaceChildren(); poseHistory.length=0; serial=0; updateInspector();
+}
+function requestLocalFiles(refs) {
+  return new Promise((resolve,reject)=>{ localRelinkRequest={refs,resolve,reject}; report('请选择 '+refs.length+' 个本机 GLB 以重新关联场景'); element('files').click(); });
+}
+async function loadScene(data) {
+  validateScene(data);
+  const localRefs=data.objects.filter(item=>item.asset.kind==='local').map(item=>item.asset);
+  const missing=[...new Map(localRefs.filter(ref=>!localAssetBuffers.has(ref.sha256))
+    .map(ref=>[ref.sha256,ref])).values()];
+  if (missing.length) await requestLocalFiles(missing);
+  const candidates=[];
+  try {
+    for (const item of data.objects) {
+      let buffer;
+      if (item.asset.kind==='local') {
+        buffer=localAssetBuffers.get(item.asset.sha256)?.buffer;
+        if (!buffer || buffer.byteLength!==item.asset.size) throw Error('缺少匹配的本机 GLB '+item.asset.name);
+      } else {
+        const response=await fetch('/stage-models/'+encodeURIComponent(item.asset.id));
+        if (!response.ok) throw Error('无法读取角色 '+item.asset.id);
+        buffer=await response.arrayBuffer();
+      }
+      const row=await buildRow(buffer,item.name,item.asset,item.id);
+      candidates.push(row);
+      if (item.clip>=row.clips.length) throw Error('角色 '+item.name+' 的动作编号不存在');
+      const {tx,ty,tz,pitch,yaw,roll,scale}=item.pose;
+      row.root.position.set(tx,ty,tz);
+      row.root.rotation.set(THREE.MathUtils.degToRad(pitch),THREE.MathUtils.degToRad(yaw),THREE.MathUtils.degToRad(roll));
+      row.root.scale.setScalar(scale);
+      row.clip=item.clip;
+      if (item.clip>=0) row.mixer.clipAction(row.clips[item.clip]).reset().play();
+      row.mixer.setTime(item.time);
+    }
+  } catch(error) { candidates.forEach(dispose); throw error; }
+  clearScene(); commitRows(candidates,false);
+  if(rows.has(data.selected)){picker.value=data.selected;updateInspector();}
+  element('grid').checked=!!data.grid; grid.visible=!!data.grid;
+  camera.position.fromArray(data.camera.position); orbit.target.fromArray(data.camera.target); camera.fov=data.camera.fov; camera.updateProjectionMatrix(); orbit.update(); refresh();
+  report('已打开场景：'+data.objects.length+' 个对象');
+}
+element('files').addEventListener('cancel',()=>{
+  if(!localRelinkRequest)return;
+  const request=localRelinkRequest;
+  localRelinkRequest=null;
+  request.reject(Error('已取消重新关联'));
+});
+element('saveScene').onclick=downloadScene;
+element('sceneFile').onchange=async event=>{
+  const file=event.target.files[0]; event.target.value=''; if(!file)return;
+  try { await loadScene(JSON.parse(await file.text())); } catch(error) { report('打开失败 · '+error.message); }
+};
+picker.onchange = updateInspector;
+const ray = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let pressed, drag;
+const activeTouches = new Set();
+let multipleTouches = false;
+function finishPointer(event) {
+  activeTouches.delete(event.pointerId);
+  if (!activeTouches.size) multipleTouches = false;
+}
+function cancelDrag() {
+  if (drag && rows.has(drag.row.id)) applyTransform(drag.row.id,drag.before);
+  drag=null;
+  pressed=null;
+}
+for (const id of ['edit','roam']) element(id).addEventListener('click',cancelDrag);
+window.addEventListener('blur',()=>{cancelDrag();activeTouches.clear();multipleTouches=false;});
+function aim(event) {
+  const rect = canvas.getBoundingClientRect();
+  pointer.set(2*(event.clientX-rect.left)/rect.width-1, 1-2*(event.clientY-rect.top)/rect.height);
+  ray.setFromCamera(pointer,camera);
+}
+function pick(event) {
+  aim(event);
+  const roots = [...rows.values()].map(row=>row.root);
+  const hit = ray.intersectObjects(roots,true)[0];
+  let node = hit?.object;
+  while (node && !rows.has(node.userData.freeStageId)) node=node.parent;
+  if (!node) return null;
+  picker.value=node.userData.freeStageId;
+  updateInspector();
+  return {row:current(),point:hit.point};
+}
+element('touchMove').onchange=event=>{document.body.dataset.draggingTool=event.target.checked?'on':'off';};
+canvas.addEventListener('pointerdown',event=>{
+  if(touch.isRoaming()) return;
+  if(event.pointerType==='touch') {
+    activeTouches.add(event.pointerId);
+    if(activeTouches.size>1) {
+      multipleTouches=true;
+      pressed=null;
+      if (drag) event.stopImmediatePropagation();
+      return;
+    }
+  }
+  if (event.button!==0 || !event.isPrimary) return;
+  pressed = [event.clientX,event.clientY];
+  const moveSelected=touch.wantsMove(event) && current();
+  if(!event.shiftKey && !moveSelected) return;
+  let hit;
+  if (moveSelected) {
+    // Give the touch tool the whole viewport as a target, including empty floor.
+    aim(event);
+    const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-moveSelected.root.position.y);
+    const point=ray.ray.intersectPlane(plane,new THREE.Vector3());
+    if(point) hit={row:moveSelected,point};
+  } else hit=pick(event);
+  if(!hit) return;
+  drag={row:hit.row, before:readPose(hit.row), offset:hit.row.root.position.clone().sub(hit.point),
+    plane:new THREE.Plane(new THREE.Vector3(0,1,0),-hit.point.y), pointer:event.pointerId};
+  canvas.setPointerCapture(event.pointerId);
+  event.stopImmediatePropagation();
+},true);
+canvas.addEventListener('pointermove',event=>{
+  if(drag?.pointer!==event.pointerId) return;
+  aim(event);
+  const point=ray.ray.intersectPlane(drag.plane,new THREE.Vector3());
+  if(point) {
+    point.add(drag.offset);
+    applyTransform(drag.row.id,{tx:point.x,tz:point.z});
+  }
+  event.stopImmediatePropagation();
+},true);
+canvas.addEventListener('pointerup',event=>{
+  if(touch.isRoaming()) {finishPointer(event);return;}
+  if(drag?.pointer===event.pointerId) {
+    rememberPose(drag.row,drag.before);
+    drag=null;
+    event.stopImmediatePropagation();
+  } else if (!multipleTouches && pressed && event.button===0 && Math.hypot(event.clientX-pressed[0],event.clientY-pressed[1])<4) {
+    pick(event);
+  }
+  pressed=null;
+  finishPointer(event);
+},true);
+canvas.addEventListener('pointercancel',event=>{if(drag?.pointer===event.pointerId) cancelDrag();finishPointer(event);});
+for (const id of transforms) element(id).onchange = event=>{
+  if (!current()) return;
+  try {setTransform(picker.value,{[id]:event.target.valueAsNumber});}
+  catch(error){updateInspector();report(error.message);}
+};
+element('clip').onchange = e=>play(picker.value,Number(e.target.value));
+element('remove').onclick = ()=>{
+  const row=current();
+  if (!row) return;
+  dispose(row);
+  rows.delete(row.id);
+  for (let i=poseHistory.length-1; i>=0; i--) if(poseHistory[i].id===row.id) poseHistory.splice(i,1);
+  element('undoPose').disabled=!poseHistory.length;
+  picker.remove(picker.selectedIndex);
+  if (picker.options.length) picker.selectedIndex = picker.options.length-1;
+  updateInspector();
+  report(rows.size?'已移出 '+row.name:'空场就绪');
+  refresh();
+};
+element('focus').onclick = ()=>{if(current()) viewAll(bounds(current()));};
+element('home').onclick = ()=>{
+  const box=new THREE.Box3();
+  for(const row of rows.values()) box.union(bounds(row));
+  viewAll(box);
+};
+element('grid').onchange=e=>{grid.visible=e.target.checked;refresh();};
+window.addEventListener('keydown',event=>{
+  if(event.code==='KeyF' && !event.ctrlKey && !event.metaKey && !event.target.closest('input,select,textarea,button')) element('focus').click();
+});
+// UI and future adapters can address exactly the same loaded instances; no network listener.
+window.aniFreeStage = Object.freeze({
+  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:r.mixer.time})),
+    camera:camera.position.toArray(),target:orbit.target.toArray()}),
+  setTransform, play,
+});
+camera.position.set(4,3.2,5);
+viewAll();
+updateInspector();
+report('空场就绪');
+function renderFrame(now) {
+  frameRequest=0;
+  if(!stageVisible || document.hidden || graphicsLost) return;
+  const dt=lastFrame ? Math.min(0.1,Math.max(0,(now-lastFrame)/1000)) : 0;
+  lastFrame=now;
+  touch.tick(dt);
+  const animated = [...rows.values()].filter(row => row.clip >= 0);
+  if (animated.length) {
+    pendingMotionTime += dt;
+    const due = nextMotionAt || now;
+    if (!lowRender || now + 1 >= due) {
+      for (const row of animated) row.mixer.update(pendingMotionTime);
+      pendingMotionTime = 0;
+      nextMotionAt = lowRender ? (now >= due + LOW_POWER_INTERVAL ? now : due) + LOW_POWER_INTERVAL : 0;
+    }
+  } else {
+    pendingMotionTime = 0;
+    nextMotionAt = 0;
+  }
+  renderer.render(scene,camera);
+  if(animated.length) refresh();
+  if(!frameRequest) lastFrame=0;
+}
+function stopDrawing() {
+  cancelAnimationFrame(frameRequest);
+  frameRequest=0;
+  lastFrame=0;
+  nextMotionAt=0;
+  pendingMotionTime=0;
+}
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();
+  graphicsLost=true;
+  stopDrawing();
+  const notice=element('stageGraphics');
+  notice.textContent='正在恢复 3D 画面，场景已保留。';
+  notice.hidden=false;
+});
+canvas.addEventListener('webglcontextrestored',()=>{
+  graphicsLost=false;
+  element('stageGraphics').hidden=true;
+  refresh();
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) stopDrawing();
+  else refresh();
+});
+window.addEventListener('message',event=>{
+  if (event.source!==window.parent || !stageParentOrigin || event.origin!==stageParentOrigin) return;
+  if (event.data?.channel==='ani002:stage-appearance:v1' && event.data.kind==='preferences') {
+    lowRender=event.data.preferences?.lowRenderQuality===true;
+    resizeViewport();
+    return;
+  }
+  if (event.data?.type==='ba-hub-visibility') {
+    stageVisible=event.data.visible===true;
+    if(stageVisible)refresh();else stopDrawing();
+    return;
+  }
+  if (event.data?.type==='ba-import-free-stage') {
+    loadScene(event.data.scene).catch(error=>report('导入失败 · '+error.message));
+  }
+});
+if (window.parent!==window && stageParentOrigin) {
+  window.parent.postMessage({type:'ba-free-stage-ready'},stageParentOrigin);
+}

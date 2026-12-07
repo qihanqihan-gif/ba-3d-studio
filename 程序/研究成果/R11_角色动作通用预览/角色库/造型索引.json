@@ -1,0 +1,48 @@
+{
+  "models": {
+    "ANI002_FriendBot_A": {
+      "id": "local-preview51-mint",
+      "label": "薄荷公仔",
+      "aliases": [
+        "薄荷公仔",
+        "原创样例"
+      ],
+      "motionText": {
+        "Toy_Greeting": {
+          "labelZh": "向观众挥手",
+          "descriptionZh": "原创公仔的挥手动作，两只公仔使用不同的挥手幅度。"
+        },
+        "Cafe_Walk": {
+          "labelZh": "走路",
+          "descriptionZh": "原创循环步态，可在动作室与咖啡厅试借播。"
+        },
+        "Cafe_Idle": {
+          "labelZh": "待机",
+          "descriptionZh": "原创待机动作。"
+        }
+      }
+    },
+    "ANI002_FriendBot_B": {
+      "id": "local-preview51-apricot",
+      "label": "杏橙公仔",
+      "aliases": [
+        "杏橙公仔",
+        "原创样例"
+      ],
+      "motionText": {
+        "Toy_Greeting": {
+          "labelZh": "向观众挥手",
+          "descriptionZh": "原创公仔的挥手动作，两只公仔使用不同的挥手幅度。"
+        },
+        "Cafe_Walk": {
+          "labelZh": "走路",
+          "descriptionZh": "原创循环步态，可在动作室与咖啡厅试借播。"
+        },
+        "Cafe_Idle": {
+          "labelZh": "待机",
+          "descriptionZh": "原创待机动作。"
+        }
+      }
+    }
+  }
+}

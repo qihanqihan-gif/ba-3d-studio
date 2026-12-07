@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>自由舞台 · ANI-002</title>
+<style>
+:root{--ink:#173532;--brand:#11665e;--line:#c6d6d1;--paper:#f8faf7}
+*{box-sizing:border-box}body{margin:0;background:#f3f5f1;color:var(--ink);font:15px/1.4 system-ui,"Microsoft YaHei",sans-serif}
+main{display:grid;grid-template-areas:"bar bar" "stage tools";grid-template-columns:minmax(0,1fr) minmax(255px,300px);grid-template-rows:auto minmax(0,1fr);height:100dvh;padding:0 clamp(8px,1.4vw,28px) 12px;gap:10px 12px;max-width:2200px;margin:auto}
+header{grid-area:bar;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0 0}header a{color:var(--brand);text-decoration:none}header a:hover{text-decoration:underline}h1{font-size:clamp(19px,2.6vw,27px);margin:0}h2{font-size:16px;margin:0}.modes,.actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.modes{margin-inline-start:auto}
+button,.file,select,input[type=number]{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:6px}
+button,.file{padding:6px 11px;cursor:pointer;min-height:36px}button[aria-pressed=true],.file{background:var(--brand);border-color:var(--brand);color:#fff}button:hover:not(:disabled){border-color:var(--brand)}
+button:disabled,input:disabled,select:disabled{opacity:.55;cursor:default}:focus-visible,.file:focus-within{outline:3px solid #319a91;outline-offset:2px}
+.stage{grid-area:stage;display:grid;grid-template-rows:minmax(0,1fr) auto;background:#344450;border:1px solid var(--line);border-radius:10px;overflow:hidden;min-width:0;min-height:0}
+#view{position:relative;min-height:0;isolation:isolate}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}footer{background:#fff;color:#43615b;padding:8px 12px;font-size:13px}#returnStudio{display:inline-block}body.embedded #returnStudio{display:none}
+#stageGraphics{position:absolute;z-index:3;inset:12px 12px auto;margin:0;padding:12px 14px;color:#173532;background:#f8faf7;border:1px solid var(--line);border-radius:7px;pointer-events:none}
+.panel{grid-area:tools;display:flex;flex-direction:column;gap:12px;background:var(--paper);padding:14px;border:1px solid var(--line);border-radius:10px;overflow:auto;min-height:0;overscroll-behavior:contain}
+.file{display:block;text-align:center;position:relative}.file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}select,input[type=number]{min-width:0;width:100%;padding:6px}#objects{min-height:66px}fieldset{min-width:0;margin:0;padding:0;border:0}legend,summary{font-weight:650}summary{cursor:pointer}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.fields label{font-size:13px}.toolcheck{display:inline-flex;align-items:center;gap:6px;min-height:40px}.toolcheck input{width:18px;height:18px}#status{color:#46675e;overflow-wrap:anywhere}
+#toolsToggle,.helpTouch,#stick{display:none}#stick{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:106px;height:106px;border:2px solid #c8ebe7a6;border-radius:50%;background:#0d2c3e83;touch-action:none;user-select:none;place-items:center;z-index:2}
+#knob{display:block;width:42px;height:42px;border-radius:50%;border:1px solid #dffcf5;background:#b3ded3ba;pointer-events:none}body[data-mode=roam] #stick,body[data-touch-input=true] #stick{display:grid}body[data-mode=roam] .helpEdit,body:not([data-mode=roam]) .helpRoam{display:none}
+@media(pointer:coarse){.helpMouse{display:none}.helpTouch{display:inline}button,.file,select:not([size]),input[type=number],summary{min-height:44px}.toolcheck{min-height:44px}}
+@media(max-width:720px),(max-height:520px) and (orientation:landscape){
+ main{grid-template-areas:"bar" "stage" "tools";grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;padding:max(4px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));gap:5px}
+ header{gap:6px;padding:0}header a{font-size:13px}.modes{gap:4px}.modes button,#toolsToggle{padding:5px 9px}.stage,.panel{border-radius:7px}
+ #toolsToggle{display:inline-flex;align-items:center}body:not([data-tools=open]) .panel{display:none}.panel{max-height:42dvh;padding:10px;gap:8px}.fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+ footer{padding:4px 8px;font-size:12px}#stick{width:94px;height:94px}#knob{width:36px;height:36px}
+}
+@media(max-height:520px) and (orientation:landscape){body[data-tools=open] main{grid-template-areas:"bar bar" "stage tools";grid-template-columns:minmax(0,1fr) minmax(220px,32vw);grid-template-rows:auto minmax(0,1fr)}.panel{max-height:none}}
+html[data-ani-layout=compact] #toolsToggle{display:inline-flex;align-items:center}
+html[data-ani-layout=compact] body:not([data-tools=open]) .panel{display:none}
+html[data-ani-layout=compact] main{grid-template-areas:"bar" "stage" "tools";grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+#knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+.helpMove{display:none}body[data-mode=edit][data-dragging-tool=on] .helpEdit{display:none}body[data-mode=edit][data-dragging-tool=on] .helpMove{display:inline}
+dialog{width:min(440px,calc(100vw - 24px));max-height:90dvh;padding:16px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px}dialog::backdrop{background:#16383366}dialog .pickerHead,dialog .pickerFoot{display:flex;align-items:center;justify-content:space-between;gap:8px}dialog input[type=search]{width:100%;margin:12px 0 8px;padding:10px;border:1px solid var(--line);border-radius:6px;font:inherit}dialog select{min-height:120px;max-height:38dvh}.pickerFoot{margin-top:10px}.pickerFoot span{font-size:13px}
+</style>
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+</head>
+<body data-mode="edit"><main><header><a id="returnStudio" href="/studio/?empty=1" target="_blank" rel="noopener">角色动作室 ↗</a><h1>自由舞台</h1><div class="modes" role="group" aria-label="操作模式"><button id="edit" aria-pressed="true">摆放</button><button id="roam" aria-pressed="false">漫游</button></div><button id="toolsToggle" aria-controls="tools" aria-expanded="false">工具</button></header>
+<section class="stage"><div id="view"><p id="stageGraphics" role="status" hidden></p><div id="stick" aria-label="漫游移动摇杆"><span id="knob"></span></div></div>
+<footer><span class="helpEdit helpMouse">点击选中 · Shift 拖动物件 · 左键环绕 · 右键平移 · 滚轮缩放</span><span class="helpEdit helpTouch">轻点选中 · 单指环绕 · 双指平移或缩放</span><span class="helpMove">拖动画面即可移动所选对象</span><span class="helpRoam">左侧摇杆移动镜头 · 在画面上拖动转向</span></footer></section>
+<aside class="panel" id="tools" aria-label="舞台工具"><h2>放入资产</h2><button id="openLibrary">从角色库添加</button><label class="file">导入本机 GLB<input id="files" type="file" multiple accept=".glb"></label>
+<h2><label for="objects">场上对象</label></h2><select id="objects" size="4"></select>
+<div class="actions"><button id="saveScene">保存场景</button><label class="file">打开场景 JSON<input id="sceneFile" type="file" accept="application/json,.json"></label></div>
+<label class="toolcheck"><input id="touchMove" type="checkbox">拖动所选对象</label><fieldset id="transform" disabled><legend>摆位</legend><div class="fields"><label>X（米）<input id="tx" type="number" step="0.1"></label><label>Y（米）<input id="ty" type="number" step="0.1"></label><label>Z（米）<input id="tz" type="number" step="0.1"></label><label>俯仰（°）<input id="pitch" type="number" step="5"></label><label>转向（°）<input id="yaw" type="number" step="5"></label><label>侧倾（°）<input id="roll" type="number" step="5"></label><label>缩放<input id="scale" type="number" step="0.1" min="0.001"></label></div></fieldset>
+<label for="clip">模型自带动作</label><select id="clip" disabled></select>
+<div class="actions"><button id="focus" disabled>对准对象</button><button id="remove" disabled>移出场景</button><button id="home">全景</button><button id="undoPose" disabled>撤销摆位</button></div>
+<details><summary>舞台设置</summary><label class="toolcheck"><input id="grid" type="checkbox" checked>参考网格</label><label>漫游速度<select id="walkSpeed"><option value="0.5">慢</option><option selected value="1">标准</option><option value="2">快</option></select></label></details><div id="status" role="status">正在打开自由舞台…</div></aside></main><dialog id="libraryPicker" aria-labelledby="libraryTitle"><div class="pickerHead"><h2 id="libraryTitle">本地角色库</h2><button type="button" id="closeLibrary">关闭</button></div><input type="search" id="assetSearch" aria-label="搜索角色名或造型" placeholder="搜索角色名或造型"><select id="assetChoices" size="7" aria-label="可用造型"></select><div class="pickerFoot"><span id="libraryStatus" role="status"></span><button id="addChoice" disabled>放入舞台</button></div></dialog>
+<script type="module">
+import('/free-stage/stage.js').catch(error=>{
+  const message=error.name==='StageGraphicsUnavailable'
+    ? '浏览器无法启动 3D 图形。请启用硬件加速，或换一个支持 WebGL 2 的浏览器。'
+    : '自由舞台启动失败，请刷新重试。';
+  const notice=document.getElementById('stageGraphics');
+  notice.textContent=message;
+  notice.hidden=false;
+  document.getElementById('status').textContent=message;
+  for(const control of document.querySelectorAll('#tools button,#tools input,#tools select,.modes button')){
+    control.disabled=true;
+  }
+  if(error.name!=='StageGraphicsUnavailable')console.error(error);
+});
+</script></body></html>

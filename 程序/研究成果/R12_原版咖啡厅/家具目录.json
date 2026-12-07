@@ -1,0 +1,16 @@
+[
+  {
+    "id": 900001,
+    "name": "薄荷椅",
+    "prefab": "Preview/chair_01",
+    "type": "Decoration",
+    "ready": "chair_01"
+  },
+  {
+    "id": 900002,
+    "name": "暖木边桌",
+    "prefab": "Preview/sidetable",
+    "type": "Decoration",
+    "ready": "sidetable"
+  }
+]

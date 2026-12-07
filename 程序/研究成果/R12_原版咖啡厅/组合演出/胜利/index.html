@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>胜利演出 · BA 工作台</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">{"imports":{"three":"/interaction/racing/vendor/three.module.js"}}</script>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #18283f; background: #eef2f8; }
+    body { margin: 0; min-height: 100vh; display: grid; grid-template-rows: auto minmax(15rem, 1fr) auto; }
+    @supports (height: 100dvh) { body { min-height: 100dvh; } }
+    header, footer { padding: .85rem clamp(1rem, 4vw, 3rem); background: #f8faff; }
+    header { display: flex; justify-content: space-between; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: clamp(1.15rem, 2.5vw, 1.6rem); }
+    header p { margin: .3rem 0 0; color: #495c75; font-size: .9rem; }
+    a { color: #284e86; }
+    main { position: relative; min-width: 0; overflow: hidden; }
+    canvas { position: absolute; display: block; width: 100%; height: 100%; }
+    .status { position: absolute; z-index: 1; top: .75rem; left: 1rem; right: 1rem; margin: 0; text-align: center; pointer-events: none; }
+    .status:not(:empty) { padding: .45rem; background: #f8faff; }
+    footer { display: grid; gap: .6rem; border-top: 1px solid #c4d1e4; }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+    button, select { font: inherit; color: inherit; background: #fff; border: 1px solid #91a8c7; border-radius: .4rem; padding: .4rem .7rem; }
+    button:not(:disabled), select:not(:disabled) { cursor: pointer; }
+    button:disabled, input:disabled { opacity: .48; }
+    #play { min-width: 4.15rem; color: #fff; background: #254f88; border-color: #254f88; }
+    .timeline { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(9.4rem, auto); gap: .65rem; align-items: center; }
+    #seek { width: 100%; margin: 0; accent-color: #254f88; }
+    #timestamp { text-align: right; font-size: .86rem; font-variant-numeric: tabular-nums; }
+    @media (max-width: 30rem) {
+      .timeline { grid-template-columns: auto minmax(0, 1fr); }
+      #timestamp { grid-column: 2; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="title">胜利演出</h1>
+      <p>角色动作预览 · 网页机位 · 静音</p>
+    </div>
+    <label id="group-label" hidden>胜利组 <select id="group"></select></label>
+    <a href="/">返回咖啡厅</a>
+  </header>
+  <main id="viewport" aria-label="胜利演出画面">
+    <p class="status" id="status" role="status">正在读取角色与动作</p>
+  </main>
+  <footer aria-label="播放控制">
+    <div class="actions">
+      <button id="play" type="button" disabled>播放</button>
+      <button id="restart" type="button" disabled>回到开头</button>
+      <button id="camera-home" type="button" disabled>还原机位</button>
+    </div>
+    <div class="timeline">
+      <label for="seek">进度</label>
+      <input id="seek" type="range" min="0" max="0" step="any" value="0" disabled>
+      <output id="timestamp">等待加载</output>
+    </div>
+  </footer>
+  <script type="module" src="./player.js"></script>
+</body>
+</html>

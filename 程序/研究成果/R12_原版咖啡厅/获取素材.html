@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>获取素材 · BA 3D 工作台</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#163431;background:#f2f6f3;color-scheme:light}body{margin:0}main{max-width:620px;margin:auto;padding:30px 18px 48px}h1{font-size:1.7rem;margin:10px 0 24px}h2{font-size:1.125rem;margin:0 0 10px}section{padding:18px;margin:12px 0;background:#fff;border:1px solid #ccded5;border-radius:12px}p{line-height:1.55;margin:7px 0 13px}label{display:block;margin-bottom:7px}input,button{font:inherit;border-radius:7px;border:1px solid #91aaa0;padding:9px;min-width:0}input{width:100%;box-sizing:border-box}button{background:#14645a;color:#fff;margin-top:8px;cursor:pointer}a{color:#166359;text-underline-offset:.18em}code{overflow-wrap:anywhere}#source-feedback{color:#8c351b}
+</style>
+<main><a href="/stages">返回工作台</a><h1>获取素材</h1>
+<section><h2>从本机加入</h2><p>双击试玩目录里的「打开素材文件夹.cmd」。自包含角色 GLB 放到「角色」，独立家具 GLB 放到「家具」。重新打开工作台后，分别在角色图鉴和咖啡厅家具图鉴选择。</p><p>家具 GLB 可摆放、移动和存档。带席位、角色动作、道具同步的互动演出需要一套对应的登记和资源。</p></section>
+<section><h2>打开下载地址</h2><p>可以填自己能打开的文件服务器或共享下载页。<code>127.0.0.1</code> 指这台正在试玩的电脑。</p>
+<form id="source-form"><label for="asset-source">下载页或文件地址</label><input id="asset-source" type="url" placeholder="http://127.0.0.1:9000/" required><button type="submit">在新标签打开</button><p id="source-feedback" role="status"></p></form></section>
+<section><h2>社区入口</h2><p><a href="https://kotonbu.github.io/ba-motion-swap/" target="_blank" rel="noopener noreferrer">在线模型查看器</a> · <a href="https://github.com/kotonbu/ba-motion-swap" target="_blank" rel="noopener noreferrer">项目说明</a> · <a href="https://github.com/kotonbu/BlueArchiveModels" target="_blank" rel="noopener noreferrer">社区模型仓库</a> · <a href="https://github.com/MoChenAiMoYu/BA-Motion-Swap/releases" target="_blank" rel="noopener noreferrer">社区离线发行与模型包</a></p><p>离线发行页提供单独的模型包。取出能独立读取的 GLB，放入本机素材目录即可试用。社区程序包和互动表有各自的结构。</p></section>
+</main>
+<script>
+document.querySelector('#source-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const feedback = document.querySelector('#source-feedback');
+  const value = document.querySelector('#asset-source').value;
+  try {
+    const url = new URL(value);
+    if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw new Error();
+    feedback.textContent = '';
+    window.open(url.href, '_blank', 'noopener,noreferrer');
+  } catch {
+    feedback.textContent = '请输入不含登录信息的 HTTP 或 HTTPS 地址。';
+  }
+});
+</script></html>

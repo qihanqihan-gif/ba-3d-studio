@@ -1,0 +1,980 @@
+"""在本机预览自包含 GLB。将角色放入本目录的角色库，再从浏览器刷新。"""
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import struct
+import threading
+from tempfile import NamedTemporaryFile
+from urllib.parse import unquote, urlsplit
+import webbrowser
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parents[1]
+ARCHIVE = PROJECT / "源网站爬取数据"
+MOTION_PACK_FILE = HERE / "动作补充" / "motion_pack.py"
+MOTION_PACK = runpy.run_path(str(MOTION_PACK_FILE)) if MOTION_PACK_FILE.is_file() else {}
+VEHICLE_MANIFEST = HERE / "三车材质复核" / "材质绑定.json"
+VEHICLE_TEXTURES = json.loads(VEHICLE_MANIFEST.read_text(encoding="utf-8")) if VEHICLE_MANIFEST.is_file() else {}
+try:
+    R09_PREVIEW = runpy.run_path(str(PROJECT / "研究成果/R09_茶会桌三席/茶会预览.py"))
+except FileNotFoundError:
+    R09_PREVIEW = {}
+R09_HANDLER = R09_PREVIEW.get("Handler", BaseHTTPRequestHandler)
+VENDOR_VIEWER = PROJECT / "vendor/model-viewer.min.js"
+STATIC = {"/interaction/vehicle": HERE / "载具换角实测" / "vehicle.html",
+          "/studio-export.js": HERE / "studio-export.js",
+          "/studio-export-extras.js": HERE / "studio-export-extras.js",
+          "/studio-voices.js": HERE / "studio-voices.js",
+          "/voice-cues.js": HERE.parent / "R13_PC候选" / "voice-cues.js",
+          "/stage-export.js": HERE.parent / "R13_PC候选" / "stage-export.js",
+          "/stage-appearance.js": HERE.parent / "R13_PC候选" / "stage-appearance.js",
+          "/global-settings.js": HERE.parent / "R13_PC候选" / "global-settings.js",
+          "/cafe": HERE / "cafe.html", "/cafe/": HERE / "cafe.html",
+          "/cafe.css": HERE / "cafe.css", "/cafe-room.js": HERE / "cafe-room.js",
+          "/cafe-controls.js": HERE / "cafe-controls.js", "/cafe-group.js": HERE / "cafe-group.js",
+          "/cafe-placement.js": HERE / "cafe-placement.js", "/cafe-floor-map.js": HERE / "cafe-floor-map.js",
+          "/seat-model.js": HERE / "seat-model.js",
+          "/seat-contact.js": HERE / "seat-contact.js",
+          "/seat-pose-skirt.js": HERE / "通用演员家具席位/坐姿裙骨实验/pose-skirt.js",
+          "/cafe-interior.glb": HERE / "咖啡厅排演" / "窗边咖啡厅.glb",
+          "/vehicle-view.js": HERE / "vehicle-view.js",
+          "/vehicle.js": HERE / "载具换角实测" / "vehicle.js",
+          "/": HERE / "index.html", "/ui.js": HERE / "ui.js", "/style.css": HERE / "style.css",
+          "/attachments.js": HERE / "attachments.js", "/props.js": HERE / "props.js",
+          "/face.js": HERE / "face.js", "/toon.js": HERE / "toon.js", "/toon-presets.js": HERE / "toon-presets.js",
+          "/gallery.js": HERE / "gallery.js", "/gallery.css": HERE / "gallery.css",
+          **{f"/{name}.js": HERE / f"{name}.js" for name in
+             ("interactions", "desk-stage", "tea-stage", "seat-actor", "seat-face", "seat-library", "seat-surface", "seat-cloth", "seat-timeline", "seat-particles", "seat-furniture", "seat-grounding", "seat-exit-contact", "actor-cues", "grip-surfaces", "grip-contact", "wheel-surface", "wheel-contact")},
+          "/seat-hand-runtime.js": HERE / "seat-hand-runtime.js",
+          **{f"/{name}.mjs": HERE / "通用演员家具席位/坐垫接触抽检" / f"{name}.mjs"
+             for name in ("hand-support", "hand-reach")},
+          "/engine.js": HERE / "engine.js", "/motion-labels.js": HERE / "motion-labels.js", "/vendor/model-viewer.js":
+          VENDOR_VIEWER}
+REHEARSAL_ASSETS = HERE.parent / "R12_原版咖啡厅"
+VICTORY_ASSETS = REHEARSAL_ASSETS / "组合演出/胜利"
+VICTORY_CLIP_PREFIX = "/interaction/victory/clips/"
+STATIC["/studio-ensemble.js"] = HERE / "studio-ensemble.js"
+STATIC["/interaction/victory/groups.json"] = VICTORY_ASSETS / "groups.json"
+EX_SAMPLE = REHEARSAL_ASSETS / "组合演出/EX"
+EX_BROKER_LOCK = threading.Lock()
+STATIC["/studio/ex/"] = EX_SAMPLE / "index.html"
+STATIC.update({"/studio/ex/" + name: EX_SAMPLE / name for name in
+               ("player.js", "ex-connection.js", "catalog.json")})
+# The player and the portable recipe both use the same registered sample files.
+ex_catalog = EX_SAMPLE / "catalog.json"
+if ex_catalog.is_file():
+    for sample in json.loads(ex_catalog.read_text(encoding="utf-8"))["samples"]:
+        for filename in (sample["scene"], sample["camera"], *sample.get("assets", [])):
+            if not re.fullmatch(r"(?:[\w-]+/)*[\w-]+\.(?:json|glb)", filename):
+                raise ValueError(f"EX 演出文件路径无效：{filename}")
+            STATIC["/studio/ex/" + filename] = EX_SAMPLE / filename
+STATIC.update({"/studio/ex/vendor/" + url: REHEARSAL_ASSETS / "家具演出/赛车机" / Path(url).name for url in
+               ("three.module.js", "three.core.js", "controls/OrbitControls.js", "loaders/GLTFLoader.js",
+                "utils/BufferGeometryUtils.js")})
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".glb": "model/gltf-binary",
+        ".json":"application/json; charset=utf-8", ".png":"image/png", ".webp":"image/webp"}
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def capped_model_viewer(content):
+    """Keep model-viewer's CSS-space camera and picking; cap its draw buffer."""
+    replacements = (
+        (b"this.dpr=window.devicePixelRatio", b"this.dpr=ani002StageDpr()"),
+        (b"updateRendererSize(){var e;const t=window.devicePixelRatio",
+         b"updateRendererSize(){var e;const t=ani002StageDpr()"),
+        (b"const i=window.devicePixelRatio;this.externalRenderer.resize(",
+         b"const i=ani002StageDpr();this.externalRenderer.resize("),
+        (b'?"No meta viewport tag":""', b'?"DPR limit":""'),
+    )
+    for original, replacement in replacements:
+        if content.count(original) != 1:
+            raise ValueError("model-viewer renderer source changed")
+        content = content.replace(original, replacement)
+    return (b'const ani002StageTouch=matchMedia("(pointer:coarse)");'
+            b'const ani002StageDpr=()=>Math.min(window.devicePixelRatio,ani002StageTouch.matches||document.documentElement.hasAttribute("data-stage-low-render")?1.5:2);\n'
+            + content)
+
+
+def victory_clip_path(route):
+    name = unquote(route.removeprefix(VICTORY_CLIP_PREFIX))
+    if re.fullmatch(r"[\w .()~-]+\.glb", name):
+        return VICTORY_ASSETS / "clips" / name
+    return None
+
+
+def single_seats():
+    folder = HERE / "单席家具"
+    result = {"scenes": [], "drivers": [], "seatActors": []}
+    corrections = {}
+    for manifest in (folder / "目录.json", folder / "社区互动01/目录.json", folder / "日服互动01/目录.json",
+                     folder / "日服桥区04/目录.json", folder / "日服桥区04/场景.json",
+                     folder / "日服桥区04/场景补组.json", folder / "日服桥区04/共享布景.json"):
+        if manifest.is_file():
+            data = read_json(manifest)
+            for key in result:
+                result[key].extend(data.get(key, []))
+            for ident, patch in data.get("sceneCorrections", {}).items():
+                corrections.setdefault(ident, {}).update(patch)
+    result["scenes"] = [{**row, **corrections.get(row["id"], {})} for row in result["scenes"]]
+    return result
+
+
+def studio_furniture(catalog, archived, origin):
+    installed = {a["id"]: a for a in catalog["actors"] if a.get("available", a.get("ready"))}
+    registered = single_seats()
+    seat_actors = {a["id"]: a for a in registered["seatActors"]
+                   if studio_seat_file(a.get("url"))}
+    drivers = {d["id"]: d["model"] for d in registered["drivers"]}
+    furniture_labels = studio_furniture_names()
+    matches = defaultdict(list)
+    choices = []
+    for scene in registered["scenes"]:
+        owner_key = scene["defaultActor"]
+        owner_id = owner_key.removeprefix("r11:")
+        owner = installed.get(owner_id) or seat_actors.get(owner_key)
+        timeline = studio_seat_file(scene.get("timeline"))
+        files = [scene["furniture"], drivers.get(scene["donor"]), scene.get("timeline")]
+        files.extend(scene[key] for key in ("idleTimeline", "handSupport", "exitContact") if scene.get(key))
+        if scene.get("sidecar"):
+            files.append(scene["sidecar"]["url"])
+        if scene.get("particles"):
+            files.extend(scene["particles"][key] for key in ("sprites", "emitters", "idleWindows", "interactionWindows")
+                         if scene["particles"].get(key))
+        if not owner or not timeline or not all(map(studio_seat_file, files)):
+            continue
+        prefab = scene.get("communityFurniture", Path(scene["furniture"]).stem).casefold()
+        label = furniture_labels.get(prefab) or scene["name"]
+        owner_name = owner.get("label") or owner.get("name") or scene.get("studentLabel")
+        entry = {"id": scene["id"], "name": label, "defaultActor": owner_key, "owner": owner_name}
+        choices.append(entry)
+        declared = {clip["name"]: clip for clip in scene["archiveClips"]}
+        for segment in read_json(timeline).get("actor", []):
+            match = {**entry, "start": segment["start"], "duration": segment["duration"],
+                     "clipIn": segment.get("clipIn", 0), "speed": segment.get("speed", 1),
+                     "declared": declared, "type": "single"}
+            matches[owner_id, segment["clip"].casefold()].append(match)
+            for link in declared.values():
+                if link.get("clip") == segment["clip"] and link.get("archiveSource"):
+                    matches[owner_id, link["archiveSource"].casefold()].append({**match, "alias": link["name"]})
+    if R09_PREVIEW:
+        for owner, source, ident, seat, label in (
+            ("Aj5e1umXFG0vrkh1", "Shiroko_Original_Cafe_my_abydosclassroom_01_desk_05_01", "desk", None, "白子课桌"),
+            ("gJF9iWrGv571hLWp", "CH0069_my_event15_teapartytable", "tea", 0, "三人茶会"),
+            ("BWeY6QDqG8wxk--F", "my_event15_teapartytable_CH0070", "tea", 1, "三人茶会"),
+            ("YjkxVwxBu56-wdnN", "my_event15_teapartytable_Nagisa", "tea", 2, "三人茶会"),
+        ):
+            if owner in installed:
+                matches[owner, source.casefold()].append({"id": ident, "name": label, "seat": seat, "type": "fixed"})
+    if origin:
+        studio_native_furniture(matches, installed, origin)
+    bindings = {}
+    for owner_id in installed.keys() & archived.keys():
+        rows = []
+        for clip in archived[owner_id]["clips"]:
+            if clip["kind"] != "cafe":
+                continue
+            candidates = matches[owner_id, clip["sourceName"].casefold()]
+            match, note = select_furniture_clip(candidates, clip)
+            row = {"name": clip["name"], "sourceName": clip["sourceName"]}
+            if isinstance(match, list):
+                row["choices"] = match
+            elif match:
+                row["scene"] = match
+            else:
+                row["note"] = note
+            rows.append(row)
+        if rows:
+            bindings[owner_id] = rows
+    return choices, bindings
+
+
+def studio_seat_file(url):
+    if not url or not url.startswith("/seat-assets/"):
+        return None
+    folder = (HERE / "单席家具").resolve()
+    file = (folder / url.removeprefix("/seat-assets/")).resolve()
+    return file if file.is_relative_to(folder) and file.is_file() else None
+
+
+def studio_furniture_names():
+    table = REHEARSAL_ASSETS / "家具目录.json"
+    translated = REHEARSAL_ASSETS / "家具中文名.json"
+    if not table.is_file() or not translated.is_file():
+        return {}
+    locale = read_json(translated)
+    return {Path(row["prefab"]).name.casefold(): (locale["names"].get(str(row["id"])) or row["name"])
+            for row in read_json(table) + locale.get("supplementRows", []) if row.get("prefab")}
+
+
+def native_furniture_groups():
+    for folder in sorted((REHEARSAL_ASSETS / "家具演出").glob("原生多人*")):
+        if not re.fullmatch(r"原生多人\d{2,}", folder.name):
+            continue
+        manifest = folder / "manifest.json"
+        if not manifest.is_file():
+            continue
+        for key, group in read_json(manifest).items():
+            files = [group["device"], *(role["file"] for role in group["pairedRoles"].values()),
+                     *(prop["file"] for prop in group.get("props", []))]
+            if all(re.fullmatch(r"[a-z0-9_-]+\.glb", file) and (folder / file).is_file() for file in files):
+                yield folder, {**group, "sourceId": int(group.get("sourceId", key))}, files
+
+
+def studio_native_furniture(matches, installed, origin):
+    for _, group, _ in native_furniture_groups():
+        roles = group["pairedRoles"]
+        if any(role["model"].removeprefix("r11:") not in installed for role in roles.values()):
+            continue
+        for seat, role in roles.items():
+            for segment in role["segments"]:
+                owner_id = role["model"].removeprefix("r11:")
+                matches[owner_id, segment["clip"].casefold()].append({
+                    "id": group["id"], "name": group["name"], "type": "native", "seat": seat,
+                    "owner": role["label"], "href": f'{origin}/interaction/furniture-group/?group={group["id"]}',
+                    "start": segment["start"], "duration": segment["duration"],
+                    "clipIn": segment["clipIn"], "speed": segment["timeScale"],
+                })
+
+
+def select_furniture_clip(candidates, clip):
+    for entry in candidates:
+        if entry["type"] == "fixed":
+            return entry, None
+    valid, declared = [], []
+    for row in candidates:
+        if row.get("alias", clip["name"]) != clip["name"]:
+            continue
+        link = row.get("declared", {}).get(clip["name"])
+        pinned = link and abs(link["time"] - row["start"]) <= .001
+        matched_duration = abs(row["duration"] * row["speed"] - clip["duration"]) <= .05 and abs(row["clipIn"]) <= .05
+        verified_window = pinned and "archiveDuration" in link and abs(link["archiveDuration"] - clip["duration"]) <= .001
+        if matched_duration or verified_window:
+            entry = {**row, "sourceWindow": bool(verified_window and not matched_duration)}
+            valid.append(entry)
+            if pinned:
+                declared.append(entry)
+    if not valid:
+        return None, "原片时长与场景轨道有差异" if candidates else "尚未接入对应场景"
+    verified = declared or valid
+    # Repeated instances of the same full source clip open at the first occurrence.
+    distinct = {}
+    for row in sorted(verified, key=lambda entry: entry["start"]):
+        key = row["id"], row.get("seat")
+        distinct.setdefault(key, {name: row[name] for name in
+            ("id", "name", "owner", "type", "seat", "href", "start", "sourceWindow") if name in row})
+    entries = list(distinct.values())
+    return (entries[0] if len(entries) == 1 else entries), None
+
+
+def checked_cafe_layout(value):
+    if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] != 1:
+        raise ValueError("无法识别这个咖啡厅组合版本")
+    groups = value.get("groups")
+    allowed = {"desk", "beanbagwhite", *(row["id"] for row in single_seats()["scenes"] if not row.get("previewOnly"))}
+    if not isinstance(groups, list) or not 2 <= len(groups) <= len(allowed):
+        raise ValueError("组合席位数量无效")
+    by_scene = {}
+    for row in groups:
+        if not isinstance(row, dict) or not isinstance(row.get("scene"), str) or row["scene"] not in allowed:
+            raise ValueError("未知的家具席位")
+        actor = row.get("actor")
+        if not isinstance(actor, str) or not re.fullmatch(r"r11:[\w~-]{1,100}", actor):
+            raise ValueError("演员编号无效")
+        entry = {"scene": row["scene"], "actor": actor}
+        for key, limit in (("x", 2), ("z", 1.25), ("yaw", 180)):
+            n = row.get(key)
+            if type(n) not in (int, float) or not -limit <= n <= limit:
+                raise ValueError("家具位置或朝向超出房间范围")
+            entry[key] = n
+        by_scene[row["scene"]] = entry
+    if len(by_scene) != len(groups):
+        raise ValueError("组合里有重复的家具席位")
+    if not {"desk", "beanbagwhite"}.issubset(by_scene):
+        raise ValueError("组合缺少课桌或豆袋椅")
+    return {"version": 1, "groups": list(by_scene.values())}
+
+
+def archive_catalog():
+    if not (ARCHIVE / "kivostory_metadata_extracted.json").is_file():
+        return {}
+    catalog = read_json(ARCHIVE / "kivostory_metadata_extracted.json")
+    labels = read_json(ARCHIVE / "model_index_from_165.json")
+    menu = read_json(HERE.parent / "R10_全库换角范围/原站主位组合.json")
+    ids = {entry["id"] for entry in menu["studentRows"]}
+    actors = {}
+    for row in catalog["2350_Jn"]["Jn"]:
+        ident = row["id"]
+        if ident not in ids:
+            continue
+        clips = [{"name": a["name"], "index": a["index"], "duration": a["duration"],
+                  "ready": False, "kind": "embedded"} for a in row["animations"]]
+        label = labels.get(ident, {}).get("display", {}).get("zh") or row["sourceName"]
+        names = labels.get(ident, {})
+        actors[ident] = {"id": ident, "sourceName": row["sourceName"], "label": label,
+                         "aliases": list(dict.fromkeys([*names.get("ja", []), *names.get("zh", []), row["name"]])),
+                         "archived": True, "ready": False, "url": None, "clips": clips}
+    for key, field, kind in (("1069823_Ml", "Ml", "cafe"), ("794645_WT", "WT", "jointVictory")):
+        for action in catalog[key][field]:
+            for ident in action["modelIds"]:
+                if ident in actors:
+                    entry = {"name": action["name"], "index": None, "duration": action["duration"],
+                             "kind": kind, "ready": False}
+                    if kind == "cafe":
+                        entry["sourceName"] = action["sourceName"]
+                    actors[ident]["clips"].append(entry)
+    return actors
+
+
+def keyframe_end(doc, stream, bin_start, index):
+    accessor = doc["accessors"][index]
+    if accessor.get("max"):
+        value = float(accessor["max"][0])
+    else:
+        # Animation input times are monotonically increasing scalar floats.
+        if accessor["type"] != "SCALAR" or accessor["componentType"] != 5126 or "sparse" in accessor:
+            raise ValueError("片段时间轴缺少可读的结束时间")
+        view = doc["bufferViews"][accessor["bufferView"]]
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        offset += (accessor["count"] - 1) * view.get("byteStride", 4)
+        stream.seek(bin_start + offset)
+        value, = struct.unpack("<f", stream.read(4))
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("动作时长无效")
+    return value
+
+
+def scan_model(path, stat):
+    with path.open("rb") as stream:
+        header = stream.read(20)
+        if len(header) != 20:
+            raise ValueError("GLB 文件头不完整")
+        magic, version, size, json_len, kind = struct.unpack("<4sIII4s", header)
+        if (magic, version, kind) != (b"glTF", 2, b"JSON") or size != stat.st_size or json_len > size - 20:
+            raise ValueError("需要完整的 GLB 2.0 文件")
+        doc = json.loads(stream.read(json_len))
+        if not isinstance(doc, dict) or not doc.get("meshes"):
+            raise ValueError("文件缺少可显示的网格")
+        for item in [*doc.get("images", []), *doc.get("buffers", [])]:
+            uri = item.get("uri", "")
+            if uri and not uri.lower().startswith("data:"):
+                raise ValueError("依赖外部纹理或缓冲区，请导出自包含 GLB")
+        animations = doc.get("animations", [])
+        names = [a.get("name") or f"animation_{i}" for i, a in enumerate(animations)]
+        repeats = Counter(names)
+        clips = []
+        for i, animation in enumerate(animations):
+            times = {s["input"] for s in animation["samplers"]}
+            end = max((keyframe_end(doc, stream, 28 + json_len, k) for k in times), default=0)
+            clips.append({"name": names[i], "index": i, "kind": "embedded", "duration": end,
+                          "sourceKey": "main", "sourceIndex": i, "duplicate": repeats[names[i]] > 1,
+                          "ready": bool(end > 0 and animation.get("channels"))})
+        return clips
+
+
+def join_catalogue(local, archived):
+    # The archive labelled successive clips "Recorded (2)", while the GLB
+    # names all of them "Recorded". Keep the alias searchable on its actual row.
+    by_index = {c["index"]: c for c in archived if c["kind"] == "embedded"}
+    represented = set()
+    occurrences = Counter()
+    result = []
+    for clip in local:
+        name = clip["name"]
+        occurrences[name] += 1
+        represented.add(name)
+        old = by_index.get(clip["index"])
+        if (old and occurrences[name] > 1 and old["name"] == f"{name} ({occurrences[name]})"
+                and math.isclose(old["duration"], clip["duration"], abs_tol=1e-5)):
+            represented.add(old["name"])
+            clip = {**clip, "archiveName": old["name"]}
+        result.append(clip)
+    result.extend(c for c in archived if c["kind"] != "embedded" or c["name"] not in represented)
+    return result
+
+
+def vehicle_material_variant(path, config):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != config["sha256"]:
+        return None
+
+    json_length, = struct.unpack_from("<I", raw, 12)
+    doc = json.loads(raw[20:20 + json_length])
+    materials = {material["name"]: material for material in doc["materials"]}
+    binary = bytearray(raw[28 + json_length:])
+    images_by_digest = {}
+    added = False
+    for name, spec in config["maps"].items():
+        material = materials.get(name)
+        if material is None:
+            continue
+        pbr = material.get("pbrMetallicRoughness", {})
+        if "baseColorTexture" in pbr:
+            continue
+        try:
+            image = (HERE / spec["file"]).read_bytes()
+        except FileNotFoundError:
+            continue
+        digest = hashlib.sha256(image).hexdigest()
+        if digest != spec["sha256"]:
+            continue
+
+        if digest not in images_by_digest:
+            binary.extend(b"\0" * (-len(binary) % 4))
+            view = {"buffer": 0, "byteOffset": len(binary), "byteLength": len(image)}
+            doc["bufferViews"].append(view)
+            images_by_digest[digest] = len(doc["images"])
+            doc["images"].append({"name": name, "mimeType": "image/png",
+                                  "bufferView": len(doc["bufferViews"]) - 1})
+            binary.extend(image)
+        sampler_index = 0
+        if "sampler" in spec:
+            sampler = spec["sampler"]
+            if sampler not in doc["samplers"]:
+                doc["samplers"].append(sampler)
+            sampler_index = doc["samplers"].index(sampler)
+        texture = {"sampler": sampler_index, "source": images_by_digest[digest]}
+        if texture not in doc["textures"]:
+            doc["textures"].append(texture)
+        binding = {"index": doc["textures"].index(texture)}
+        if "transform" in spec:
+            binding["extensions"] = {"KHR_texture_transform": spec["transform"]}
+            extensions = doc.setdefault("extensionsUsed", [])
+            if "KHR_texture_transform" not in extensions:
+                extensions.append("KHR_texture_transform")
+        material.setdefault("pbrMetallicRoughness", {})["baseColorTexture"] = binding
+        added = True
+
+    if not added:
+        return None
+    doc["buffers"][0]["byteLength"] = len(binary)
+    binary.extend(b"\0" * (-len(binary) % 4))
+    header = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    header += b" " * (-len(header) % 4)
+    total = 28 + len(header) + len(binary)
+    derived = (struct.pack("<4sIII4s", b"glTF", 2, total, len(header), b"JSON") + header
+               + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+    return "paint-" + hashlib.sha256(derived).hexdigest()[:16], derived
+
+
+def default_library_roots():
+    base = HERE / "角色库"
+    module_root = HERE.parent / "R13_PC候选"
+    folders = [module_root / "玩家模型"]
+    for name in ("日服造型增量02", "日服敌方增量03", "日服特殊造型增量04",
+                 "社区NPC补录47", "日服NPC现役49"):
+        folders.append(module_root / name / "玩家模型")
+    folders.append(PROJECT.parent / "素材库" / "角色")
+    return [base, *(folder for folder in folders if folder.is_dir())]
+
+
+class Library:
+    def __init__(self, directories):
+        self.directories = tuple(dict.fromkeys(p.resolve(strict=True) for p in directories))
+        if not all(p.is_dir() for p in self.directories):
+            raise ValueError("角色库路径须为目录")
+        groups_file = HERE / "图库" / "character-groups.json"
+        groups = read_json(groups_file) if groups_file.is_file() else {}
+        self.appearances = groups.get("models", {})
+        self.archived = {ident: self.display_identity(actor) for ident, actor in archive_catalog().items()}
+        self.known = {a["sourceName"].casefold(): ident for ident, a in self.archived.items()}
+        self.model_labels = {}
+        self.files = {}
+        self.icons = {}
+        self.cache = {}
+        self.material_cache = {}
+        self.motion_files = {}
+        self.studio_paths = None
+        self.lock = threading.RLock()
+
+    def material_variant(self, ident, path):
+        source_name = self.archived.get(ident, {}).get("sourceName")
+        config = VEHICLE_TEXTURES.get(source_name)
+        if not config:
+            return None
+        with self.lock:
+            stat = path.stat()
+            dependencies = []
+            for spec in config["maps"].values():
+                try:
+                    texture = (HERE / spec["file"]).stat()
+                    dependencies.append((texture.st_size, texture.st_mtime_ns))
+                except FileNotFoundError:
+                    dependencies.append(None)
+            stamp = (path, stat.st_size, stat.st_mtime_ns, tuple(dependencies))
+            cached = self.material_cache.get(ident)
+            if cached is None or cached[0] != stamp:
+                cached = stamp, vehicle_material_variant(path, config)
+                self.material_cache[ident] = cached
+            return cached[1]
+
+    def discover(self):
+        found = defaultdict(list)
+        self.model_labels.clear()
+        for folder in self.directories:
+            index = folder / "造型索引.json"
+            if index.is_file() and index.resolve().parent == folder:
+                try:
+                    rows = read_json(index).get("models", {})
+                    if isinstance(rows, dict):
+                        self.model_labels.update({(folder, name.casefold()): row for name, row in rows.items()
+                                                  if isinstance(row, dict)})
+                except (OSError, ValueError, AttributeError):
+                    pass  # Individual GLBs can still be discovered by filename.
+            for path in folder.glob("*.glb"):
+                if path.is_file() and path.resolve().parent == folder:
+                    key = path.stem.casefold()
+                    alias = self.model_labels.get((folder, key), {}).get("id")
+                    local_id = alias if isinstance(alias, str) and re.fullmatch(r"local-[0-9a-f]{24}", alias) else None
+                    ident = self.known.get(key) or local_id or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
+                    found[ident].append(path)
+        return found
+
+    def display_identity(self, actor):
+        display = self.appearances.get(actor["id"], {})
+        label = display.get("label")
+        if not isinstance(label, str) or not label:
+            return actor
+        aliases = [actor["label"], *actor.get("aliases", []), *display.get("aliases", [])]
+        return {**actor, "label": label, "aliases": list(dict.fromkeys(aliases))}
+
+    def identity(self, ident, paths):
+        if ident in self.archived:
+            return dict(self.archived[ident])
+        name = paths[0].stem
+        meta = self.model_labels.get((paths[0].parent, name.casefold()), {})
+        label = meta.get("label")
+        aliases = meta.get("aliases", [])
+        actor = {"id": ident, "label": label if isinstance(label, str) and label else name, "sourceName": name,
+                 "aliases": [s for s in aliases if isinstance(s, str)] if isinstance(aliases, list) else [],
+                 "archived": False, "clips": []}
+        return self.display_identity(actor)
+
+    def motion_text(self, path):
+        metadata = self.model_labels.get((path.parent, path.stem.casefold()), {})
+        motions = metadata.get("motionText")
+        if not isinstance(motions, dict):
+            return {}
+        return {
+            name: {key: value.strip() for key, value in entry.items()
+                   if key in ("labelZh", "descriptionZh") and isinstance(value, str) and value.strip()}
+            for name, entry in motions.items() if isinstance(entry, dict)
+        }
+
+    def add_sidecar_icon(self, row, path, icons):
+        for ext in (".png", ".webp"):
+            icon = path.with_suffix(ext)
+            if icon.is_file() and icon.resolve().parent == path.parent:
+                icons[row["id"]] = icon
+                row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
+                return
+
+    def prepare_actor(self, ident, paths, files, icons, motion_files):
+        actor = self.identity(ident, paths)
+        path = paths[0]
+        try:
+            if len(paths) != 1:
+                raise ValueError("多个角色库内的造型文件同名，请保留一个来源")
+            if path.resolve().parent != path.parent:
+                raise ValueError("模型已移出角色库")
+            stat = path.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            if path not in self.cache or self.cache[path][0] != stamp:
+                self.cache[path] = stamp, scan_model(path, stat)
+            local = self.cache[path][1]
+            motion_text = self.motion_text(path)
+            if motion_text:
+                local = [{**clip, **motion_text.get(clip["name"], {})} for clip in local]
+            actor["clips"] = join_catalogue(local, actor["clips"])
+            actor.update(ready=True, bytes=stat.st_size,
+                         url=f"/models/{ident}?v={stamp[0]:x}-{stamp[1]:x}")
+            variant = self.material_variant(ident, path)
+            if variant:
+                actor["url"] += "-" + variant[0]
+                actor["bytes"] = len(variant[1])
+            # Optional motion packages remain pinned to the original GLB.
+            if MOTION_PACK:
+                try:
+                    extra = MOTION_PACK["catalogue"](path)
+                except (OSError, MOTION_PACK["MotionPackError"]) as error:
+                    actor["motionPackError"] = str(error)
+                    extra = []
+                if extra:
+                    route = f"/motion-models/{ident}/{extra[0]['revision']}"
+                    previous = self.motion_files.get(route)
+                    motion_files[route] = (previous if previous and previous[:2] == (path, stamp)
+                                           else (path, stamp, None))
+                for offset, entry in enumerate(extra):
+                    source_key = entry["id"].split(":", 1)[0]
+                    actor["clips"].insert(len(local) + offset, {"name": entry["name"], "kind": "supplemental",
+                        "index": len(local) + offset, "sourceIndex": entry["source_index"],
+                        "sourceKey": source_key, "sourceName": entry["sourceName"],
+                        "sourceLabel": entry["origin"], "duration": entry["duration"],
+                        **({"framing": entry["framing"]} if "framing" in entry else {}),
+                        **({"equivalentMainIndex": entry["equivalentMainIndex"]}
+                           if "equivalentMainIndex" in entry else {}),
+                        **({"playbackIndex": entry["playbackIndex"], "playbackName": entry["playbackName"]}
+                           if "playbackIndex" in entry else {}),
+                        **({key: entry[key] for key in ("labelZh", "descriptionZh") if key in entry}),
+                        "ready": True, "playbackUrl": route})
+            files[ident] = path
+            self.add_sidecar_icon(actor, path, icons)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, struct.error) as error:
+            message = error.strerror if isinstance(error, OSError) else str(error)
+            actor.update(ready=False, url=None, error=f"模型未就绪：{message}")
+        return actor
+
+    def refresh(self):
+        with self.lock:
+            entries = dict(self.archived)
+            files, icons, motion_files = {}, {}, {}
+            for ident, paths in self.discover().items():
+                entries[ident] = self.prepare_actor(ident, paths, files, icons, motion_files)
+            self.cache = {p: v for p, v in self.cache.items() if p in files.values()}
+            self.material_cache = {k: v for k, v in self.material_cache.items() if k in files}
+            self.files = files
+            self.icons = icons
+            self.motion_files = motion_files
+            actors = sorted(entries.values(), key=lambda a: (not a["ready"], a["sourceName"].casefold()))
+            return {"actors": actors}
+
+    def studio_choices(self):
+        with self.lock:
+            self.studio_paths = self.discover()
+            rows = []
+            for ident in self.archived.keys() | self.studio_paths.keys():
+                paths = self.studio_paths.get(ident, [])
+                actor = self.identity(ident, paths)
+                row = {key: actor[key] for key in ("id", "label", "sourceName", "archived")}
+                row["aliases"] = actor.get("aliases", [])
+                row["available"] = len(paths) == 1
+                if row["available"]:
+                    self.add_sidecar_icon(row, paths[0], self.icons)
+                rows.append(row)
+            return sorted(rows, key=lambda row: (not row["available"], row["sourceName"].casefold()))
+
+    def studio_actor(self, ident):
+        with self.lock:
+            if self.studio_paths is None:
+                self.studio_paths = self.discover()
+            paths = self.studio_paths.get(ident)
+            if not paths:
+                return self.archived.get(ident)
+            # Use the same preparation and serving maps as the full catalogue.
+            # Only entries associated with this clicked model are initialized.
+            files, icons, motion_files = {}, {}, {}
+            actor = self.prepare_actor(ident, paths, files, icons, motion_files)
+            self.files.pop(ident, None)
+            self.icons.pop(ident, None)
+            self.files.update(files)
+            self.icons.update(icons)
+            for route in [r for r in self.motion_files if r.startswith(f"/motion-models/{ident}/")]:
+                del self.motion_files[route]
+            self.motion_files.update(motion_files)
+            return actor
+
+    def motion_model(self, route):
+        with self.lock:
+            item = self.motion_files.get(route)
+            if not item:
+                return None
+            path, stamp, data = item
+            stat = path.stat()
+            if stamp != (stat.st_mtime_ns, stat.st_size):
+                return None
+            if data is None:
+                data = MOTION_PACK["compose"](path)
+                self.motion_files[route] = (path, stamp, data)
+            return data
+
+
+class Handler(R09_HANDLER):
+    def do_POST(self):
+        route = urlsplit(self.path).path
+        prefix = "/api/ex-control/"
+        if route.startswith(prefix) and not hasattr(self.server, "scene_broker"):
+            operation = route[len(prefix):]
+            if operation not in ("open", "close", "poll", "reply", "call"):
+                return self.send_error(404)
+            # The studio can be launched independently or by the cafe launcher.
+            # Give each listening server its own session registry in both cases.
+            with EX_BROKER_LOCK:
+                if not hasattr(self.server, "ex_broker"):
+                    broker = runpy.run_path(str(REHEARSAL_ASSETS / "scene_broker.py"))
+                    self.server.ex_broker = broker["SceneBroker"](read_json(EX_SAMPLE / "ex-contract.json"))
+            return self.server.ex_broker.handle(self, operation)
+        parent = getattr(super(), "do_POST", None)
+        return parent() if parent else self.send_error(404)
+
+    def reply(self, data, mime):
+        self.headers_for(mime, len(data))
+        try:
+            self.wfile.write(data)
+        except (ConnectionResetError, BrokenPipeError):
+            pass
+
+    def cafe_json(self, status, obj, *, etag=None):
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", MIME[".json"])
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if etag is not None:
+            self.send_header("ETag", etag)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_PUT(self):
+        if urlsplit(self.path).path != "/api/cafe-layout":
+            return self.send_error(404)
+        if self.headers.get_content_type() != "application/json":
+            return self.cafe_json(415, {"error": "请使用 JSON 保存组合"})
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 8192:
+                raise ValueError("组合文件为空或过大")
+            layout = checked_cafe_layout(json.loads(self.rfile.read(length)))
+        except (ValueError, RecursionError):
+            return self.cafe_json(400, {"error": "组合格式、演员或摆位无效"})
+        dest = self.server.cafe_layout_file
+        temp = None
+        try:
+            with NamedTemporaryFile(dir=dest.parent, prefix=".cafe-", suffix=".tmp", delete=False,
+                                    mode="w", encoding="utf-8") as stream:
+                temp = Path(stream.name)
+                json.dump(layout, stream, ensure_ascii=False, indent=2)
+            os.replace(temp, dest)
+        except OSError:
+            return self.cafe_json(500, {"error": "无法保存组合，请检查保存目录是否可写"})
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+        self.cafe_json(200, {"ok": True})
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        route = urlsplit(self.path).path
+        if route.startswith("/voice-pack/") and hasattr(self.server, "serve_workbench_voice"):
+            return self.server.serve_workbench_voice(self, route.removeprefix("/voice-pack/"))
+        try:
+            if route == "/api/launcher":
+                identity = getattr(self.server, "launcher_identity", None)
+                return self.cafe_json(200, identity) if identity else self.send_error(404)
+            if route in ("/", "/cafe", "/cafe/"):
+                page = STATIC[route].read_text(encoding="utf-8")
+                origin = getattr(self.server, "workbench_origin", None)
+                entry = (f'<a id="room-entry" class="cafe-entry" target="_top" href="{origin}/stages#cafe">进入咖啡厅</a>'
+                         if origin else '<small>要布置咖啡厅，请从「打开双入口」启动工作台。</small>')
+                if not origin and route == "/":
+                    entry += ' <a href="/cafe">旧版固定席位排演室</a>'
+                if origin and route == "/":
+                    page = page.replace("</head>", f'<meta name="ba-appearance-bridge" content="{origin}/appearance-bridge"></head>', 1)
+                data = page.replace("<!--workbench-cafe-->", entry).encode("utf-8")
+                self.headers_for(MIME[".html"], len(data))
+                self.wfile.write(data)
+                return
+            if route == "/api/cafe-layout":
+                try:
+                    layout = checked_cafe_layout(read_json(self.server.cafe_layout_file))
+                except FileNotFoundError:
+                    layout = None
+                except (ValueError, RecursionError, OSError):
+                    return self.cafe_json(422, {"error": "已存组合暂时无法读取"})
+                return self.cafe_json(200, {"layout": layout})
+            if route == "/catalog.json":
+                catalog = (read_json(R09_PREVIEW["single"]["FILES"]["/catalog.json"][0])
+                           if R09_PREVIEW else {"actors": [], "scenes": []})
+                extension = single_seats()
+                catalog["scenes"].extend(extension["scenes"])
+                catalog["actors"].extend(extension.get("seatActors", []))
+                catalog["drivers"] = extension["drivers"]
+                catalog["seatHandSupportVersion"] = 1
+                catalog["roomSeats"] = [s["id"] for s in extension["scenes"] if not s.get("previewOnly")]
+                return self.reply(json.dumps(catalog, ensure_ascii=False).encode(), MIME[".json"])
+            if route.startswith("/seat-assets/"):
+                directory = (HERE / "单席家具").resolve()
+                path = (directory / unquote(route[len("/seat-assets/"):])).resolve()
+                if not path.is_relative_to(directory) or path.suffix not in {".glb", ".json", ".png"} or not path.is_file():
+                    return self.send_error(404)
+                return self.serve_static_file(path)
+            if route in ("/interaction/tea", "/interaction/tea/"):
+                if not R09_PREVIEW:
+                    return self.send_error(503, "Missing local interaction project")
+                source = (R09_PREVIEW["HERE"] / "index.html").read_text(encoding="utf-8")
+                source = source.replace('href="/single"', 'href="/interaction/single"')
+                return self.reply(source.replace('src="/tea/stage.js"', 'src="/tea-stage.js"').encode("utf-8"),
+                                  "text/html; charset=utf-8")
+            if route in ("/interaction/single", "/interaction/single/", "/single", "/single/"):
+                if not R09_PREVIEW:
+                    return self.send_error(503, "Missing local interaction project")
+                source = R09_PREVIEW["single"]["FILES"]["/"][0].read_text(encoding="utf-8")
+                return self.reply(source.replace('src="/stage.js"', 'src="/desk-stage.js"').encode("utf-8"), "text/html; charset=utf-8")
+            if R09_PREVIEW and route.startswith("/interaction/tea/"):
+                self.path = "/tea/" + route[len("/interaction/tea/"):]
+                return R09_HANDLER.do_GET(self)
+            if R09_PREVIEW and route.startswith("/interaction/single/"):
+                self.path = "/" + route[len("/interaction/single/"):]
+                return R09_HANDLER.do_GET(self)
+            if R09_PREVIEW and (route == "/stage.glb" or route.startswith("/tea/") or
+                               (route != "/" and route in R09_PREVIEW["single"]["FILES"]) or
+                               re.fullmatch(r"/effects-[A-Za-z0-9_-]+\.(?:json|glb|png)", route)):
+                return R09_HANDLER.do_GET(self)
+            if route == "/api/seat-actors":
+                choices = self.server.library.studio_choices()
+                return self.cafe_json(200, {"actors": [
+                    {key: actor[key] for key in ("id", "label", "sourceName")}
+                    for actor in choices if actor["available"]
+                ]})
+            if route in {"/api/catalog", "/api/studio-actors"}:
+                catalog = (self.server.library.refresh() if route == "/api/catalog" else
+                           {"actors": self.server.library.studio_choices()})
+                origin = getattr(self.server, "workbench_origin", None)
+                catalog["singleSeats"], catalog["furnitureClips"] = studio_furniture(
+                    catalog, self.server.library.archived, origin)
+                groups_file = REHEARSAL_ASSETS / "组合演出/胜利/groups.json"
+                installed = {a["id"] for a in catalog["actors"] if a.get("available", a.get("ready"))}
+                catalog["groupSeats"] = []
+                catalog["fixedSingleSeats"] = ["desk", "bench"] if R09_PREVIEW else []
+                catalog["exAvailable"] = STATIC["/studio/ex/"].is_file()
+                if R09_PREVIEW:
+                    catalog["groupSeats"].append({"id":"tea", "name":"茶会桌", "furnitureId":207312,
+                        "members":["gJF9iWrGv571hLWp","BWeY6QDqG8wxk--F","YjkxVwxBu56-wdnN"],
+                        "owners":["未花","圣娅","渚"]})
+                group_furniture = getattr(self.server, "studio_group_furniture", None)
+                if origin and group_furniture:
+                    catalog["groupSeats"].extend(group_furniture(installed, origin))
+                if origin and groups_file.is_file():
+                    groups = read_json(groups_file)["groups"]
+                    catalog["victoryGroups"] = []
+                    for key, group in groups.items():
+                        members = [a.get("stableId") or a["model"].removeprefix("/models/") for a in group["actors"]]
+                        if members and installed.issuperset(members):
+                            clips = {actor: row["menuClips"] for actor, row in zip(members, group["actors"])
+                                     if row.get("menuClips")}
+                            catalog["victoryGroups"].append({"key": key, "actors": members, "clips": clips, "label": group["label"],
+                                "owners":[row["label"] for row in group["actors"]],
+                                "url": f"{origin}/interaction/victory/?group={key}"})
+                return self.cafe_json(200, catalog)
+            if re.fullmatch(r"/api/studio-actor/[\w~-]{1,100}", route):
+                actor = self.server.library.studio_actor(route.rsplit("/", 1)[-1])
+                if actor is None:
+                    return self.cafe_json(404, {"error": "角色库没有此造型，请刷新角色库。"})
+                return self.cafe_json(200, actor)
+            if route.startswith("/motion-models/"):
+                try:
+                    data = self.server.library.motion_model(route)
+                except ValueError:
+                    return self.send_error(409, "Animation package does not match the model")
+                if data is None:
+                    return self.send_error(404, "Animation package unavailable")
+                self.headers_for(MIME[".glb"], len(data))
+                self.wfile.write(data)
+                return
+            if route == "/vendor/model-viewer.js":
+                try:
+                    viewer = capped_model_viewer(VENDOR_VIEWER.read_bytes())
+                except ValueError:
+                    return self.send_error(503, "Unsupported renderer vendor revision")
+                return self.reply(viewer, MIME[".js"])
+            if route.startswith(VICTORY_CLIP_PREFIX):
+                path = victory_clip_path(route)
+                if path is None or not path.is_file():
+                    return self.send_error(404)
+                return self.serve_static_file(path)
+            path = STATIC.get(route)
+            if route.startswith("/gallery/"):
+                name = unquote(route[len("/gallery/"):])
+                if re.fullmatch(r"[\w ().-]+\.(?:json|png|webp)",name):
+                    gallery = HERE / "图库"
+                    selected = (gallery / name).resolve()
+                    if selected.parent == gallery.resolve():
+                        path = selected
+            if route.startswith("/models/"):
+                with self.server.library.lock:
+                    ident = route[8:].split("?", 1)[0]
+                    path = self.server.library.files.get(ident)
+                    variant = self.server.library.material_variant(ident, path) if path else None
+                if variant:
+                    self.headers_for(MIME[".glb"], len(variant[1]))
+                    self.wfile.write(variant[1])
+                    return
+            elif route.startswith("/icons/"):
+                with self.server.library.lock:
+                    path = self.server.library.icons.get(route[7:])
+            if path is None:
+                self.send_error(404)
+                return
+            self.serve_static_file(path)
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            pass
+        except FileNotFoundError:
+            self.send_error(404)
+
+    def serve_static_file(self, path, content_type=None):
+        with path.open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            tag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+            matched = tag in self.headers.get("If-None-Match", "").split(", ")
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(304 if matched else 200)
+            self.send_header("Connection", "close")
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "no-cache")
+            if not matched:
+                self.send_header("Content-Type", content_type or MIME[path.suffix])
+                self.send_header("Content-Length", str(stat.st_size))
+            self.end_headers()
+            if not matched:
+                shutil.copyfileobj(stream, self.wfile)
+
+    def headers_for(self, kind, size):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--no-open", action="store_true", help="仅启动服务")
+    parser.add_argument("--cafe-layout-file", type=Path, default=HERE / "咖啡厅排演" / "我的组合.json",
+                        help="咖啡厅排演室的组合存档")
+    parser.add_argument("--library", action="append", type=Path, help="替代默认角色库，可重复指定目录")
+    args = parser.parse_args()
+    directories = args.library or default_library_roots()
+    launch = runpy.run_path(str(HERE.parent / "R12_原版咖啡厅" / "启动端口.py"))
+    identity = launch["service_identity"](Path(__file__), "studio", args.cafe_layout_file, libraries=args.library or [])
+    httpd, port = launch["open_instance"](Handler, args.port, identity)
+    if httpd is None:
+        url = f"http://127.0.0.1:{port}/"
+        print(url, flush=True)
+        if not args.no_open:
+            webbrowser.open(url)
+        raise SystemExit(0)
+    with httpd as server:
+        server.launcher_identity = identity
+        server.library = Library(directories)
+        server.cafe_layout_file = args.cafe_layout_file.resolve()
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(url, flush=True)
+        if not args.no_open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

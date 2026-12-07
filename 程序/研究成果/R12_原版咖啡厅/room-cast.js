@@ -1,0 +1,974 @@
+import { createLocalId } from '/shared/device-input.js';
+import {createFreeActor} from './free-actor.js';
+import {loadExSkillLabels,motionClipText} from './motion-labels.js';
+import {placeOnFloor,centerOf,measureFootprint,levelOnFloor} from './cafe-placement.js';
+import {prepareLocalModel, saveLocalModel, readLocalModel, listLocalModels, modelCapabilities} from './local-models.js';
+import {actorVehicleTargets, restoreNamedTargets, setTargetsVisible, visibilityExplanation} from './room-visibility.js';
+
+const el = id => document.getElementById(id);
+const idleNames = ['Cafe_Idle','Normal_Idle','Formation_Idle','Idle'];
+
+function modelOption(def, text = def.name) {
+  const option = new Option(text,def.id);
+  option.dataset.label = def.name;
+  if (def.sourceName) option.title = def.sourceName;
+  if (def.icon) option.dataset.icon = def.icon;
+  return option;
+}
+
+export function setupCast({stage, scene, models, config, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onModelsChange}) {
+  const live = new Map();
+  const unavailable = new Map();
+  const defs = new Map(models.filter(m => m.id.startsWith('r11:')).map(m => [m.id, m]));
+  const randomActors=[...defs.values()];
+  const modelList = el('cast-model'), list = el('cast-list'), clips = el('cast-clip');
+  const motionPanel=el('motion-panel'), own=el('motion-own'), borrow=el('motion-borrow');
+  const sources=el('motion-source'), sourceClips=el('motion-clip'), sourceCache=new Map();
+  const noClips=[], clipMenus=new WeakMap();
+  let modelRevision=0, sourceChoices=null;
+  let selected = null, locked = true;
+  let exLabelsRequested = false;
+  const liveHasSeat = (seatId, exceptId) => [...live.values()].some(it => it.row.seatId===seatId && it.row.id!==exceptId);
+  for (const def of defs.values()) modelList.add(modelOption(def));
+  const initial = models.find(m => m.sourceName === 'Shiroko');
+  if (initial) modelList.value = initial.id;
+
+  function registerLocal({id,name,summary}, sessionFile) {
+    const existing=defs.get(id);
+    if (existing) {
+      existing.sessionFile=sessionFile ?? existing.sessionFile;
+      if (existing.summary!==summary) modelRevision++;
+      existing.summary=summary;
+      return existing;
+    }
+    const def={id,name,summary,sessionFile,url:null,users:0};
+    defs.set(id,def);
+    modelRevision++;
+    modelList.add(modelOption(def,name+' · '+id.slice(6,14)));
+    onModelsChange?.();
+    return def;
+  }
+  function reportModel() {
+    const def=defs.get(modelList.value), s=def?.summary, report=el('import-report');
+    report.hidden=!s;
+    el('import-details').hidden=!s;
+    report.textContent=s ? [
+      def.name+' · '+modelCapabilities(s).detail,
+      '主骨 '+(s.matchedBones??'？')+'/19 · '+def.id.slice(6,18),
+      ...(s.warnings??[]),
+    ].join('\n') : '';
+    if (!s) return;
+    const limbs=[
+      ['躯干',['pelvis','spine','spine1','neck','head']],
+      ['左臂',['lclavicle','lupperarm','lforearm','lhand']],['右臂',['rclavicle','rupperarm','rforearm','rhand']],
+      ['左腿',['lthigh','lcalf','lfoot']],['右腿',['rthigh','rcalf','rfoot']],
+    ];
+    el('import-chains').textContent='找到的骨名　'+limbs.map(([label,keys])=>
+      label+' '+keys.filter(k=>s.chains?.[k]?.length).length+'/'+keys.length).join(' · ');
+    el('import-clips').replaceChildren(...(s.clips??[]).map(clip=>{
+      const item=document.createElement('li');item.textContent=motionClipText(clip);return item;
+    }));
+  }
+  modelList.onchange=reportModel;
+
+  function showMissing() {
+    const selector=el('cast-missing'), previous=selector.value;
+    const rows=new Map();
+    for (const row of unavailable.values()) {
+      if (row.model.startsWith('local:')) rows.set(row.model,row.modelName||'本机演员');
+    }
+    for (const it of live.values()) {
+      const id=it.savedMotion?.motionSource;
+      if (id?.startsWith('local:') && !rows.has(id)) rows.set(id,it.actor.name+'的动作来源');
+    }
+    let index=0;
+    for(const [id,name] of rows)writeOption(selector,index++,id,name+' · '+id.slice(6,14));
+    if(selector.length!==index)selector.length=index;
+    if(rows.has(previous) && selector.value!==previous)selector.value=previous;
+    el('missing-models').hidden=!rows.size;
+  }
+
+  async function retainLocal(def) {
+    if (!def.url) {
+      const file=def.sessionFile ?? (await readLocalModel(def.id))?.file;
+      if (!file) throw Error('需要重新关联 '+def.name);
+      def.url??=URL.createObjectURL(file);
+    }
+    def.users++;
+    return () => {
+      if (--def.users===0) {
+        URL.revokeObjectURL(def.url);
+        def.url=null;
+      }
+    };
+  }
+  async function createActor(def, world, clipIndex) {
+    const loadActor=url=>loadModel(url,def.name);
+    if (!def?.summary) return createFreeActor(def, world, clipIndex, loadActor,config);
+    const release=await retainLocal(def);
+    try {
+      const actor=await createFreeActor(def,world,clipIndex,loadActor,config);
+      return {...actor,dispose(){try{actor.dispose();}finally{release();}}};
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  function place(it, pose = it.row) {
+    placeOnFloor(it.world,pose,config.floorY??0);
+    scene.queueRender();
+  }
+  function visibleRow(it) {
+    return it.walking?.pose ? {...it.row,...it.walking.pose} : it.row;
+  }
+  function visibleActor(it) {
+    return it.motion?.root.visible ? it.motion : it.actor;
+  }
+  const footprints=new WeakMap();
+  function actorFootprint(id) {
+    const it=live.get(id);
+    if(!it)return null;
+    const root=visibleActor(it).root;
+    if(!footprints.has(root))footprints.set(root,measureFootprint(root,it.world));
+    return footprints.get(root);
+  }
+  function showActor(it, borrowed) {
+    it.actor.root.visible=!borrowed;
+    if (it.motion) it.motion.root.visible=borrowed;
+  }
+  function refreshMotion(it) {
+    if (it.motion) it.motion.sample(it.row.time);
+    else if (it.row.clipIndex!==null) sampleClip(it,it.row.clipIndex,it.row.time);
+    showActor(it,Boolean(it.motion));
+  }
+  async function readSource(id) {
+    const def=defs.get(id);
+    if (def?.summary) {
+      const loaded=[...live.values()].find(it=>it.row.model===id);
+      if(loaded)return loaded.actor.clips;
+      const clips=def.summary?.clips;
+      return Array.isArray(clips) ? clips : [];
+    }
+    if (!def?.library || !def.url) throw Error('找不到已保存的动作来源，请重新关联原文件。');
+    let pending=sourceCache.get(id);
+    if (!pending) {
+      pending=fetch('/api/r12-motion/'+encodeURIComponent(id.slice(4))).then(async result=>{
+        if (!result.ok) throw Error('无法读取 '+def.name+' 的本人片段。');
+        return (await result.json()).clips;
+      });
+      sourceCache.set(id,pending);
+    }
+    try {
+      return await pending;
+    } catch (error) {
+      if (sourceCache.get(id)===pending) sourceCache.delete(id);
+      throw error;
+    }
+  }
+  async function setBorrow(it, id, index, time=0,assertActive) {
+    const source=defs.get(id);
+    const target=defs.get(it.row.model);
+    const options=await readSource(id);
+    const clip=options.find(clip=>clip.index===index);
+    if (!clip) throw Error('动作来源没有可播放的原始片段 #'+index+'。');
+    const release=source.summary ? await retainLocal(source) : null;
+    let candidate;
+    try {
+      const {createRoomMotion}=await import('./room-motion.js');
+      candidate=await createRoomMotion({def:target,source,clip,world:it.world,
+        queueRender:()=>scene.queueRender(),time});
+      assertActive?.();
+    } catch(error) {
+      candidate?.dispose();
+      release?.();
+      throw error;
+    }
+    if (release) {
+      const dispose=candidate.dispose;
+      candidate.dispose=()=>{try{dispose();}finally{release();}};
+    }
+    const previous=it.motion;
+    const saved=it.savedMotion;
+    if (!previous) {
+      it.row.ownClipIndex=saved ? saved.ownClipIndex : it.row.clipIndex;
+      it.row.ownTime=saved ? saved.ownTime : it.row.time;
+    }
+    it.savedMotion=null;
+    it.motion=candidate;
+    Object.assign(it.row,{motionSource:id,clipIndex:index,time,playing:saved?.playing ?? it.row.playing});
+    it.browse=true;
+    it.source=id;
+    it.sourceMenu=options;
+    showActor(it,true);
+    previous?.dispose();
+  }
+  function stopBorrow(id) {
+    const it=live.get(id);
+    if (!it || it.row.seatId!==null || it.walking || it.waiting) return false;
+    const previous=it.motion;
+    if (previous) {
+      const {ownClipIndex:clipIndex,ownTime:time}=it.row;
+      if (clipIndex!==null) sampleClip(it,clipIndex,time);
+      Object.assign(it.row,{motionSource:it.row.model,clipIndex,time,playing:it.row.playing && clipIndex!==null});
+      delete it.row.ownClipIndex;
+      delete it.row.ownTime;
+      it.motion=null;
+      showActor(it,false);
+      previous.dispose();
+    }
+    it.savedMotion=null;
+    it.browse=false;
+    motionChanged();
+    if (previous) message(it.actor.name+' 已切回本人动作。');
+    return true;
+  }
+  function motionChanged() {
+    controls();draw();scene.queueRender();requestTick();onNavigationChange?.();
+  }
+  async function resetBorrowMenu(it) {
+    if (!it.motion) return;
+    it.source=it.row.motionSource;
+    it.sourceMenu=await readSource(it.source);
+  }
+  function freePerformer(id,leavingSeat=null) {
+    const it=live.get(id);
+    if (!it) throw Error('找不到指定的场上演员。');
+    if (it.row.seatId!==leavingSeat || it.walking || it.waiting) throw Error('请先让演员结束入席或找座。');
+    return it;
+  }
+  async function playClip(id,sourceId,index,leavingSeat=null,assertActive) {
+    assertActive?.();
+    const it=freePerformer(id,leavingSeat);
+    let clip;
+    if (sourceId===it.row.model) {
+      clip=it.actor.clips.find(c=>c.index===index);
+      if (!clip) throw Error('该演员没有本人片段 #'+index+'。');
+      sampleClip(it,index,0);
+      if (it.motion) {
+        showActor(it,false);
+        it.motion.dispose();it.motion=null;
+        delete it.row.ownClipIndex;delete it.row.ownTime;
+      }
+      Object.assign(it.row,{motionSource:sourceId,clipIndex:index,time:0});
+      it.browse=false;
+    } else {
+      await setBorrow(it,sourceId,index,0,assertActive);
+      clip=it.motion.clip;
+    }
+    it.row.playing=true;it.savedMotion=null;
+    motionChanged();
+    onClipStarted?.(id,clip.name);
+    message(it.actor.name+(sourceId===it.row.model?' 已选择本人动作 ':' 已借用 '+defs.get(sourceId).name+' 的 ')+motionClipText(clip,sourceId)+'。');
+  }
+  function seekActor(id,time,playing) {
+    const it=freePerformer(id);
+    if (!Number.isFinite(time) || time<0) throw Error('需要非负且有限的播放时间。');
+    if (it.row.clipIndex===null) throw Error('这位演员没有可定位的动作。');
+    if (it.motion) it.motion.sample(time);
+    else sampleClip(it,it.row.clipIndex,time);
+    it.row.time=time;it.row.playing=playing;it.savedMotion=null;
+    if (!playing) onActorPaused?.(id);
+    motionChanged();
+  }
+  function playableClip(it, name) {
+    return it.actor.clips.find(clip=>clip.name===name && Number.isFinite(clip.duration) && clip.duration>0);
+  }
+  function walkClip(it) {
+    const clip=playableClip(it,'Cafe_Walk');
+    if (!clip) throw Error(it.actor.name+' 没有可播放的本人 Cafe_Walk 原片。');
+    return clip;
+  }
+  function sampleClip(it, index, time) {
+    it.actor.selectClip(index);
+    it.actor.sample(time);
+  }
+  function switchClip(it, index, time) {
+    const previous=it.waiting?.clip ? {index:it.waiting.clip.index,time:it.waiting.time}
+      : {index:it.row.ownClipIndex ?? it.row.clipIndex,time:it.row.ownTime ?? it.row.time};
+    try {
+      if (index!==null) sampleClip(it,index,time);
+      showActor(it,false);
+    } catch (error) {
+      if (!it.motion || it.waiting?.clip) sampleClip(it,previous.index,previous.time);
+      throw error;
+    }
+  }
+  function clearSeatWait(it) {
+    if (!it.waiting) return false;
+    refreshMotion(it);
+    it.waiting=null;
+    return true;
+  }
+  function canPlay(it) {
+    return it.row.seatId===null && !it.walking && (it.waiting ? Boolean(it.waiting.clip) : it.row.playing);
+  }
+  async function add(row,assertActive) {
+    const def = defs.get(row.model);
+    if (!def) throw Error('找不到已保存的演员模型 '+(row.modelName||row.model));
+    const world = new scene.model.constructor();
+    world.name = 'R12_actor_'+row.id;
+    const restoreBorrow=row.motionSource && row.motionSource!==row.model;
+    const ownIndex=restoreBorrow ? row.ownClipIndex : row.clipIndex;
+    const ownTime=restoreBorrow ? row.ownTime ?? 0 : row.time;
+    const actor = await createActor(def, world, ownIndex);
+    const it={row:{...row,motionSource:row.model,clipIndex:actor.inspect().clipIndex,time:ownTime,seatId:null},actor,world};
+    // Vehicle visibility is per live appearance instance and survives reload
+    // only through the explicit node names saved in the row.
+    if(it.row.hiddenVehicleNames?.length)restoreNamedTargets(actor.root,it.row.hiddenVehicleNames,false);
+    delete it.row.ownClipIndex;
+    delete it.row.ownTime;
+    let warning=null;
+    try {
+      assertActive?.();
+      const seatId=reservedSeat(row.id);
+      it.row.seatId=seatId;
+      if (def.summary) it.row.modelName=def.name;
+      it.row.playing = Boolean(it.row.playing && it.row.clipIndex !== null);
+      place(it);
+      world.visible=seatId===null;
+      scene.model.add(world);
+      actor.sample(it.row.time);
+      if (restoreBorrow) {
+        it.savedMotion={motionSource:row.motionSource,clipIndex:row.clipIndex,time:row.time,playing:row.playing,
+          ownClipIndex:it.row.clipIndex,ownTime};
+        it.source=row.motionSource;
+        try { await setBorrow(it,row.motionSource,row.clipIndex,row.time); }
+        catch (error) { warning=actor.name+' 暂用本人动作。'+error.message; }
+      }
+      live.set(row.id,it);
+      select(row.id);
+    } catch (error) {
+      it.motion?.dispose();actor.dispose();world.removeFromParent();throw error;
+    }
+    onNavigationChange?.();
+    return warning;
+  }
+  async function replaceActor(id, modelId) {
+    const current = live.get(id);
+    const def = defs.get(modelId);
+    if (!current) throw Error('找不到要更换的场上演员。');
+    if (!def) throw Error('找不到要换入的演员模型 '+(modelId || '')+'。');
+    if (current.row.seatId !== null) throw Error('请先让这位演员退席，再更换角色。');
+    if (current.walking || current.waiting) throw Error('请等这位演员结束自动走动或等座后再更换。');
+    const oldRow = {...current.row};
+    const sourceId = current.motion && oldRow.motionSource ? oldRow.motionSource : null;
+    const sourceIndex = sourceId ? oldRow.clipIndex : null;
+    const sourceTime = sourceId ? oldRow.time : 0;
+    const sameSource = Boolean(sourceId && sourceId === modelId && Number.isInteger(sourceIndex));
+    const borrowed = Boolean(sourceId && !sameSource && Number.isInteger(sourceIndex));
+    const world = new scene.model.constructor();
+    world.name = 'R12_actor_'+id;
+    // Visibility is an appearance-instance choice.  Do not carry a prior
+    // actor's hidden vehicle names into a different appearance.
+    const {hiddenVehicleNames:discardedHiddenVehicleNames,...appearanceRow}=oldRow;
+    const nextRow = {...appearanceRow, model:modelId, modelName:def.name, seatId:null,
+      motionSource:modelId, clipIndex:null, time:0};
+    delete nextRow.ownClipIndex;
+    delete nextRow.ownTime;
+    let next = null;
+    let actor = null;
+    try {
+      // Do not pass the old numeric clip index: clip numbering is not cross-appearance stable.
+      actor = await createActor(def, world, null);
+      next = {row:nextRow, actor, world};
+      if (live.get(id) !== current) throw Error('这位演员在更换期间已被移出或改变，请重新选择。');
+      // For the same source file the original index disambiguates duplicate clip names.
+      // For a new actor try its own clip with the same name, then its normal entry pose.
+      const oldOwn=current.actor.clips.find(c=>c.index===(current.motion?oldRow.ownClipIndex:oldRow.clipIndex));
+      const equivalent=oldOwn && actor.clips.find(c=>c.name===oldOwn.name);
+      const own=sameSource ? actor.clips.find(c=>c.index===sourceIndex) : equivalent??actor.inspect().clip;
+      if (sameSource && !own) throw Error(def.name+'缺少原借播片段 #'+sourceIndex+'。');
+      if (own) {
+        next.row.clipIndex = own.index;
+        next.row.time = sameSource ? sourceTime : equivalent ? (current.motion?oldRow.ownTime??0:oldRow.time) : 0;
+        actor.selectClip(own.index); actor.sample(next.row.time);
+      } else {
+        // A model with no animation clips is still valid for static placement.
+        next.row.clipIndex = null;
+        next.row.playing = false;
+        next.row.time = 0;
+      }
+      place(next);
+      world.visible = true;
+      if (borrowed) {
+        next.savedMotion = {motionSource:sourceId, clipIndex:sourceIndex, time:sourceTime,
+          playing:oldRow.playing, ownClipIndex:next.row.clipIndex, ownTime:next.row.time};
+        await setBorrow(next, sourceId, sourceIndex, sourceTime);
+      }
+      if (live.get(id) !== current) throw Error('这位演员在更换期间已被移出或改变，请重新选择。');
+    } catch (error) {
+      next?.motion?.dispose();
+      actor?.dispose();
+      world.removeFromParent();
+      throw Error('更换演员失败，原演员和状态已保留：'+error.message);
+    }
+    const previous = current;
+    scene.model.add(world);
+    live.set(id,next);
+    next.row.id = oldRow.id;
+    previous.motion?.dispose(); previous.actor.dispose(); previous.world.removeFromParent();
+    onLayoutEdit?.();
+    select(id); motionChanged();
+    return {...visibleRow(next), modelName:def.name, borrowed:Boolean(next.motion), source:sourceId,
+      sourceClipIndex:sourceIndex};
+  }
+  function select(id) {
+    if (id && !live.has(id)) return false;
+    selected=id;
+    if (id) selectActor(id);
+    else { controls(); draw(); }
+    return true;
+  }
+  function toggleVehicleVisibility(id=selected) {
+    const it=live.get(id);
+    if(!it || it.row.seatId!==null) return {changed:false,reason:'入席期间请先退出互动。'};
+    const targets=actorVehicleTargets(it.actor.root);
+    if(!targets.length) return {changed:false,reason:visibilityExplanation(it.actor.root).reason};
+    const names=targets.map(node=>node.name);
+    const hidden=Boolean(it.row.hiddenVehicleNames?.length);
+    if(hidden) {
+      setTargetsVisible(targets,true);
+      delete it.row.hiddenVehicleNames;
+    } else {
+      setTargetsVisible(targets,false);
+      it.row.hiddenVehicleNames=names;
+    }
+    controls();draw();scene.queueRender();onNavigationChange?.();
+    return {changed:true,hidden:!hidden,names};
+  }
+  function vehicleVisibility(id=selected) {
+    const it=live.get(id);
+    if(!it)return {supported:false,reason:'找不到该演员实例。'};
+    const result=visibilityExplanation(it.actor.root);
+    return {...result,hidden:Boolean(it.row.hiddenVehicleNames?.length),names:it.row.hiddenVehicleNames??result.names};
+  }
+  function writeOption(menu,index,value,text) {
+    const option=menu.options[index];
+    const key=String(value);
+    if(!option) {
+      const added=new Option(text,key);
+      menu.add(added);
+      return added;
+    }
+    if(option.value!==key)option.value=key;
+    if(option.text!==text)option.text=text;
+    return option;
+  }
+  function selectValue(menu,value) {
+    const key=String(value??'');
+    if(menu.value!==key)menu.value=key;
+  }
+  function updateClips(menu, entries, model, placeholder) {
+    const cached=clipMenus.get(menu);
+    if(cached?.entries===entries && cached.model===model)return;
+    let index=0;
+    if(placeholder)writeOption(menu,index++,'',placeholder);
+    for(const clip of entries){
+      const option=writeOption(menu,index++,clip.index,motionClipText(clip,model));
+      option.title=clip.descriptionZh || '';
+    }
+    if(menu.length!==index)menu.length=index;
+    clipMenus.set(menu,{entries,model});
+  }
+  function updateSources(it) {
+    const owner=it.row.model, saved=it.savedMotion?.motionSource;
+    const missing=saved && !defs.has(saved) ? saved : null;
+    if(sourceChoices?.revision!==modelRevision){
+      const modelOptions=new Map();
+      for(const def of defs.values()){
+        if(def.url?.startsWith('/models/') || def.summary?.clips?.length){
+          modelOptions.set(def.id,modelOption(def,def.summary ? def.name+' · '+def.id.slice(6,14) : def.name));
+        }
+      }
+      sources.replaceChildren(new Option('选择动作来源',''),
+        ...[...modelOptions].filter(([id])=>id!==owner).map(([,option])=>option));
+      sourceChoices={revision:modelRevision,owner,modelOptions,unavailable:null};
+    } else if(sourceChoices.owner!==owner) {
+      const {modelOptions}=sourceChoices;
+      modelOptions.get(owner)?.remove();
+      const prior=modelOptions.get(sourceChoices.owner);
+      if(prior){
+        let afterPrior=false;
+        for(const option of modelOptions.values()){
+          if(afterPrior && option.parentElement===sources){
+            sources.insertBefore(prior,option);
+            break;
+          }
+          afterPrior ||= option===prior;
+        }
+        if(!prior.parentElement)sources.add(prior);
+      }
+      sourceChoices.owner=owner;
+    }
+    if(sourceChoices.unavailable?.value!==(missing??undefined)){
+      sourceChoices.unavailable?.remove();
+      sourceChoices.unavailable=null;
+      if(missing){
+        const unavailableSource=new Option('缺少本机动作来源 · '+missing.slice(0,18),missing);
+        unavailableSource.disabled=true;
+        sources.add(unavailableSource,1);
+        sourceChoices.unavailable=unavailableSource;
+      }
+    }
+    selectValue(sources,it.source ?? saved);
+  }
+  function controls(busy=locked) {
+    locked=busy;
+    const it = live.get(selected);
+    showMissing();
+    const summary=it && defs.get(it.row.model)?.summary;
+    const capability=summary && modelCapabilities(summary);
+    const capabilityNote=el('actor-capability');
+    capabilityNote.hidden=!capability;
+    capabilityNote.textContent=capability ? capability.detail+(capability.body==='none' ? ' · 无标准骨盆：仍可本人动作/静态摆放，供体需试播匹配' : '') : '';
+    writeOption(list,0,'','选择场上的演员');
+    let ordinal = 0;
+    for (const {row,actor} of live.values()) {
+      const index=++ordinal;
+      const option = writeOption(list,index,row.id,index+' · '+actor.name);
+      // Voice memory is keyed by the stable appearance, never by a live instance
+      // or its borrowed motion source.
+      if(option.dataset.modelId!==row.model)option.dataset.modelId=row.model;
+    }
+    if(list.length!==ordinal+1)list.length=ordinal+1;
+    selectValue(list,selected);
+    el('cast-controls').hidden = !live.size;
+    const availableClips=it?.actor.clips??noClips;
+    const activeClip=it?.motion?.clip ?? availableClips.find(clip=>clip.index===it?.row.clipIndex);
+    el('actor-state').title=activeClip?.descriptionZh || '';
+    const borrowedClips=it?.sourceMenu??noClips;
+    const browsing=Boolean(it?.browse || it?.motion);
+    if (!exLabelsRequested && (availableClips.some(clip=>/exs/i.test(clip.name)) ||
+        (browsing && borrowedClips.some(clip=>/exs/i.test(clip.name))))) {
+      exLabelsRequested=true;
+      loadExSkillLabels().then(()=>{
+        clipMenus.delete(clips);
+        if(sourceClips)clipMenus.delete(sourceClips);
+        controls();
+      });
+    }
+    if(!browsing){
+      updateClips(clips,availableClips,it?.row.model);
+      selectValue(clips,it?.row.clipIndex);
+    }
+    el('cast-toggle').textContent = it?.row.playing ? '暂停此人' : '播放此人';
+    const configuredLimit=Number(actorLimit?.value);
+    const atActorLimit=Boolean(configuredLimit && live.size>=configuredLimit);
+    const limitHint=el('cast-limit-hint');
+    if (limitHint) limitHint.textContent=configuredLimit
+      ? `当前已添加 ${live.size} 位演员；上限 ${configuredLimit} 位。只影响新添加的演员，已有布局照常恢复。`
+      : `当前已添加 ${live.size} 位演员；不限制数量。已有布局照常恢复。`;
+    modelList.disabled=busy || !defs.size;
+    el('cast-gallery-open').disabled=modelList.disabled;
+    el('cast-file').disabled=busy;
+    el('cast-relink').disabled=el('cast-missing').disabled=busy || !el('cast-missing').value;
+    el('cast-add').disabled=modelList.disabled || atActorLimit;
+    el('cast-add').textContent=atActorLimit ? '已满 '+configuredLimit+' 位' : '添加演员';
+    const first=el('first-actor');
+    first.hidden=Boolean(live.size);
+    el('first-random').disabled=busy || atActorLimit || !randomActors.length;
+    if (atActorLimit) {
+      el('cast-add').title='已达到演员数量上限，请提高上限或移出演员。';
+      el('first-random').title='已达到演员数量上限，请提高上限或移出演员。';
+    } else {
+      el('cast-add').removeAttribute('title');
+      el('first-random').removeAttribute('title');
+    }
+    list.disabled=busy;
+    const seated=it?.row.seatId!==null;
+    for(const id of ['cast-focus','cast-rotate','cast-hide']) if(el(id)) el(id).disabled=busy || !it || seated;
+    el('cast-remove').hidden=!it;
+    el('cast-remove').disabled=busy || !it;
+    const hide=el('cast-hide');
+    if(hide){
+      const visibility=it?vehicleVisibility(it.row.id):null;
+      hide.textContent=visibility?.hidden?'恢复载具':'隐藏载具';
+      hide.title=visibility?.supported?'仅处理已识别的载具节点，不影响身体、武器和衣物。':(visibility?.reason??'');
+      hide.disabled=busy || !it || seated || !visibility?.supported;
+    }
+    const temporary=Boolean(it?.waiting || it?.walking) && !canInterrupt?.(it.row.id);
+    const preventMotion=busy || !it || seated || temporary;
+    el('cast-toggle').disabled=preventMotion || (!it?.motion && !it?.actor.clips.length);
+    clips.disabled=preventMotion || !it?.actor.clips.length;
+    if (!motionPanel || !own || !borrow || !sources || !sourceClips) return;
+    motionPanel.hidden=!it || !browsing;
+    motionPanel.dataset.mode=browsing?'borrow':'own';
+    own.setAttribute('aria-pressed',String(!browsing));
+    borrow.setAttribute('aria-pressed',String(browsing));
+    own.disabled=preventMotion;
+    borrow.disabled=preventMotion;
+    clips.hidden=browsing;
+    el('own-clip-label').hidden=browsing;
+    sources.hidden=sourceClips.hidden=!browsing;
+    if(browsing){
+      updateSources(it);
+      updateClips(sourceClips,borrowedClips,it.source,'选择供体片段');
+      selectValue(sourceClips,it.motion && it.row.motionSource===it.source ? it.row.clipIndex : '');
+    }
+    sources.disabled=preventMotion;
+    el('motion-gallery-open').disabled=preventMotion;
+    sourceClips.disabled=preventMotion || !it?.sourceMenu?.length;
+  }
+  async function manualActor(it) {
+    if (!it) return false;
+    try { await onManualActor?.(it.row.id); }
+    catch (error) { message(error.message,true);return false; }
+    return live.get(it.row.id)===it && !locked && it.row.seatId===null && !it.waiting && !it.walking;
+  }
+
+  if (motionPanel && own && borrow && sources && sourceClips) {
+    own.onclick=async()=>{
+      const it=live.get(selected);
+      if (await manualActor(it)) return changeMotion(it.row.id,()=>stopBorrow(it.row.id));
+    };
+    borrow.onclick=async()=>{
+      const it=live.get(selected);
+      if (!borrow.disabled && await manualActor(it)) { it.browse=true; controls(); }
+    };
+    sources.onchange=async()=>{
+      const it=live.get(selected), id=sources.value;
+      if (!(await manualActor(it))) return;
+      return changeMotion(it.row.id,async()=>{
+        it.source=id;it.sourceMenu=[];
+        try {
+          if (id) it.sourceMenu=await readSource(id);
+          if (id && !it.sourceMenu.length) message('这位来源没有可借播的片段。',true);
+        } catch (error) {
+          await resetBorrowMenu(it);
+          throw error;
+        } finally {
+          controls();
+        }
+      });
+    };
+    sourceClips.onchange=async()=>{
+      const it=live.get(selected), value=sourceClips.value;
+      if (!value || !(await manualActor(it)) || !it.source) return;
+      return changeMotion(it.row.id,async()=>{
+        const source=it.source;
+        try {
+          await playClip(it.row.id,source,Number(value));
+        } catch (error) {
+          await resetBorrowMenu(it);
+          throw error;
+        } finally {
+          controls();
+        }
+      });
+    };
+  }
+
+  function selectFile(input, expected) {
+    const file=input.files?.[0];
+    input.value='';
+    if(!file || locked)return;
+    return action(async()=>{
+      message('正在检查 '+file.name+'…');
+      let record;
+      try {
+        record=await prepareLocalModel(file);
+        if (expected && record.id!==expected) throw Error('文件内容与布局里记录的模型不同。请重新选择原文件。');
+      } catch(error) {
+        const report=el('import-report');
+        report.hidden=false;report.textContent=file.name+' · '+error.message;el('import-details').hidden=true;
+        throw error;
+      }
+      let saved=true;
+      try { await saveLocalModel(record); }
+      catch { saved=false; }
+      registerLocal(record,saved?null:record.file);
+      modelList.value=record.id;reportModel();
+      let count=0;
+      const errors=[];
+      for (const row of unavailable.values()) {
+        if (row.model!==record.id) continue;
+        try {
+          const warning=await add(row);
+          if (warning) errors.push(warning);
+          unavailable.delete(row.id);count++;
+        }
+        catch(error){errors.push(error.message);}
+      }
+      let motions=0;
+      for (const it of live.values()) {
+        const pending=it.savedMotion;
+        if (pending?.motionSource!==record.id) continue;
+        try { await setBorrow(it,record.id,pending.clipIndex,pending.time); motions++; }
+        catch (error) { errors.push(it.actor.name+'：'+error.message); }
+      }
+      showMissing();controls();requestTick();
+      if (count && onRelink) errors.push(...await onRelink());
+      const done=(count?'已找回 '+count+' 位演员及原摆位。':'')+(motions?'已恢复 '+motions+' 场借播。':'') ||
+        '模型已就绪，可添加演员。';
+      const storage=saved?'':'本浏览器无法保存模型文件；重开后请重新关联。';
+      message([done,storage,...errors].filter(Boolean).join(' '), !saved || errors.length>0);
+    });
+  }
+  el('cast-file').onchange=e=>selectFile(e.target,null);
+  el('cast-relink').onchange=e=>selectFile(e.target,el('cast-missing').value);
+  function freeSpot() {
+    const f=config.floor, step=config.step, spots=[];
+    const occupied=[...live.values()].map(it=>it.row).concat([...unavailable.values()]);
+    for(let i=Math.ceil(f.minX/step); i<=Math.floor(f.maxX/step); i++)
+      for(let j=Math.ceil(f.minZ/step); j<=Math.floor(f.maxZ/step); j++) {
+        const x=i*step,z=j*step;
+        if (!furnitureAt({x,z}) && !occupied.some(row=>Math.hypot(x-row.x,z-row.z)<step*1.5))
+          spots.push({x,z});
+      }
+    spots.sort((a,b)=> Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+    if (!spots.length) throw Error('房间已没有合适的空位。');
+    return spots[0];
+  }
+  function move(changes,id=selected) {
+    const it=live.get(id);
+    if (!it || it.row.seatId!==null || it.walking) return;
+    const row={...it.row,...changes};
+    if (Object.keys(changes).every(key=>row[key]===it.row[key])) return true;
+    const conflict=actorPlacementError(row,it.row);
+    if(conflict){message(conflict,true);return false;}
+    onPlacementChange?.(id,{...it.row},{...row});
+    it.row=row;place(it);draw();onNavigationChange?.();
+    return true;
+  }
+  const actorLimit = el('cast-limit');
+  if (actorLimit) {
+    const key = 'ba-room-manual-actor-limit';
+    try {
+      const saved = localStorage.getItem(key);
+      if (['0','2','4','8'].includes(saved)) actorLimit.value = saved;
+    } catch { /* Browser storage can be disabled. */ }
+    actorLimit.onchange = () => {
+      try { localStorage.setItem(key, actorLimit.value); } catch {}
+      controls();
+    };
+  }
+  async function addCatalogActor(random,catalogModelId=null,assertActive) {
+    const limit = Number(actorLimit?.value);
+    if (limit && live.size >= limit) throw Error('场上已有 '+live.size+' 位添加的演员。可在「演员数量设置」提高上限。');
+    if (catalogModelId) {
+      if (!defs.has(catalogModelId)) throw Error('图鉴中的演员已不可用，请刷新角色库后重试。');
+      modelList.value=catalogModelId;
+      reportModel();
+    } else if(random){
+      if(!randomActors.length)throw Error('角色库中暂无可选演员。');
+      modelList.value=randomActors[Math.floor(Math.random()*randomActors.length)].id;
+      reportModel();
+    }
+    const def=defs.get(modelList.value);
+    if(!def)throw Error('请先选择一位演员。');
+    message('正在载入'+def.name+'…',false,true);
+    const id=createLocalId();
+    try{
+      await add({id,model:def.id,clipIndex:null,time:0,playing:true,yaw:0,...freeSpot()},assertActive);
+    }catch(error){throw Error(def.name+'入场失败，可重试或换一人。'+error.message);}
+    onLayoutEdit?.();
+    requestTick();message(def.name+'已入场。');
+    return id;
+  }
+  function enterActor(random, catalogModelId=null){
+    return action(()=>addCatalogActor(random,catalogModelId));
+  }
+  el('cast-add').onclick=()=>enterActor(false);
+  el('first-random').onclick=()=>enterActor(true);
+  // Public programmatic path used by the gallery's single-confirm action.
+  // It intentionally shares the button path so limits, placement and persistence stay identical.
+  const addFromCatalog = modelId => enterActor(false, modelId);
+  list.onchange=()=>select(list.value||null);
+  clips.onchange=async()=>{
+    const it=live.get(selected);
+    const index=Number(clips.value);
+    if (!(await manualActor(it))) return;
+    return changeMotion(it.row.id,()=>playClip(it.row.id,it.row.model,index));
+  };
+  el('cast-toggle').onclick=async()=>{
+    const it=live.get(selected);
+    if (!(await manualActor(it))) return;
+    it.row.playing=!it.row.playing;
+    if(!it.row.playing)onActorPaused?.(it.row.id);
+    it.savedMotion=null;
+    motionChanged();
+  };
+  el('cast-remove').onclick=async()=>{
+    const id=selected;
+    if(!id)return;
+    await action(async()=>{
+      const it=live.get(id);
+      if(!it)return;
+      await onActorLeaving(it.row);
+      it.motion?.dispose();it.actor.dispose();it.world.removeFromParent();live.delete(id);
+      onLayoutEdit?.();
+      select(live.keys().next().value??null);
+      scene.queueRender();message(it.actor.name+'已移出咖啡厅。');onNavigationChange?.();
+    },{actorId:id});
+    if(!live.has(id))(live.size?el('object-select'):el('open-actors')).focus({preventScroll:true});
+  };
+  el('cast-rotate').onclick=()=>move({yaw:(live.get(selected).row.yaw+90)%360});
+  el('cast-focus').onclick=()=>{
+    const it=live.get(selected);
+    if(!it || it.row.seatId!==null) return;
+    const head=visibleActor(it).head;
+    const height=head ? Math.abs(it.world.worldToLocal(head.getWorldPosition(head.position.clone())).y) : .8;
+    const h=Math.max(.45,Math.min(2.6,height))*(it.row.scale??1);
+    stage.cameraTarget=it.row.x+'m '+((config.floorY??0)+(it.row.y??0)+h*(it.row.sy??1)*.58)+'m '+it.row.z+'m';
+    const orbit=stage.getCameraOrbit();
+    stage.cameraOrbit=orbit.theta+'rad 73deg '+(3.2*h)+'m';stage.jumpCameraToGoal();
+  };
+  controls(true);
+  return {
+    controls, move, select, stopBorrow, actorFootprint, replaceActor, addFromCatalog, toggleVehicleVisibility, vehicleVisibility,
+    addActor:(modelId,assertActive)=>addCatalogActor(false,modelId,assertActive), readSource, playClip, seekActor,
+    pivot(id) {
+      if(!live.has(id))return null;
+      const box=actorFootprint(id);
+      return box?centerOf(box):{x:0,y:.4,z:0};
+    },
+    row:id=>live.has(id) ? {...visibleRow(live.get(id))} : undefined,
+    actorName:id=>live.get(id)?.actor.name ?? null,
+    playback(id) {
+      const it=live.get(id);
+      if(!it)return null;
+      const temporary=it.walking??it.waiting;
+      const clip=temporary?.clip??it.motion?.clip??it.actor.clips.find(c=>c.index===it.row.clipIndex);
+      return {clip:clip?.name??'',time:temporary?.time??it.row.time,duration:clip?.duration??0,
+        idle:it.row.seatId===null && !it.walking && Boolean(it.waiting?it.waiting.clip:it.row.playing) &&
+          /(?:^|_)idle(?:$|_)/i.test(clip?.name??''),
+        source:!temporary && it.motion?defs.get(it.row.motionSource)?.name:null,
+        state:it.walking?'走向席位':it.waiting?'等座待机':it.row.playing?'播放中':'个人已暂停'};
+    },
+    performance(id) {
+      const it=live.get(id);
+      return it?.motion ? {sourceName:defs.get(it.row.motionSource)?.name,clipName:it.motion.clip.name} : null;
+    },
+    sceneRoots:()=>[...live.values()].filter(it=>it.row.seatId===null)
+      .map(it=>({id:it.row.id,root:visibleActor(it).root})),
+    canWalk(id) {
+      const it=live.get(id);
+      return Boolean(it?.row.seatId===null && levelOnFloor(it.row) && !it.walking && playableClip(it,'Cafe_Walk'));
+    },
+    startSeatWait(id) {
+      const it=live.get(id);
+      if (!it || it.row.seatId!==null || it.walking) throw Error('需要一位在场空闲的演员才能等座。');
+      if (it.waiting) return it.waiting.clip?.name ?? null;
+      walkClip(it);
+      const clip=idleNames.map(name=>playableClip(it,name)).find(Boolean) ?? null;
+      if (clip) switchClip(it,clip.index,0);
+      else if (it.motion) switchClip(it,it.row.ownClipIndex,it.row.ownTime);
+      // 等座的动作和时钟只影响当下的姿势，原片进度仍保留在 row 中。
+      it.waiting={clip,time:0};
+      controls();scene.queueRender();requestTick();
+      return clip?.name ?? null;
+    },
+    endSeatWait(id) {
+      const it=live.get(id);
+      if (!it || !clearSeatWait(it)) return false;
+      controls();scene.queueRender();requestTick();
+      return true;
+    },
+    startWalk(id) {
+      const it=live.get(id);
+      if (!it || it.row.seatId!==null || it.walking) throw Error('需要一位在场空闲的演员才能开始走路。');
+      const clip=walkClip(it);
+      switchClip(it,clip.index,0);
+      // The saved row retains the actor's chosen clip, play state and free position.
+      it.waiting=null;
+      it.walking={clip,time:0,pose:null};
+      controls();scene.queueRender();
+      return {...clip};
+    },
+    walkPose(id, {x,z,yaw}, elapsed) {
+      const it=live.get(id);
+      if (!it?.walking) throw Error('该演员没有正在进行的步行。');
+      if (![x,z,yaw,elapsed].every(Number.isFinite) || elapsed<0) throw Error('步行位置或时间无效。');
+      const pose={x,z,yaw:((yaw%360)+360)%360};
+      it.actor.sample(elapsed);
+      it.walking.pose=pose;
+      it.walking.time=elapsed;
+      place(it,{...it.row,...pose});
+      draw();
+    },
+    finishWalk(id, arrival=null) {
+      const it=live.get(id);
+      if (!it?.walking) return false;
+      const yaw=arrival ? ((arrival.yaw%360)+360)%360 : 0;
+      const validArrival=arrival && Number.isFinite(arrival.x) && Number.isFinite(arrival.z)
+        && Number.isFinite(arrival.yaw);
+      it.walking=null;
+      if (validArrival) Object.assign(it.row,{x:arrival.x,z:arrival.z,yaw});
+      try {
+        if (it.row.seatId===null) refreshMotion(it);
+      } finally {
+        place(it);
+        controls();draw();
+      }
+      if (it.row.seatId===null && it.row.playing) requestTick();
+      if (arrival && !validArrival) throw Error('入席前的落点或朝向无效，演员已返回原位。');
+      return true;
+    },
+    setSeat(id, seatId=null) {
+      const it=live.get(id);
+      if (!it) return false;
+      if (seatId!==null && liveHasSeat(seatId,id) && !canShareSeat?.(seatId,id)) throw Error('该席位已有演员。');
+      if (it.row.seatId===seatId) return true;
+      // The free clock and its play preference stay on the actor even across a save/reload.
+      if (seatId===null && !it.walking) refreshMotion(it);
+      it.waiting=null;
+      it.row.seatId=seatId;
+      it.world.visible=seatId===null;
+      controls();draw();scene.queueRender();
+      if (seatId===null) requestTick();
+      onNavigationChange?.();
+      return true;
+    },
+    seatCandidate(id) {
+      const it=live.get(id), def=it && defs.get(it.row.model);
+      if (!it || !def) return null;
+      return {id:def.id,name:def.name,summary:def.summary,sourceName:def.sourceName,url:def.url??null,library:Boolean(def.library),sessionFile:def.sessionFile??null};
+    },
+    choices:()=>[...live.values()].map((it,index)=>({id:it.row.id,name:(index+1)+' · '+it.actor.name,seatId:it.row.seatId})),
+    deselect(){if(selected!==null){selected=null;controls();}},
+    current:()=>live.has(selected) ? visibleRow(live.get(selected)) : undefined,
+    rows:()=>[...live.values()].filter(it=>it.row.seatId===null).map(it=>({...visibleRow(it)})),
+    save:()=>[...live.values()].map(({row:{seatId,...saved},savedMotion})=>({...saved,...savedMotion}))
+      .concat([...unavailable.values()]),
+    missing:()=>[...unavailable.values()].map(row=>({...row})),
+    async restore(rows) {
+      const failures=[];
+      try { for(const def of await listLocalModels()) registerLocal(def); }
+      catch { failures.push('浏览器暂时无法读取本机模型缓存'); }
+      for(const row of rows) {
+        try {
+          const warning=await add(row);
+          if (warning) failures.push(warning);
+        }
+        catch(error){unavailable.set(row.id,row);failures.push(error.message);}
+      }
+      showMissing();
+      return failures;
+    },
+    hasPlaying:()=>[...live.values()].some(canPlay),
+    advance(delta) {
+      for(const it of live.values()) {
+        if (!canPlay(it)) continue;
+        const clock=it.waiting ?? it.row;
+        const next=clock.time+delta;
+        if (!it.motion || it.waiting) it.actor.sample(next);
+        else {
+          try { it.motion.sample(next); }
+          catch (error) {
+            stopBorrow(it.row.id);
+            message(it.actor.name+' 已回到本人动作。'+error.message,true);
+            continue;
+          }
+        }
+        clock.time=next;
+      }
+    },
+    inspect:()=>[...live.values()].map(it=>({...visibleRow(it),seatId:it.row.seatId??null,
+      walking:it.walking ? {clipIndex:it.walking.clip.index,time:it.walking.time} : null,
+      waiting:it.waiting ? {clipIndex:it.waiting.clip?.index ?? null,time:it.waiting.time} : null,
+      details:visibleActor(it).inspect()})),
+    modelChoices:()=>[...defs.values()],
+  };
+}
+

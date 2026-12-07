@@ -1,0 +1,27 @@
+{
+  "floor": {
+    "minX": -3.5999999999999996,
+    "maxX": 3.5999999999999996,
+    "minZ": -3.0,
+    "maxZ": 3.0
+  },
+  "floorY": 0,
+  "height": 2.9,
+  "step": 0.6,
+  "viewYaw": -37,
+  "columns": 12,
+  "rows": 10,
+  "tileSpan": 0.6,
+  "decor": [
+    {
+      "id": "chair_01",
+      "name": "薄荷椅",
+      "furniture": "/furnish/chair_01.glb"
+    },
+    {
+      "id": "sidetable",
+      "name": "暖木边桌",
+      "furniture": "/furnish/sidetable.glb"
+    }
+  ]
+}

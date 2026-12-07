@@ -1,0 +1,38 @@
+# Windows portable runtime and archives
+/运行时/
+/runtime/
+*.dll
+*.DLL
+*.pyd
+*.PYD
+*.exe
+*.EXE
+*.zip
+*.7z
+
+# Local user files
+/存档/
+/saves/
+/素材库/角色/*
+!/素材库/角色/.keep
+/素材库/家具/*
+!/素材库/家具/.keep
+.env*
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Python and test output
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.cache/
+cache/
+缓存与中间文件/
+.playwright-cli/
+playwright-report/
+test-results/
+output/
+logs/
+*.log

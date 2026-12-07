@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/gallery.css">
+<script type="module" src="/vendor/model-viewer.js"></script>
+<title>角色动作室 · BA 本地预览</title>
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <div class="title"><span class="mark" aria-hidden="true"></span><h1>角色动作室</h1></div>
+    <div class="library"><span id="inventory">正在读取角色库</span><button id="refresh" type="button">刷新角色库</button></div>
+  </header>
+  <div class="studio-identities" role="group" aria-label="当前演出身份">
+    <button type="button" id="identity-target" aria-haspopup="dialog" disabled><span>出镜角色</span><strong>选择角色</strong></button>
+    <button type="button" id="identity-swap" aria-label="互换出镜角色与动作来源" title="互换出镜角色与动作来源" disabled>⇄</button>
+    <button type="button" id="identity-donor" aria-haspopup="dialog" disabled><span>动作来源</span><strong>本人</strong></button>
+    <span class="identity-voice" title="启用角色语音时，使用出镜造型匹配的台词">发声：<strong id="identity-voice">—</strong></span>
+  </div>
+  <div class="workspace">
+    <section class="preview" aria-label="实时预览">
+      <div class="studio-stage-toolbar" role="group" aria-label="舞台工具">
+        <button type="button" id="ensemble-open" aria-haspopup="dialog" disabled>添加合演</button>
+        <button type="button" id="studio-watch" aria-pressed="false" aria-controls="studio-controls">观赏模式</button>
+      </div>
+      <div class="scene">
+        <div class="scene-title"><span>出镜</span><strong id="actorTitle">—</strong></div>
+        <model-viewer id="stage" camera-controls touch-action="none" interaction-prompt="none" loading="eager"
+          shadow-intensity="0" exposure="0.9" environment-image="neutral" camera-orbit="0deg 83deg auto"
+          alt="出镜角色的实时三维模型。触屏单指旋转、双指缩放，鼠标拖动旋转并滚轮缩放"></model-viewer>
+        <div id="ensemble-overlay"></div>
+        <div class="frame-controls">
+          <div id="frame-options" role="group" aria-label="取景范围" hidden>
+            <button id="frame-actor" type="button" aria-pressed="true">人物</button>
+            <button id="frame-wide" type="button" aria-pressed="false">全景</button>
+          </div>
+          <button id="camera" type="button">复位视角</button>
+        </div>
+        <div id="notice" hidden>
+          <div id="noticeText" role="status"></div>
+          <div id="modelLoading" aria-hidden="true" hidden><progress max="100"></progress><span></span></div>
+        </div>
+      </div>
+      <div class="transport">
+        <div class="now"><span id="motionTitle">选择动作</span><output id="clock">0.00 / 0.00 s</output></div>
+        <div class="scrub"><span id="ensemble-controller"></span><button id="play" type="button" disabled>播放</button><input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="动作进度" disabled><button id="zero" type="button" disabled>回到开头</button></div>
+        <div class="transport-foot">
+          <div class="facts"><span id="binding" role="status">等待素材</span><span class="camera-hint"><span class="pointer-hint">拖动旋转 · 滚轮缩放</span><span class="touch-hint">单指旋转 · 双指缩放</span></span></div>
+          <small id="glb-export-status" role="status"></small>
+          <button type="button" id="studio-export-open" popovertarget="studio-exports">导出 <span aria-hidden="true">▾</span></button>
+        </div>
+        <div id="studio-exports" popover tabindex="-1" aria-label="录制与导出">
+          <div id="stage-export-toolbar" class="stage-export-toolbar" aria-label="导出工具">
+            <button id="exportModel" type="button" disabled title="保存出镜角色与当前动作，可在 Blender 中打开">导出模型＋动作</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <aside id="studio-controls" aria-label="选角与动作">
+      <section class="motions" aria-labelledby="motion-heading">
+        <div class="performance-heading"><h2 id="motion-heading">当前动作</h2>
+          <a id="ex-entry" class="cafe-entry" href="/studio/ex/" target="_blank" rel="noopener">EX 演出 ↗</a>
+        </div>
+        <button id="open-motion-picker" type="button" aria-haspopup="dialog" aria-controls="motion-picker" aria-expanded="false" disabled>
+          <strong id="motionSummary">先选择角色</strong><span>换动作 ▾</span>
+        </button>
+        <a id="vehicleLink" href="/interaction/vehicle" target="_blank" rel="noopener" hidden>打开伊吕波双乘对照 ↗</a>
+        <details id="motionExtras" hidden><summary>此动作来源的其他演出</summary><div id="groupPreviews" hidden></div></details>
+      </section>
+      <section class="interactions performance-entry" aria-labelledby="interactionLabel">
+        <div class="performance-heading"><h2 id="interactionLabel">家具与合演</h2>
+        <!--workbench-cafe-->
+        </div>
+        <div id="sceneChoices">
+          <button type="button" data-library="single" aria-haspopup="dialog">单人家具</button>
+          <button type="button" data-library="multi" aria-haspopup="dialog">多人家具</button>
+          <button type="button" data-library="victory" aria-haspopup="dialog">联合胜利</button>
+        </div>
+      </section>
+      <details class="selection" open>
+        <summary class="selection-summary"><span><strong>选角</strong><small>出镜角色与动作来源</small></span></summary>
+        <div class="section-heading"><h2>选角</h2><label class="scope"><input id="allActors" type="checkbox">含未入库造型</label></div>
+        <label class="selector" for="target">出镜角色<select id="target" disabled></select></label>
+        <div class="studio-actions" id="studioActions" hidden>
+          <button id="randomActor" type="button" disabled hidden>随机选一人</button>
+          <button id="retryActor" type="button" hidden>重试加载</button>
+        </div>
+        <label class="selector" for="donor">动作来自<select id="donor" disabled></select></label>
+        <label class="scope"><input id="donorHalo" type="checkbox" disabled>使用动作角色的光环</label>
+        <label class="scope" hidden><input id="alternateOutfit" type="checkbox">使用出镜角色的另一套装束</label>
+        <label class="scope" hidden><input id="hideMotionBags" type="checkbox" disabled>隐藏动作箱包</label>
+        <label class="scope" hidden><input id="showUnusedEquipment" type="checkbox">显示供体的未驱动装备</label>
+          <label class="scope" hidden><input id="seatSkirt" type="checkbox" checked>坐姿裙摆修正</label>
+        <label class="scope"><input id="toon" type="checkbox">原站风格着色与描边</label>
+      </details>
+      <details id="studio-voices" class="interactions" hidden>
+        <summary>出镜角色语音</summary>
+        <p role="status"></p>
+        <div hidden>
+          <label class="selector">语种<select data-lang></select></label>
+          <label class="selector">场合<select data-kind></select></label>
+          <label class="selector">语音<select data-line></select></label>
+          <audio controls preload="none" aria-label="试听所选角色语音" style="width:100%"></audio>
+        </div>
+      </details>
+    </aside>
+  </div>
+  <footer><span id="catalogStats"></span><span id="importHint">将自包含 GLB 放入「角色库」，然后刷新。</span></footer>
+</main>
+<dialog id="motion-picker" aria-labelledby="motion-picker-title">
+  <header><div><h2 id="motion-picker-title" tabindex="-1">选择动作</h2><small id="clipCount" class="count"></small></div>
+    <form method="dialog"><button>关闭</button></form>
+  </header>
+  <div class="motion-filters">
+    <input type="search" id="query" placeholder="搜索中文名、原名或 #编号" aria-label="搜索中文名、原动作名或编号" autocomplete="off" aria-controls="clips">
+    <select id="motionCategory" aria-label="动作类别" aria-controls="clips" hidden></select>
+  </div>
+  <div id="clips" class="clip-list" tabindex="0" role="region" aria-label="供体动作列表"></div>
+</dialog>
+<dialog id="otherScenes" class="performance-library" aria-labelledby="performance-title">
+  <header><h2 id="performance-title">家具与合演</h2><form method="dialog"><button>返回动作室</button></form></header>
+  <nav aria-label="演出类别"><button type="button" data-library="single">单人家具</button><button type="button" data-library="multi">多人家具</button><button type="button" data-library="victory">联合胜利</button></nav>
+  <div class="performance-search"><input type="search" id="performance-query" aria-label="搜索演出或角色" placeholder="搜索家具、角色或演出组"><select id="performance-size" aria-label="演出人数"><option value="">全部人数</option><option value="2">双人</option><option value="3">三人</option><option value="4">四人及以上</option></select></div>
+  <p id="performance-count" role="status"></p>
+  <div id="registeredScenes" aria-label="可选演出"></div>
+</dialog>
+<dialog id="interactionDialog" aria-labelledby="interactionTitle">
+  <header><div><h2 id="interactionTitle"></h2><p id="sceneCast" role="status"></p></div>
+    <div class="scene-actions"><button type="button" id="restoreSceneActor" hidden>恢复原演</button>
+    <button type="button" id="closeInteraction">返回动作室</button></div></header>
+  <div id="sceneFrame"></div>
+</dialog>
+<dialog id="previewDialog" aria-labelledby="previewTitle">
+  <header><h2 id="previewTitle">EX 演出试行</h2><button type="button" id="closePreview">返回动作室</button></header>
+  <div id="previewFrame"></div>
+</dialog>
+<script type="module" src="/ui.js"></script>
+<script type="module" src="/studio-voices.js"></script>
+<script type="module" src="/stage-appearance.js"></script>
+<script type="module">
+  const watch = document.getElementById("studio-watch");
+  watch.addEventListener("click", () => {
+    const active = document.documentElement.toggleAttribute("data-studio-watch");
+    watch.setAttribute("aria-pressed", String(active));
+    watch.textContent = active ? "退出观赏" : "观赏模式";
+  });
+
+  const exportButton = document.getElementById("studio-export-open");
+  const exports = document.getElementById("studio-exports");
+  const supportsNativePopover = (() => {
+    try {
+      return typeof exports.showPopover === "function" && typeof exports.hidePopover === "function" &&
+        typeof CSS !== "undefined" && CSS.supports("selector(:popover-open)");
+    } catch (_) { return false; }
+  })();
+  const exportFallbackStyle = document.createElement("style");
+  exportFallbackStyle.textContent = `
+    #studio-exports[data-export-fallback] { display:none; }
+    #studio-exports[data-export-fallback][data-export-open] { display:block; }
+    #studio-export-open[data-export-open] { background:#d8eee7; border-color:#68978b; }
+    #studio-export-open[data-export-open] span { rotate:180deg; }
+    #studio-exports { width:min(350px, calc(100vw - var(--export-edge, 8px) - 8px)); max-width:calc(100vw - 16px); box-sizing:border-box; }
+  `;
+  document.head.append(exportFallbackStyle);
+  if (!supportsNativePopover) {
+    exports.dataset.exportFallback = "";
+    exports.hidden = true;
+    exportButton.setAttribute("aria-controls", exports.id);
+    exportButton.setAttribute("aria-expanded", "false");
+    const closeFallback = ({restoreFocus = false} = {}) => {
+      delete exports.dataset.exportOpen;
+      exportButton.removeAttribute("data-export-open");
+      exports.hidden = true;
+      exportButton.setAttribute("aria-expanded", "false");
+      if (restoreFocus) exportButton.focus({preventScroll:true});
+    };
+    const openFallback = () => {
+      placeExports();
+      exports.hidden = false;
+      exports.dataset.exportOpen = "";
+      exportButton.dataset.exportOpen = "";
+      exportButton.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(() => {
+        if (exports.hidden) return;
+        const first = exports.querySelector("button:not([disabled])");
+        (first || exports).focus?.();
+      });
+    };
+    exportButton.addEventListener("click", event => {
+      event.preventDefault();
+      if (exports.hidden) openFallback(); else closeFallback({restoreFocus:true});
+    });
+    document.addEventListener("pointerdown", event => {
+      if (!exports.hidden && !exportButton.contains(event.target) && !exports.contains(event.target)) closeFallback();
+    }, true);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !exports.hidden) {
+        event.preventDefault();
+        closeFallback({restoreFocus:true});
+      }
+    });
+  }
+  function placeExports() {
+    const anchor = exportButton.getBoundingClientRect();
+    const edge = Math.max(8, innerWidth - anchor.right);
+    exports.style.setProperty("--export-edge", edge + "px");
+    exports.style.setProperty("--export-floor", Math.max(8, innerHeight - anchor.top + 6) + "px");
+    exports.style.setProperty("--export-top", anchor.bottom + 6 + "px");
+    exports.toggleAttribute("data-open-below", anchor.top < 180 && innerHeight - anchor.bottom > anchor.top);
+  }
+  if (supportsNativePopover) exports.addEventListener("beforetoggle", event => {
+    if (event.newState === "open") placeExports();
+  });
+  const exportMenuOpen = () => supportsNativePopover ? (() => {
+    try { return exports.matches(":popover-open"); } catch (_) { return false; }
+  })() : !exports.hidden;
+  addEventListener("scroll", () => {
+    if (exportMenuOpen()) placeExports();
+  }, {capture: true, passive: true});
+  addEventListener("resize", () => {
+    if (exportMenuOpen()) placeExports();
+  });
+</script>
+<dialog id="glb-export-dialog" aria-labelledby="glb-export-label"><p id="glb-export-label">正在烘焙当前角色与动作</p><progress id="glb-export-progress" max="1" value="0"></progress> <button type="button">取消</button></dialog>
+</body>
+</html>

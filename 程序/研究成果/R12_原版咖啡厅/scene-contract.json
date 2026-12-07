@@ -1,0 +1,229 @@
+{
+  "kind": "cafe",
+  "contractVersion": 2,
+  "tools": [
+    {
+      "name": "inspect_scene",
+      "description": "Read this workspace's kind, contract version and available commands, selected instance, actors, furniture, camera, and clock.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "frame_subject",
+      "description": "Aim the scene camera at an actor, item, or room.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item",
+              "room"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "alsoItemId": {
+            "type": "string"
+          },
+          "yawDegrees": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "capture_frame",
+      "description": "Capture the current scene camera as a PNG.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_transform",
+      "description": "Set an actor or furniture instance transform by its exact scene id. Omitted fields keep their current values. Values are absolute, in room coordinates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transform": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              },
+              "pitch": {
+                "type": "number"
+              },
+              "yaw": {
+                "type": "number"
+              },
+              "roll": {
+                "type": "number"
+              },
+              "scale": {
+                "type": "number"
+              },
+              "sx": {
+                "type": "number"
+              },
+              "sy": {
+                "type": "number"
+              },
+              "sz": {
+                "type": "number"
+              }
+            },
+            "minProperties": 1,
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "transform"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "search_library",
+      "description": "Search the installed cafe catalog, without adding an instance. Actor and furniture hits include assetId and availability. For clips supply the actor assetId as sourceId, or select an actor first. Use the returned clipIndex.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item",
+              "clip"
+            ]
+          },
+          "query": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "add_instance",
+      "description": "Place one available catalog asset in the room using an open spot. Pass the stable assetId from search_library and keep the returned id for further calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item"
+            ]
+          },
+          "assetId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "assetId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "play_performance",
+      "description": "Play a single-seat furniture performance with an existing actorId and itemId (direct seating). Or use clipIndex and optional donor sourceId to play a clip and leave any seat. An occupied seat will be refused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "itemId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clipIndex": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "actorId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_playback",
+      "description": "Seek the selected actor instance's personal clip or occupied furniture timeline, in seconds. Defaults to pausing at that point. Other actors keep their playheads.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timeSeconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "playing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "actorId",
+          "timeSeconds"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
