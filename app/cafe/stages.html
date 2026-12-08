@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BA 3D 动作与咖啡厅工作台（BA 3D Studio）</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#f1f3ef;color:#203c3a;font:14px/1.4 "Microsoft YaHei UI",sans-serif}
+header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:4px clamp(6px,3vw,46px);background:#fffefa;border-bottom:1px solid #cbd8d0}
+header strong,header nav,header nav a{white-space:nowrap}
+header nav{display:flex;justify-content:center;gap:2px}
+header .shell-tools{justify-self:end;display:flex;gap:5px;align-items:center;white-space:nowrap}.shell-tools a{padding:7px;color:#125c53;font-weight:600;text-underline-offset:3px}
+@media(max-width:500px){header{grid-template-columns:auto minmax(0,1fr) auto;gap:3px;padding-inline:6px}header nav a{padding-inline:4px;font-size:13px}header strong{font-size:13px}header .stage-appearance-open{padding-inline:7px}}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;color:#31564b;text-decoration:none;border-bottom:3px solid transparent}
+nav a[aria-current=page]{color:#125c53;border-color:#167568;font-weight:700}
+main{min-height:0;flex:1}iframe{border:0;width:100%;height:100%;display:block}[hidden]{display:none!important}
+#frame-studio[data-loading=true]{visibility:hidden}
+.opening-panel{display:flex;align-items:center;gap:8px;padding:6px 14px}
+.opening-panel button{min-height:36px;padding:6px 11px;border:1px solid #b3c6bd;border-radius:7px;background:#fffefa;color:#184d47;font:inherit;cursor:pointer}
+html[data-ani-layout=compact] header{padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right));gap:4px}
+html[data-ani-layout=compact] nav a{padding-inline:8px}
+@media(max-width:500px){header .shell-tools{gap:3px}.shell-tools a{padding-inline:4px;font-size:13px}html[data-ani-layout=compact] nav a{padding-inline:4px}}
+@media(max-width:375px){header strong,.shell-tools a{font-size:12px}html[data-ani-layout=compact] nav a{padding-inline:3px}}
+html[data-ani-touch=true] body{height:100dvh;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
+</style></head><body data-stage-appearance-page="shell"><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
+<a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a href="/resources/" target="_blank" rel="noopener" aria-label="获取模型">获取模型</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
+<div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
+<main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe></main>
+<script>
+const opening=document.getElementById('opening');
+const openingPanel=document.getElementById('opening-panel');
+const retryStudio=document.getElementById('retry-studio');
+const scenes=['studio','cafe','free']; const frames=scenes.map(id=>document.getElementById('frame-'+id));
+const studioFrame=frames[0], cafeFrame=frames[1], freeFrame=frames[2];
+let studioAttempt,studioSerial=0;
+const demo=new URLSearchParams(location.search).get('demo');
+let pendingFreeScene,freeReady=false;
+function deliverFreeScene(){
+  if(!freeReady || !pendingFreeScene) return;
+  freeFrame.contentWindow.postMessage({type:'ba-import-free-stage',scene:pendingFreeScene},location.origin);
+  pendingFreeScene=null;
+}
+function openVictoryCatalog() {
+  const frame=frames[0];
+  if (location.hash !== '#studio-victory' || frame.hidden || frame.dataset.opened !== 'true') return;
+  frame.contentWindow.postMessage({type:'ba-open-victory-catalog'},frame.dataset.appearanceOrigin);
+  history.replaceState(history.state,'','#studio');
+}
+window.addEventListener('message',event=>{
+  if (event.origin===location.origin) {
+    if (event.source===cafeFrame.contentWindow && event.data?.type==='ba-open-free-scene' &&
+        event.data.scene?.schema==='ani002-free-stage' && event.data.scene.version===1) {
+      pendingFreeScene=event.data.scene;
+      location.hash='free';
+      deliverFreeScene();
+    } else if (event.source===freeFrame.contentWindow && event.data?.type==='ba-free-stage-ready') {
+      freeReady=true;
+      deliverFreeScene();
+    }
+  }
+  if (event.origin===location.origin && event.source===frames[1].contentWindow && event.data?.type==='ba-browse-victories')
+    location.hash='studio-victory';
+  if (studioAttempt && event.source===studioFrame.contentWindow && event.origin===studioFrame.dataset.appearanceOrigin &&
+      event.data?.type==='ba-studio-startup' && event.data.attempt===studioAttempt.id &&
+      ['ready','failed'].includes(event.data.state)) finishStudio(studioAttempt,event.data.state==='ready');
+});
+function updateOpening(frame) {
+  if(frame.hidden)return;
+  openingPanel.hidden=frame.dataset.opened==='true';
+  const failed=frame.dataset.loadFailed==='true';
+  retryStudio.hidden=!failed;
+  opening.textContent=failed?'动作室打开失败。':'正在打开'+frame.title+'…';
+}
+function notifyVisibility(frame){
+  frame.contentWindow?.postMessage({type:'ba-hub-visibility',visible:!frame.hidden},frame.dataset.appearanceOrigin||location.origin);
+}
+function finishStudio(attempt,ready){
+  if(studioAttempt!==attempt)return;
+  studioAttempt=null;
+  clearTimeout(attempt.timer);
+  delete studioFrame.dataset.loading;
+  if(ready){
+    studioFrame.dataset.opened='true';
+    notifyVisibility(studioFrame);
+    openVictoryCatalog();
+  }else{
+    attempt.controller.abort();
+    studioFrame.removeAttribute('src');
+    delete studioFrame.dataset.appearanceOrigin;
+    studioFrame.dataset.loadFailed='true';
+  }
+  updateOpening(studioFrame);
+}
+async function loadStudio(){
+  if(studioAttempt||studioFrame.dataset.opened==='true')return;
+  const attempt={id:String(++studioSerial),controller:new AbortController()};
+  studioAttempt=attempt;
+  studioFrame.dataset.loading='true';
+  delete studioFrame.dataset.loadFailed;
+  updateOpening(studioFrame);
+  // An iframe can emit load for a browser error page. Wait for the studio itself.
+  attempt.timer=setTimeout(()=>finishStudio(attempt,false),25000);
+  try{
+    const response=await fetch(studioFrame.dataset.src,{redirect:'error',cache:'no-store',signal:attempt.controller.signal});
+    if(!response.ok)throw new Error('动作室启动失败');
+    const data=await response.json();
+    const url=new URL(data.url);
+    const expectedHost=url.hostname===location.hostname ||
+      (location.hostname==='localhost' && url.hostname==='127.0.0.1');
+    if(url.protocol!=='http:'||!expectedHost||url.username||url.password||url.pathname!=='/'||url.search!=='?empty=1'||url.hash)
+      throw new Error('动作室地址无效');
+    if(studioAttempt!==attempt)return;
+    url.searchParams.set('hubAttempt',attempt.id);
+    if(demo==='ensemble'||demo==='export')url.searchParams.set('demo',demo);
+    studioFrame.dataset.appearanceOrigin=url.origin;
+    studioFrame.src=url.href;
+  }catch{
+    finishStudio(attempt,false);
+  }
+}
+for(const frame of frames){
+  frame.addEventListener('load',()=>{
+    if(!frame.hasAttribute('src'))return;
+    if(frame!==studioFrame)frame.dataset.opened='true';
+    notifyVisibility(frame);
+    updateOpening(frame);
+    openVictoryCatalog();
+  });
+}
+function switchStage(){
+  const current=location.hash==='#cafe'?'cafe':location.hash==='#free'?'free':'studio';
+  for(const id of scenes){
+    const link=document.getElementById(id),frame=document.getElementById('frame-'+id);
+    frame.hidden=id!==current;
+    notifyVisibility(frame);
+    if(frame.hidden){link.removeAttribute('aria-current');continue;}
+    link.setAttribute('aria-current','page');
+    updateOpening(frame);
+    if(frame===studioFrame){
+      if(frame.dataset.loadFailed!=='true')loadStudio();
+    }else if(!frame.hasAttribute('src')){
+      frame.dataset.appearanceOrigin=location.origin;
+      frame.src=frame===cafeFrame && demo==='cafe' ? '/?demo=cafe' : frame.dataset.src;
+    }
+  }
+  openVictoryCatalog();
+}
+const studioLink=document.getElementById('studio');
+studioLink.addEventListener('click',()=>{
+  if(!studioFrame.hidden && studioFrame.dataset.loadFailed==='true')loadStudio();
+});
+retryStudio.addEventListener('click',()=>{studioLink.focus();loadStudio();});
+window.addEventListener('hashchange',switchStage);
+switchStage();
+</script><script type="module" src="/stage-appearance.js"></script></body></html>

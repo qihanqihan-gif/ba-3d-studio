@@ -14,28 +14,38 @@ BA 3D Studio is a local 3D animation workbench with motion retargeting, a café 
 
 ![原创咖啡厅房间、可摆放家具与两位演员](docs/images/cafe.png)
 
+## 开箱与可选扩展
+
+开箱可以用两只原创公仔在动作室换动作，在咖啡厅布置原创房间并保存，也可以到自由舞台导入自己的 GLB。「获取模型」用于按需下载。潜水池双人和 24 套小游戏属于需要配套演出资产的可选扩展。语音位置、中英文目录和所需扩展详见[首发目录与扩展](docs/directory-layout.md)。
+
 ## 快速开始
 
 **Windows 便携版**
 
-从 GitHub 仓库首页右侧的 Releases 下载便携包 `ba-3d-studio-v0.1.0-win64-portable.zip`。完整解压后双击「打开工作台.cmd」，保留启动窗口。包内有 Windows x64 Python 运行时，可离线启动。启动器在 Windows 10 专业版 22H2 x64 上实测，通过实际 `cmd.exe` 调用。Windows 11 尚待独立实机验证。
+从 [GitHub Releases](https://github.com/qihanqihan-gif/ba-3d-studio/releases) 下载 Windows x64 便携包，解压到可写文件夹。双击「打开工作台.cmd」，保留启动窗口。包内的 `runtime/` 提供 Python，可离线打开原创样例。Windows 10 专业版 22H2 x64 已用实际 `cmd.exe` 验证。Windows 11 尚待独立实机验证。 [Windows 快速上手](docs/quickstart.zh-CN.md)
 
 **从源码运行**
 
-拉取仓库，进入项目根目录。使用 Python 3.13，运行时只使用 Python 标准库。
+拉取仓库，进入项目根目录，准备 Python 3.13。Windows 可双击 `start-studio.cmd` 启动，双击 `open-assets.cmd` 打开本机素材库。也可以直接运行 Python，服务只依赖标准库。
 
 ```powershell
-python "程序/launch.py" cafe
+python "app/launch.py" cafe
 ```
 
-也可以带 `--no-open`，自行在浏览器打开终端显示的地址。素材可从「设置 → 获取素材」查找。把自己的 GLB 放到 `素材库/角色` 或 `素材库/家具` 后重开工作台。
+也可以带 `--no-open`，自行在浏览器打开终端显示的地址。模型可从顶栏「获取模型」查找。把自己的 GLB 放到 `素材库/角色` 或 `素材库/家具` 后刷新角色库或重新打开咖啡厅。英文目录可用 `assets/` 与 `saves/`。
+
+**下载角色、家具和场景**
+
+打开工作台顶栏的「获取模型」，用默认的社区模型仓库地址点「1. 读取清单（暂不下载）」。按名称查找并勾选所需文件，点「下载已勾选模型」。可只下载一件，也可以筛选类别后勾选多个。下载完成后，角色和家具分别进入「素材库/角色」「素材库/家具」。回工作台刷新角色库或重新打开咖啡厅即可使用。新开的咖啡厅已经有房间。
+
+自有资源服务器可提供 JSON 清单，类别写为 `role`、`furniture` 或 `scene`。标为场景的自包含 GLB 存到「素材库/场景」，从自由舞台的「导入本机 GLB」打开。静态家具可直接摆放，角色和道具同步演出仍需各自配套登记。
 
 **同 Wi-Fi 用手机访问**
 
 在电脑上用 `ipconfig` 找到当前 Wi-Fi 的 IPv4 地址，将下面的示例替换成该地址。
 
 ```powershell
-python "程序/launch.py" cafe --lan-host 192.168.1.20 --no-open
+python "app/launch.py" cafe --lan-host 192.168.1.20 --no-open
 ```
 
 让手机接入同一可信 Wi-Fi，再打开终端显示的 `http://电脑IP:端口/stages`。如 Windows 防火墙询问，只对当前专用网络允许 Python。这个模式会在指定的局域网地址提供工作台及动作室端口，布局保存到运行服务的电脑。默认启动只监听本机。
@@ -62,4 +72,4 @@ python "程序/launch.py" cafe --lan-host 192.168.1.20 --no-open
 5. 修复旧 Chromium 110 上部分角色和房间纹理的采样异常。
 6. 在 RTX 4080／Edge 上连续 50 轮换角、切动作和放删家具，WebGL 几何体和纹理计数未增长。覆盖的是该测试流程中的资源释放。
 
-项目代码和原创样例使用 [MIT License](LICENSE)。随附第三方组件保留各自的[许可与署名](程序/vendor/NOTICE.md)。
+项目代码和原创样例使用 [MIT License](LICENSE)。随附第三方组件保留各自的[许可与署名](app/vendor/NOTICE.md)。

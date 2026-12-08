@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>获取模型 · BA 3D Studio</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#163431;background:#f2f6f3;color-scheme:light}
+body{margin:0}main{max-width:740px;margin:auto;padding:22px 16px 36px}
+h1{font-size:1.65rem;margin:10px 0 16px}h2{font-size:1.1rem;margin:0 0 8px}
+section{padding:16px;margin:12px 0;background:#fff;border:1px solid #ccded5;border-radius:12px}
+p{line-height:1.55;margin:7px 0 12px}label{display:block;min-width:0}
+input,button,select{font:inherit;border-radius:7px;border:1px solid #91aaa0;padding:8px;min-width:0}
+input:not([type=checkbox]),select{width:100%;box-sizing:border-box;margin-top:4px}
+button{background:#14645a;color:#fff;cursor:pointer}button.secondary{background:#fff;color:#14645a}
+button:disabled{opacity:.53;cursor:default}
+a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
+[hidden]{display:none!important}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:9px}
+.bar p{margin:0}.filters{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin:10px 0}
+.asset-list{max-height:330px;overflow:auto;border:1px solid #d4e1dc;border-radius:8px}
+.asset-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding:9px;border-bottom:1px solid #e4ece8;align-items:center}
+.asset-row:last-child{border-bottom:0}.asset-row small{display:block}.asset-row span{overflow-wrap:anywhere}
+.asset-row:has(input:checked){background:#edf7f3}.asset-empty{padding:12px}
+#manifest-feedback,#asset-download-feedback,#source-feedback{min-height:1em}
+@media(max-width:420px){.filters{grid-template-columns:minmax(0,1fr) 110px}.asset-row{gap:6px}.asset-row small{font-size:.73rem}}
+</style>
+<main>
+  <a href="/stages">返回工作台</a>
+  <h1>获取模型</h1>
+  <section aria-label="在线素材库">
+    <form id="asset-manifest-form">
+      <label for="asset-manifest-source">素材库地址
+        <input id="asset-manifest-source" type="url" value="https://github.com/kotonbu/BlueArchiveModels" required>
+      </label>
+      <label id="direct-kind-field" hidden>保存为
+        <select id="direct-kind"><option value="role">角色</option><option value="furniture">家具</option><option value="scene">场景</option></select>
+      </label>
+      <div class="bar"><button type="submit">1. 读取清单（暂不下载）</button></div>
+      <p id="manifest-feedback" role="status"></p>
+    </form>
+    <div class="filters">
+      <label>搜索素材<input id="asset-query" type="search" placeholder="名称或文件路径"></label>
+      <label>类别<select id="asset-kind-filter"><option value="all">全部类别</option><option value="role">角色</option><option value="furniture">家具</option><option value="scene">场景</option></select></label>
+    </div>
+    <div class="bar">
+      <button id="asset-select-all" class="secondary" type="button" disabled>全选当前结果</button>
+      <button id="asset-clear" class="secondary" type="button" disabled>清空勾选</button>
+      <p id="asset-selection" role="status"></p>
+    </div>
+    <div id="asset-list" class="asset-list" aria-label="可下载素材"><div class="asset-empty">先读取一个素材库地址。</div></div>
+    <div class="bar">
+      <button id="asset-download" type="button" disabled>下载已勾选模型</button>
+      <button id="asset-cancel" class="secondary" type="button" hidden>停止后续下载</button>
+    </div>
+    <p id="asset-download-feedback" role="status"></p>
+    <small>角色和家具存到本机素材库。场景 GLB 从自由舞台打开。</small>
+    <p><small>社区单独下载的家具 GLB 导入后可自由摆放；支持角色入席的互动家具还需配套席位与动作时间轴。</small></p>
+  </section>
+  <section><h2>本机素材库</h2><p>有自己的 GLB 时，可以双击「打开素材文件夹.cmd」，按角色、家具或场景放入。下载的角色在动作室刷新角色库后可选，家具可在咖啡厅图鉴里找到。</p>
+    <details><summary>社区来源与直接打开网页</summary>
+      <p><a href="https://kotonbu.github.io/ba-motion-swap/" target="_blank" rel="noopener noreferrer">在线模型查看器</a> · <a href="https://github.com/kotonbu/BlueArchiveModels" target="_blank" rel="noopener noreferrer">社区模型仓库</a> · <a href="https://github.com/MoChenAiMoYu/BA-Motion-Swap/releases" target="_blank" rel="noopener noreferrer">社区离线发行</a></p>
+      <form id="source-form"><label for="asset-source">要在浏览器打开的地址</label><input id="asset-source" type="url" placeholder="http://127.0.0.1:9000/" required><div class="bar"><button type="submit" class="secondary">在新标签打开</button></div><p id="source-feedback" role="status"></p></form>
+    </details>
+  </section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const form = el('asset-manifest-form');
+const manifestFeedback = el('manifest-feedback');
+const source = el('asset-manifest-source');
+const manualKind = el('direct-kind');
+const query = el('asset-query');
+const kind = el('asset-kind-filter');
+const list = el('asset-list');
+const selectAll = el('asset-select-all');
+const clear = el('asset-clear');
+const start = el('asset-download');
+const cancel = el('asset-cancel');
+const progress = el('asset-download-feedback');
+const labels = {role:'角色', furniture:'家具', scene:'场景'};
+const selected = new Set();
+let manifest;
+let reading = false;
+let downloading = false;
+let stop = false;
+let shown = [];
+
+function inlineSize(bytes) {
+  return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
+}
+function normalize(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase().trim();
+}
+function sourceFields() {
+  try { el('direct-kind-field').hidden = !new URL(source.value).pathname.toLocaleLowerCase().endsWith('.glb'); }
+  catch { el('direct-kind-field').hidden = true; }
+}
+function updateButtons() {
+  const picked = (manifest?.assets ?? []).filter(row => selected.has(row.url));
+  const total = picked.reduce((sum,row) => sum + (row.size ?? 0), 0);
+  const anyKnown = picked.some(row => Number.isFinite(row.size));
+  const someUnknown = picked.some(row => !Number.isFinite(row.size));
+  const size = anyKnown ? ' · ' + (someUnknown ? '至少 ' : '') + inlineSize(total) : '';
+  el('asset-selection').textContent = '已勾选 ' + picked.length + ' 项' + size;
+  form.querySelector('button').disabled = reading || downloading;
+  selectAll.disabled = reading || downloading || !shown.some(row => !selected.has(row.url));
+  clear.disabled = downloading || !picked.length;
+  start.disabled = reading || downloading || !picked.length;
+  cancel.hidden = !downloading;
+  cancel.disabled = stop;
+}
+
+function render() {
+  const value = normalize(query.value);
+  shown = (manifest?.assets ?? []).filter(row =>
+    (kind.value === 'all' || row.kind === kind.value) &&
+    (!value || normalize([row.name,row.label,row.path].filter(Boolean).join(' ')).includes(value)));
+  const rows = document.createDocumentFragment();
+  for (const asset of shown) {
+    const row = document.createElement('label');
+    row.className = 'asset-row';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = selected.has(asset.url);
+    check.disabled = downloading;
+    check.addEventListener('change', () => {
+      if (check.checked) selected.add(asset.url);
+      else selected.delete(asset.url);
+      updateButtons();
+    });
+    const title = document.createElement('span');
+    const filename = document.createElement('span');
+    filename.textContent = asset.name;
+    title.append(filename);
+    const subtitle = document.createElement('small');
+    subtitle.textContent = [labels[asset.kind],asset.label].filter(Boolean).join(' · ');
+    title.append(subtitle);
+    const size = document.createElement('small');
+    size.textContent = Number.isFinite(asset.size) ? inlineSize(asset.size) : '大小未知';
+    row.append(check,title,size);
+    rows.append(row);
+  }
+  if (!shown.length) {
+    const empty = document.createElement('div');
+    empty.className = 'asset-empty';
+    empty.textContent = manifest ? '当前条件下没有可下载的 GLB。' : '先读取一个素材库地址。';
+    rows.append(empty);
+  }
+  list.replaceChildren(rows);
+  updateButtons();
+}
+async function post(route, body) {
+  const response = await fetch(route, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || '请求失败');
+  return data;
+}
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (reading || downloading) return;
+  reading = true;
+  const input = source.value.trim();
+  const type = manualKind.value;
+  manifestFeedback.textContent = '正在读取清单…';
+  updateButtons();
+  try {
+    const response = await post('/api/assets/manifest', {source:input, kind:type});
+    manifest = {...response, kind:type};
+    selected.clear();
+    query.value = '';
+    kind.value = 'all';
+    progress.textContent = '';
+    manifestFeedback.textContent = response.assets.length
+      ? '找到 ' + response.assets.length + ' 个 GLB（本次尚未下载），勾选后再点下方下载。'
+      : '清单中没有可下载的 GLB。';
+  } catch(error) {
+    manifestFeedback.textContent = error.message;
+  } finally {
+    reading = false;
+    render();
+  }
+});
+source.addEventListener('input', sourceFields);
+query.addEventListener('input', render);
+kind.addEventListener('change', render);
+selectAll.addEventListener('click', () => { for(const row of shown) selected.add(row.url); render(); });
+clear.addEventListener('click', () => { selected.clear(); render(); });
+cancel.addEventListener('click', () => { stop = true; progress.textContent = '正在完成当前一批，之后停止。'; updateButtons(); });
+start.addEventListener('click', async () => {
+  if (!manifest || downloading) return;
+  const chosen = manifest.assets.filter(row => selected.has(row.url));
+  const batchSize = 5;
+  let complete = 0;
+  downloading = true;
+  manifestFeedback.textContent = '清单共 ' + manifest.assets.length + ' 个 GLB。';
+  stop = false;
+  render();
+  try {
+    for (let i=0; i<chosen.length && !stop; i+=batchSize) {
+      const chunk = chosen.slice(i,i+batchSize);
+      progress.textContent = '正在下载第 ' + (i+1) + '–' + (i+chunk.length) + ' 项，共 ' + chosen.length + ' 项…';
+      const reply = await post('/api/assets/download', {source:manifest.source, kind:manifest.kind,
+        assets:chunk.map(row => ({url:row.url}))});
+      if (reply.assets.length !== chunk.length) throw new Error('下载结果与选中项目数量不符');
+      for (const item of chunk) selected.delete(item.url);
+      complete += reply.assets.length;
+      updateButtons();
+    }
+    progress.textContent = complete === chosen.length ? '已入库 ' + complete + ' 项。' : '已入库 ' + complete + ' 项，后续下载已停止。';
+  } catch(error) {
+    progress.textContent = '已入库 ' + complete + ' 项。' + error.message;
+  } finally {
+    downloading = false;
+    render();
+  }
+});
+el('source-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const feedback = el('source-feedback');
+  try {
+    const url = new URL(el('asset-source').value);
+    if (!['http:','https:'].includes(url.protocol) || url.username || url.password) throw new Error();
+    feedback.textContent = '';
+    window.open(url.href, '_blank', 'noopener,noreferrer');
+  } catch {
+    feedback.textContent = '请输入不含登录信息的 HTTP 或 HTTPS 地址。';
+  }
+});
+sourceFields();
+render();
+</script>
+</html>
+

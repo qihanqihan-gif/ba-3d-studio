@@ -1,7 +1,7 @@
 {
   "models": {
-    "ANI002_FriendBot_A": {
-      "id": "local-preview51-mint",
+    "sample_bot_mint": {
+      "id": "local-87f5954af31a3d5e95ddd988",
       "label": "薄荷公仔",
       "aliases": [
         "薄荷公仔",
@@ -22,8 +22,8 @@
         }
       }
     },
-    "ANI002_FriendBot_B": {
-      "id": "local-preview51-apricot",
+    "sample_bot_apricot": {
+      "id": "local-da0e643faff7523942503629",
       "label": "杏橙公仔",
       "aliases": [
         "杏橙公仔",

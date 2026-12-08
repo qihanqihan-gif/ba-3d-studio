@@ -23,11 +23,18 @@ try {
 const canvas = renderer.domElement;
 const screenTouch = matchMedia('(pointer: coarse)');
 const renderSettingsKey = 'ani002.stageAppearance.v1';
-function readLowRender() {
-  try {return JSON.parse(localStorage.getItem(renderSettingsKey))?.lowRenderQuality === true;}
-  catch {return false;}
+function readRenderPreferences() {
+  try {return JSON.parse(localStorage.getItem(renderSettingsKey));}
+  catch {return null;}
 }
-let lowRender = readLowRender();
+const initialRenderPreferences=readRenderPreferences();
+let lowRender=initialRenderPreferences?.lowRenderQuality===true;
+let compatibleSampling=initialRenderPreferences?.compatibleMaterialSampling===true;
+const originalMinFilters=new WeakMap();
+const mipmapMinFilters=new Set([
+  THREE.NearestMipmapNearestFilter,THREE.NearestMipmapLinearFilter,
+  THREE.LinearMipmapNearestFilter,THREE.LinearMipmapLinearFilter,
+]);
 const renderDpr = () => Math.min(devicePixelRatio, screenTouch.matches || lowRender ? 1.5 : 2);
 renderer.setPixelRatio(renderDpr());
 viewport.append(renderer.domElement);
@@ -70,8 +77,21 @@ function resizeViewport() {
 }
 new ResizeObserver(resizeViewport).observe(viewport);
 screenTouch.addEventListener('change',resizeViewport);
+function applyRenderPreferences(preferences) {
+  const nextQuality=preferences?.lowRenderQuality===true;
+  const nextSampling=preferences?.compatibleMaterialSampling===true;
+  if(compatibleSampling!==nextSampling) {
+    compatibleSampling=nextSampling;
+    for(const row of rows.values()) applyMaterialSampling(row.root);
+    refresh();
+  }
+  if(lowRender!==nextQuality) {
+    lowRender=nextQuality;
+    resizeViewport();
+  }
+}
 window.addEventListener('storage',event=>{
-  if(event.key===renderSettingsKey || event.key===null){lowRender=readLowRender();resizeViewport();}
+  if(event.key===renderSettingsKey || event.key===null)applyRenderPreferences(readRenderPreferences());
 });
 
 function current() {return rows.get(picker.value);}
@@ -228,9 +248,32 @@ async function buildRow(buffer, name, assetRef = null, id = createLocalId()) {
   }
   return row;
 }
+function applyMaterialSampling(root) {
+  root.traverse(node=>{
+    if(!node.isMesh || !node.material)return;
+    const materials=Array.isArray(node.material)?node.material:[node.material];
+    for(const material of materials) {
+      const map=material?.map;
+      if(!map)continue;
+      if(compatibleSampling && mipmapMinFilters.has(map.minFilter)) {
+        originalMinFilters.set(map,map.minFilter);
+        map.minFilter=THREE.LinearFilter;
+        map.needsUpdate=true;
+      }else if(!compatibleSampling && originalMinFilters.has(map)) {
+        map.minFilter=originalMinFilters.get(map);
+        originalMinFilters.delete(map);
+        map.needsUpdate=true;
+      }
+    }
+  });
+}
 function commitRows(nextRows, fitView = false) {
-  const first = rows.size===0;
-  nextRows.forEach(row=>{scene.add(row.root); rows.set(row.id,row); picker.add(new Option(row.name+' · '+(++serial),row.id));});
+  nextRows.forEach(row=>{
+    if(compatibleSampling)applyMaterialSampling(row.root);
+    scene.add(row.root);
+    rows.set(row.id,row);
+    picker.add(new Option(row.name+' · '+(++serial),row.id));
+  });
   if (nextRows.length) { picker.value=nextRows[nextRows.length-1].id; updateInspector(); }
   if (fitView && nextRows.length) { const box=new THREE.Box3(); nextRows.forEach(row=>box.union(bounds(row))); viewAll(box); }
   refresh();
@@ -568,8 +611,7 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('message',event=>{
   if (event.source!==window.parent || !stageParentOrigin || event.origin!==stageParentOrigin) return;
   if (event.data?.channel==='ani002:stage-appearance:v1' && event.data.kind==='preferences') {
-    lowRender=event.data.preferences?.lowRenderQuality===true;
-    resizeViewport();
+    applyRenderPreferences(event.data.preferences);
     return;
   }
   if (event.data?.type==='ba-hub-visibility') {

@@ -3,31 +3,45 @@ import argparse
 from collections import defaultdict
 from functools import lru_cache
 import json
-from hashlib import sha256
+from hashlib import file_digest, sha1, sha256
 import os
 import struct
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import runpy
 import shutil
+import socket
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from tempfile import NamedTemporaryFile
-from urllib.parse import parse_qs, unquote, urlencode, urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import webbrowser
 
 HERE = Path(__file__).resolve().parent
-R11 = HERE.parent / "R11_角色动作通用预览"
-R11_SERVICE = R11 / "角色服务.py"
+APP = HERE.parent
+PATHS = runpy.run_path(str(APP / "paths.py"))
+R11 = APP / "studio"
+R11_SERVICE = R11 / "studio_server.py"
 BASE = runpy.run_path(str(R11_SERVICE))
-_PORT_TOOLS = runpy.run_path(str(HERE / "启动端口.py"))
+_PORT_TOOLS = runpy.run_path(str(HERE / "ports.py"))
 service_identity = _PORT_TOOLS["service_identity"]
 ASSET_CACHE_VERSION = 2
 GLB_MIME = "model/gltf-binary"
-SEAT_ASSETS = (R11 / "单席家具").resolve()
-PLAYER_TOOLS = HERE.parent / "R13_PC候选"
-CANDIDATE_CAFE = PLAYER_TOOLS / "咖啡厅内容补齐候选02"
-CANDIDATE_CONTENT = CANDIDATE_CAFE / "咖啡厅内容.json"
+ASSET_ROOT = PATHS["asset_root"]()
+ASSET_MAX_BYTES = 40 * 1024 * 1024
+MANIFEST_MAX_BYTES = 512 * 1024
+ASSET_BATCH_LIMIT = 5
+ASSET_LOCK = threading.Lock()
+WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL",
+                         *(f"COM{n}" for n in range(1, 10)),
+                         *(f"LPT{n}" for n in range(1, 10))}
+SEAT_ASSETS = PATHS["asset_category"]("furniture").resolve()
+SHARED = APP / "shared"
+CANDIDATE_CAFE = HERE
+CANDIDATE_CONTENT = CANDIDATE_CAFE / "room-content.json"
 CAFE_CONTENT = BASE["read_json"](CANDIDATE_CONTENT) if CANDIDATE_CONTENT.is_file() else {}
 BASE_ROOM_CONTENT = {
     "version": "R12 base room",
@@ -41,10 +55,8 @@ BASE_ROOM_CONTENT = {
 CONTENT_ASSETS = frozenset(CAFE_CONTENT.get("assets", ()))
 CONTENT_STYLES = {kind: {row["id"] for row in rows} for kind, rows in CAFE_CONTENT.get("styles", {}).items()}
 CONTENT_MODULES = {"/candidate-placement.js", "/candidate-surfaces.js", "/candidate-wander.js"}
-LOCAL_VOICE_PACK = PLAYER_TOOLS / "本机角色语音02"
-LOCAL_VOICE_PACKS = (LOCAL_VOICE_PACK, PLAYER_TOOLS / "本机日配角色语音04", PLAYER_TOOLS / "本机日配隐形态04",
-                     PLAYER_TOOLS / "本机语音补证05", PLAYER_TOOLS / "本机日配动作语音06",
-                     PLAYER_TOOLS / "本机日配多事件语音08")
+LOCAL_VOICE_PACK = PATHS["asset_category"]("voice")
+LOCAL_VOICE_PACKS = (LOCAL_VOICE_PACK,)
 LOCAL_VOICE_TYPES = {".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
                      ".mp3": "audio/mpeg", ".m4a": "audio/mp4"}
 SINGLE_FILES = BASE.get("R09_PREVIEW", {}).get("single", {}).get("FILES", {})
@@ -76,33 +88,33 @@ FILES = {
     "/local-models.js": ("local-models.js", "text/javascript; charset=utf-8"),
     "/free-actor.js": ("free-actor.js", "text/javascript; charset=utf-8"),
     "/room.css": ("room.css", "text/css; charset=utf-8"),
-    "/room.glb": ("房间模块/room.glb", GLB_MIME),
-    "/room-config.json": ("房间模块/room-config.json", "application/json"),
-    "/room20.glb": ("房间模块/展示20x20/room.glb", GLB_MIME),
-    "/room20-config.json": ("房间模块/展示20x20/room-config.json", "application/json"),
-    "/room20-initial.json": ("房间模块/展示20x20/room-initial.json", "application/json"),
-    "/furniture-index.json": ("家具目录.json", "application/json"),
-    "/furniture-previews/desk.png": ("家具预览/desk.png", "image/png"),
-    "/furniture-previews/workdesk.png": ("家具预览/workdesk.png", "image/png"),
-    "/furniture-previews/beachswing.png": ("家具预览/beachswing.png", "image/png"),
-    "/furniture-previews/bench.png": ("家具预览/bench.png", "image/png"),
-    "/model-import-guide.md": ("人形模型骨骼与导入指南.md", "text/markdown; charset=utf-8"),
+    "/room.glb": ("rooms/room.glb", GLB_MIME),
+    "/room-config.json": ("rooms/room-config.json", "application/json"),
+    "/room20.glb": ("rooms/display_20x20/room.glb", GLB_MIME),
+    "/room20-config.json": ("rooms/display_20x20/room-config.json", "application/json"),
+    "/room20-initial.json": ("rooms/display_20x20/room-initial.json", "application/json"),
+    "/furniture-index.json": ("furniture-catalog.json", "application/json"),
+    "/furniture-previews/desk.png": ("rooms/previews/desk.png", "image/png"),
+    "/furniture-previews/workdesk.png": ("rooms/previews/workdesk.png", "image/png"),
+    "/furniture-previews/beachswing.png": ("rooms/previews/beachswing.png", "image/png"),
+    "/furniture-previews/bench.png": ("rooms/previews/bench.png", "image/png"),
+    "/model-import-guide.md": ("model-import-guide.md", "text/markdown; charset=utf-8"),
 }
 RACING_FILES = {
     "": ("index.html", "text/html; charset=utf-8"),
     "manifest.json": ("manifest.json", "application/json"),
     "device.glb": ("my_event097_racinggame.glb", GLB_MIME),
-    "vendor/LICENSE": ("LICENSE", "text/plain; charset=utf-8"),
+    "vendor/LICENSE": ("vendor/LICENSE", "text/plain; charset=utf-8"),
 }
-RACING_FILES.update({url: (url.rsplit("/", 1)[-1], "text/javascript; charset=utf-8") for url in (
+RACING_FILES.update({url: (("vendor/" if url.startswith("vendor/") else "") + url.rsplit("/", 1)[-1], "text/javascript; charset=utf-8") for url in (
     "player.js", "vendor/three.module.js", "vendor/three.core.js", "vendor/OrbitControls.js",
     "vendor/loaders/GLTFLoader.js", "vendor/utils/BufferGeometryUtils.js",
 )})
-FILES.update({"/interaction/racing/" + url: ("家具演出/赛车机/" + file, mime)
+FILES.update({"/interaction/racing/" + url: ("performances/racing/" + file, mime)
               for url, (file, mime) in RACING_FILES.items()})
 NATIVE_GROUP_URL = "/interaction/native-group/"
 NATIVE_PREVIEWS = {}
-room_seat_file = HERE / "房间模块/原班互动席位.json"
+room_seat_file = APP / "studio" / "seat_rig" / "seat-contact.json"
 room_seat_plan = BASE["read_json"](room_seat_file) if room_seat_file.is_file() else {}
 room_placeable = set(room_seat_plan.get("placeable", []))
 room_retarget = set(room_seat_plan.get("retarget", []))
@@ -116,8 +128,8 @@ for folder, entry, assets in BASE["native_furniture_groups"]():
     NATIVE_PREVIEWS[entry["id"]] = {**entry, "furniture": NATIVE_GROUP_URL + entry["device"]}
     FILES.update({NATIVE_GROUP_URL + file: ((folder / file).relative_to(HERE).as_posix(), GLB_MIME) for file in assets})
 NATIVE_GROUPS = {ident: entry for ident, entry in NATIVE_PREVIEWS.items() if not entry.get("previewOnly")}
-FILES[NATIVE_GROUP_URL + "manifest.json"] = ("家具演出/原生多人04/manifest.json", "application/json")
-SURFACE_ASSETS = HERE / "房间模块/表面换装/assets"
+FILES[NATIVE_GROUP_URL + "manifest.json"] = ("performances/native/manifest.json", "application/json")
+SURFACE_ASSETS = HERE / "surfaces" / "assets"
 for surface_id in (17107, 17209, 17210):
     asset = SURFACE_ASSETS / f"{surface_id}.glb"
     FILES[f"/surfaces/{asset.name}"] = (asset.relative_to(HERE).as_posix(), GLB_MIME)
@@ -176,7 +188,7 @@ def room_config(route="/room-config.json"):
     layout = BASE["read_json"](HERE / FILES[route][0])
     layout["decor"] = [
         row for row in layout.get("decor", [])
-        if (HERE / "房间模块" / Path(row["furniture"]).name).is_file()
+        if (HERE / "rooms" / Path(row["furniture"]).name).is_file()
     ]
     return layout
 
@@ -197,18 +209,195 @@ def add_content_to_inventory(rows, available):
 
 
 FILES.update({
-    "/free-stage/": ("自由舞台/index.html", "text/html; charset=utf-8"),
-    "/free-stage/stage.js": ("自由舞台/stage.js", "text/javascript; charset=utf-8"),
-    "/free-stage/touch-stage.js": ("自由舞台/touch-stage.js", "text/javascript; charset=utf-8"),
-    "/resources/": ("获取素材.html", "text/html; charset=utf-8"),
-    "/demo/": ("演示预设.html", "text/html; charset=utf-8"),
-    "/presets/cafe.json": ("演示预设/咖啡厅.json", "application/json"),
+    "/free-stage/": ("../free_stage/index.html", "text/html; charset=utf-8"),
+    "/free-stage/stage.js": ("../free_stage/stage.js", "text/javascript; charset=utf-8"),
+    "/free-stage/touch-stage.js": ("../free_stage/touch-stage.js", "text/javascript; charset=utf-8"),
+    "/resources/": ("assets.html", "text/html; charset=utf-8"),
+    "/demo/": ("presets.html", "text/html; charset=utf-8"),
+    "/presets/cafe.json": ("presets/cafe.json", "application/json"),
 })
+
+
+class _NoAssetRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        raise ValueError("远程地址发生了未允许的跳转")
+
+
+_ASSET_OPENER = build_opener(_NoAssetRedirect)
+
+
+def _asset_url(value):
+    if not isinstance(value, str) or len(value) > 2048:
+        raise ValueError("下载地址无效")
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or not parsed.hostname:
+        raise ValueError("仅允许不含登录信息的 HTTP(S) 地址")
+    return urlunsplit((parsed.scheme, parsed.netloc, quote(parsed.path, safe="/%:@!$&'()*+,;=-._~"), parsed.query, ""))
+
+
+def _host_is_private(host):
+    import ipaddress
+    try:
+        addresses = {socket.gethostbyname(host)}
+    except (OSError, UnicodeError):
+        return False
+    return any(ipaddress.ip_address(address).is_private
+               or ipaddress.ip_address(address).is_loopback
+               or ipaddress.ip_address(address).is_link_local
+               or ipaddress.ip_address(address).is_reserved for address in addresses)
+
+
+def _asset_scope(url):
+    parsed = urlsplit(_asset_url(url))
+    return parsed.hostname.casefold(), parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
+def _check_asset_url(url, original=None):
+    url = _asset_url(url)
+    if _host_is_private(urlsplit(url).hostname.casefold()):
+        if original is None or _asset_scope(url) != _asset_scope(original):
+            raise ValueError("本机或内网源只能访问原清单主机")
+    return url
+
+
+def _read_asset_url(url, limit, *, original=None):
+    url = _check_asset_url(url, original)
+    request = Request(url, headers={"User-Agent": "BA-3D-Studio/0.2", "Accept": "application/json"})
+    try:
+        with _ASSET_OPENER.open(request, timeout=15) as response:
+            if response.geturl() != url:
+                raise ValueError("远程地址发生了未允许的跳转")
+            size = response.headers.get("Content-Length")
+            if size and int(size) > limit:
+                raise ValueError("远程内容超过大小限制")
+            chunks, total = [], 0
+            while True:
+                block = response.read(min(1024 * 1024, limit - total + 1))
+                if not block:
+                    break
+                total += len(block)
+                if total > limit:
+                    raise ValueError("远程内容超过大小限制")
+                chunks.append(block)
+            return b"".join(chunks)
+    except (HTTPError, URLError, TimeoutError, OSError) as error:
+        raise ValueError("远程地址读取失败") from error
+
+
+@lru_cache(maxsize=32)
+def _github_assets(owner, repo, ttl_bucket):
+    root = f"https://api.github.com/repos/{owner}/{repo}"
+    repository = json.loads(_read_asset_url(root, MANIFEST_MAX_BYTES))
+    branch = quote(repository["default_branch"], safe="")
+    ref = json.loads(_read_asset_url(f"{root}/commits/{branch}", MANIFEST_MAX_BYTES))["sha"]
+    if not re.fullmatch(r"[a-f0-9]{40}", ref):
+        raise ValueError("GitHub 仓库版本无效")
+    payload = json.loads(_read_asset_url(f"{root}/git/trees/{ref}?recursive=1", MANIFEST_MAX_BYTES))
+    if payload.get("truncated"):
+        raise ValueError("此仓库规模过大，请提供只包含所需资产的 JSON 清单")
+    rows = []
+    for entry in payload.get("tree", []):
+        name = entry.get("path", "")
+        if entry.get("type") != "blob" or not name.casefold().endswith(".glb"):
+            continue
+        kind = "furniture" if name.casefold().startswith("furniture/") else "role"
+        size = entry.get("size")
+        if type(size) is not int or not 20 <= size <= ASSET_MAX_BYTES:
+            continue
+        try:
+            filename = _asset_name(PurePosixPath(name).name)
+        except ValueError:
+            continue
+        rows.append({"name": filename, "path": name, "kind": kind, "size": size,
+                     "gitSha": entry["sha"],
+                     "url": f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{quote(name, safe='/')}"})
+    return rows
+
+
+def _asset_manifest(source, direct_kind="role"):
+    source = _asset_url(source)
+    parsed = urlsplit(source)
+    match = re.fullmatch(r"/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/?", parsed.path)
+    github = parsed.hostname.casefold() == "github.com"
+    if github and match:
+        owner, repo = match.groups()
+        return {"source": source, "assets": _github_assets(owner, repo, int(time.monotonic() // 300))}
+    if parsed.path.casefold().endswith(".glb"):
+        if direct_kind not in {"role", "furniture", "scene"}:
+            raise ValueError("请选择 GLB 的素材类别")
+        url = source
+        if github:
+            blob = re.fullmatch(r"/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/blob/([^/]+)/(.+)", parsed.path)
+            if not blob:
+                raise ValueError("请输入可直接下载的 GLB 地址")
+            url = "https://raw.githubusercontent.com/" + "/".join(blob.groups())
+        name = _asset_name(unquote(PurePosixPath(parsed.path).name))
+        return {"source": source, "assets": [{"name": name, "kind": direct_kind, "url": url}]}
+    payload = json.loads(_read_asset_url(source, MANIFEST_MAX_BYTES, original=source))
+    rows = payload.get("assets") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or len(rows) > 2000:
+        raise ValueError("清单格式无效")
+    checked = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") not in {"role", "furniture", "scene"}:
+            raise ValueError("清单缺少有效类别")
+        url = _check_asset_url(row.get("url"), source)
+        if _asset_scope(url) != _asset_scope(source) or urlsplit(url).scheme != parsed.scheme:
+            raise ValueError("JSON 清单中的素材须与清单使用同一个资源服务器")
+        name = _asset_name(row.get("name") or Path(urlsplit(url).path).name)
+        item = {"name": name, "kind": row["kind"], "url": url}
+        for key in ("size", "sha256"):
+            if key in row:
+                item[key] = row[key]
+        checked.append(item)
+    return {"source": source, "assets": checked}
+
+
+def _validate_asset_glb(data):
+    if len(data) < 20 or data[:4] != b"glTF" or struct.unpack_from("<I", data, 4)[0] != 2:
+        raise ValueError("下载内容不是 GLB")
+    declared = struct.unpack_from("<I", data, 8)[0]
+    if declared != len(data) or declared > ASSET_MAX_BYTES:
+        raise ValueError("GLB 长度无效")
+    json_length = struct.unpack_from("<I", data, 12)[0]
+    if data[16:20] != b"JSON" or 20 + json_length > len(data):
+        raise ValueError("GLB JSON 块无效")
+    try:
+        document = json.loads(data[20:20 + json_length].decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("GLB JSON 无效") from error
+    if not isinstance(document, dict) or document.get("asset", {}).get("version") != "2.0":
+        raise ValueError("GLB 版本无效")
+    def contains_uri(value):
+        if isinstance(value, dict):
+            return any(key == "uri" or contains_uri(item) for key, item in value.items())
+        return isinstance(value, list) and any(contains_uri(item) for item in value)
+    if contains_uri(document):
+        raise ValueError("GLB 含外部资源 URI")
+
+
+def _asset_origin_ok(handler):
+    origin = handler.headers.get("Origin")
+    return bool(origin) and origin == getattr(handler.server, "workbench_origin", "")
+
+
+def _asset_name(value):
+    if not isinstance(value, str) or not value or len(value) > 180:
+        raise ValueError("文件名无效")
+    if Path(value).name != value or value.endswith((" ", ".")) or any(
+            ord(char) < 32 or char in '<>:"/\\|?*' for char in value):
+        raise ValueError("文件名含 Windows 不允许的字符")
+    stem = value.rsplit(".", 1)[0].rstrip(" .").upper()
+    if stem in WINDOWS_RESERVED_NAMES:
+        raise ValueError("文件名是 Windows 保留名称")
+    if Path(value).suffix.casefold() != ".glb":
+        raise ValueError("只允许 GLB 文件")
+    return value
 
 
 def preview_furniture():
     """Index locally supplied GLBs as decor, leaving event bindings to their own registry."""
-    directory = HERE.parents[2] / "素材库" / "家具"
+    directory = PATHS["asset_category"]("furniture")
     if not directory.is_dir():
         return {}
     models = {}
@@ -234,13 +423,13 @@ for asset, filename in {
     "GLTFLoader.js": "GLTFLoader.js",
     "BufferGeometryUtils.js": "BufferGeometryUtils.js",
 }.items():
-    FILES["/vendor/" + asset] = ("家具演出/赛车机/" + filename, "text/javascript; charset=utf-8")
+    FILES["/vendor/" + asset] = ("performances/racing/vendor/" + filename, "text/javascript; charset=utf-8")
 FILES["/utils/BufferGeometryUtils.js"] = FILES["/vendor/BufferGeometryUtils.js"]
 
 FILES.update({
-    "/interaction/victory/": ("组合演出/胜利/index.html", "text/html; charset=utf-8"),
-    "/interaction/victory/player.js": ("组合演出/胜利/player.js", "text/javascript; charset=utf-8"),
-    "/interaction/victory/groups.json": ("组合演出/胜利/groups.json", "application/json"),
+    "/interaction/victory/": ("victory/index.html", "text/html; charset=utf-8"),
+    "/interaction/victory/player.js": ("victory/player.js", "text/javascript; charset=utf-8"),
+    "/interaction/victory/groups.json": ("victory/groups.json", "application/json"),
 })
 
 def validate(data, kinds, seat_kinds=None):
@@ -540,10 +729,19 @@ class CatalogLibrary(BASE["Library"]):
 LocalServer = _PORT_TOOLS["LocalServer"]
 
 _r11_lock = threading.Lock()
-def local_voice_signature():
+def _voice_indexes():
     indexes = []
     for directory in LOCAL_VOICE_PACKS:
-        path = directory / "index.json"
+        candidates = [directory / "index.json"]
+        if directory.is_dir():
+            candidates.extend(sorted(path / "index.json" for path in directory.iterdir()
+                                     if path.is_dir() and path.name != "media"))
+        indexes.extend(path for path in candidates if path.is_file())
+    return tuple(indexes)
+
+def local_voice_signature():
+    indexes = []
+    for path in _voice_indexes():
         try:
             stat = path.stat()
         except FileNotFoundError:
@@ -554,8 +752,8 @@ def local_voice_signature():
 
 def load_local_voices(indexes):
     tables = []
-    for name in ("角色语音触发规则05.json", "角色动作语音登记05.json"):
-        path = PLAYER_TOOLS / name
+    for name in ("voice-event-rules.json", "voice-motion-map.json"):
+        path = APP / "shared" / name
         try:
             stat = path.stat()
         except FileNotFoundError:
@@ -634,7 +832,7 @@ def ensure_r11_server(owner):
         server.workbench_origin = owner.workbench_origin
         server.studio_group_furniture = studio_group_furniture
         server.library = BASE["Library"](BASE["default_library_roots"]())
-        server.cafe_layout_file = R11 / "咖啡厅排演" / "我的组合.json"
+        server.cafe_layout_file = PATHS["save_file"]("studio")
         server.daemon_threads = True
         thread = threading.Thread(target=server.serve_forever,
                                   name="r11-studio", daemon=True)
@@ -654,7 +852,7 @@ def studio_group_furniture(installed, origin):
                        "members":members, "owners":[role["label"] for role in roles],
                        "href":f'{origin}/interaction/furniture-group/?group={entry["id"]}'})
     if installed.issuperset(RACING_ROLES.values()) and all(
-        (HERE / "家具演出/赛车机" / file).is_file() for file, _ in RACING_FILES.values()
+        (HERE / "performances/racing" / file).is_file() for file, _ in RACING_FILES.values()
     ):
         scenes.append({"id":RACING_KIND["id"], "name":RACING_KIND["name"], "furnitureId":211321,
                        "members":list(RACING_ROLES.values()), "owners":["日富美（赛车）","梓（赛车）"],
@@ -677,6 +875,101 @@ class Handler(BASE["Handler"]):
     def do_POST(self):
         prefix = "/api/scene-control/"
         route = urlsplit(self.path).path
+        if route in {"/api/assets/manifest", "/api/assets/download"}:
+            if not _asset_origin_ok(self):
+                return self.cafe_json(403, {"error": "来源页面未获允许"})
+            if self.headers.get_content_type() != "application/json":
+                return self.cafe_json(415, {"error": "请使用 JSON 请求"})
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 262144:
+                    raise ValueError("请求大小无效")
+                body = json.loads(self.rfile.read(length))
+                if route.endswith("manifest"):
+                    source = body.get("source") if isinstance(body, dict) else None
+                    return self.cafe_json(200, _asset_manifest(source, body.get("kind", "role") if isinstance(body, dict) else "role"))
+                source = body.get("source") if isinstance(body, dict) else None
+                chosen = body.get("assets") if isinstance(body, dict) else None
+                manifest = _asset_manifest(source, body.get("kind", "role") if isinstance(body, dict) else "role")
+                by_url = {row["url"]: row for row in manifest["assets"]}
+                if not isinstance(chosen, list) or not chosen or len(chosen) > ASSET_BATCH_LIMIT:
+                    raise ValueError("请选择有限数量的模型")
+                selected = []
+                seen_targets = set()
+                for row in chosen:
+                    if not isinstance(row, dict) or row.get("url") not in by_url:
+                        raise ValueError("下载项不在已加载清单中")
+                    item = by_url[row["url"]]
+                    target_key = (item["kind"], item["name"].casefold())
+                    if target_key in seen_targets:
+                        raise ValueError("本批存在同类别同名文件")
+                    seen_targets.add(target_key)
+                    selected.append(item)
+                # Serialize the commit phase so two tabs cannot race into the same target.
+                with ASSET_LOCK:
+                    ASSET_ROOT.mkdir(parents=True, exist_ok=True)
+
+                    targets = []
+                    for row in selected:
+                        folder = PATHS["asset_category"](row["kind"])
+                        folder.mkdir(parents=True, exist_ok=True)
+                        target = (folder / row["name"]).resolve()
+                        if target.parent != folder.resolve() or target.suffix.casefold() != ".glb":
+                            raise ValueError("下载文件名无效")
+                        existing_digest = None
+                        if target.exists():
+                            with target.open("rb") as file:
+                                existing_digest = file_digest(file, "sha256").hexdigest()
+                            if row.get("sha256") and existing_digest == row["sha256"].casefold():
+                                targets.append({"name": row["name"], "kind": row["kind"], "status": "existing"})
+                                continue
+                        targets.append({"name": row["name"], "kind": row["kind"], "status": "pending",
+                                        "target": target, "expected": row, "existing_digest": existing_digest})
+                    temp_dir = Path(__import__("tempfile").mkdtemp(prefix=".asset-download-", dir=ASSET_ROOT))
+                    try:
+                        for index, item in enumerate(targets):
+                            if item["status"] != "pending":
+                                continue
+                            data = _read_asset_url(item["expected"]["url"], ASSET_MAX_BYTES, original=manifest["source"])
+                            _validate_asset_glb(data)
+                            digest = sha256(data).hexdigest()
+                            expected = item["expected"]
+                            if expected.get("sha256") and expected["sha256"].casefold() != digest:
+                                raise ValueError("GLB SHA-256 校验失败")
+                            git_hash = expected.get("gitSha")
+                            if git_hash and sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False).hexdigest() != git_hash:
+                                raise ValueError("GLB 与已选 GitHub 版本不一致")
+                            if isinstance(expected.get("size"), int) and expected["size"] != len(data):
+                                raise ValueError("GLB 大小校验失败")
+                            if item["existing_digest"]:
+                                if item["existing_digest"] == digest:
+                                    item["status"] = "existing"
+                                    continue
+                                raise ValueError("同名文件已有不同内容，已停止本批下载")
+                            # Include kind and URL digest: role/furniture names may legitimately match.
+                            suffix = sha256(expected["url"].encode("utf-8")).hexdigest()[:16]
+                            temp = temp_dir / f"{index:03d}-{expected['kind']}-{suffix}.glb"
+                            temp.write_bytes(data)
+                            item["temp"] = temp
+                            item["digest"] = digest
+                        for item in targets:
+                            if item["status"] == "pending":
+                                if os.name == "nt":
+                                    item["temp"].rename(item["target"])
+                                else:
+                                    os.link(item["temp"], item["target"])
+                                item["status"] = "downloaded"
+                        if any(item["kind"] == "furniture" and item["status"] == "downloaded" for item in targets):
+                            furniture = preview_furniture()
+                            self.server.kinds.update(row["id"] for _, row, _ in furniture.values())
+                            self.server.preview_furniture = furniture
+                        return self.cafe_json(200, {"ok": True, "assets": [
+                            {key: item[key] for key in ("name", "kind", "status", "digest") if key in item}
+                            for item in targets]})
+                    finally:
+                        shutil.rmtree(temp_dir, ignore_errors=True)
+            except (OSError, ValueError, TypeError, KeyError, RecursionError, json.JSONDecodeError) as error:
+                return self.cafe_json(400, {"error": str(error)})
         if route == "/api/r12-layout/validate":
             if self.headers.get_content_type() != "application/json":
                 return self.send_error(415)
@@ -737,7 +1030,7 @@ class Handler(BASE["Handler"]):
             self.wfile.write(html)
             return
         if route in ("/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js"):
-            module = PLAYER_TOOLS / route[1:]
+            module = SHARED / route[1:]
             if module.is_file():
                 return self.reply(module.read_bytes(), "text/javascript; charset=utf-8")
             return self.send_error(404)
@@ -783,7 +1076,7 @@ class Handler(BASE["Handler"]):
             if not self.racing_preview_available():
                 return self.cafe_json(404, {"error": "赛车机预览需要已安装的赛车梓和赛车日富美造型。"})
             if route.endswith("/"):
-                return self.reply((HERE / "家具演出/赛车机/index.html").read_bytes(), "text/html; charset=utf-8")
+                return self.reply((HERE / "performances/racing/index.html").read_bytes(), "text/html; charset=utf-8")
             self.send_response(302)
             self.send_header("Location", "/interaction/racing/" + ("?" + request.query if request.query else ""))
             self.end_headers()
@@ -795,11 +1088,11 @@ class Handler(BASE["Handler"]):
                 return self.cafe_json(404, {"error": "原班家具场景或所需造型未安装。"})
             if route.endswith("scene.json"):
                 return self.cafe_json(200, entry)
-            return self.reply((HERE / "家具演出/赛车机/index.html").read_bytes(), "text/html; charset=utf-8")
+            return self.reply((HERE / "performances/racing/index.html").read_bytes(), "text/html; charset=utf-8")
         if route == "/api/r12":
             return self.cafe_json(200,{"app":"ANI-002/R12","version":12,"freeActors":1,"localModels":1,"localMotionSources":1,"seatLinks":1,"walkToSeat":1,"actorIndex":1,"objectPerformances":1,"roomTransport":1,"placementHandles":1,"instanceScale":1,"spatialHandles":1,"r11Lazy":1,"emptyStudio":1,"sceneControl":1,"assetCache":ASSET_CACHE_VERSION,"stagesPath":"/stages","workbench":self.server.workbench,"launcherIdentity":self.server.launcher_identity})
         if route == "/shared/device-input.js":
-            return self.reply((HERE.parent / "R13_PC候选/global-settings.js").read_bytes(), "text/javascript; charset=utf-8")
+            return self.reply((SHARED / "global-settings.js").read_bytes(), "text/javascript; charset=utf-8")
         if route == "/api/stage-actors":
             return self.cafe_json(200, {"actors": [
                 {"id": row["id"].removeprefix("r11:"), "label": row["name"], "sourceName": row["sourceName"]}
@@ -823,8 +1116,8 @@ class Handler(BASE["Handler"]):
                 layout["decor"].extend(CAFE_CONTENT.get("decor", ()))
             return self.cafe_json(200, layout)
         if route == "/furniture-index.json":
-            catalog_file = HERE / "家具目录.json"
-            localized_file = HERE / "家具中文名.json"
+            catalog_file = HERE / "furniture-catalog.json"
+            localized_file = HERE / "furniture-labels.json"
             rows = BASE["read_json"](catalog_file) if catalog_file.is_file() else []
             rows.extend({"id": catalog_id, "name": row["name"], "prefab": row["id"],
                          "type": "Decoration", "ready": row["id"]}
@@ -880,7 +1173,7 @@ class Handler(BASE["Handler"]):
                 path = supplied[0]
                 return self.serve_glb(path if path.resolve() == path else None)
             name=route.rsplit("/",1)[1][:-4]
-            path=HERE / "房间模块" / (name+'.glb') if route in self.server.decor else None
+            path=HERE / "rooms" / (name+'.glb') if route in self.server.decor else None
             return self.serve_glb(path)
         if route.startswith("/seat-assets/"):
             name = unquote(route[len("/seat-assets/"):])
@@ -889,8 +1182,8 @@ class Handler(BASE["Handler"]):
                 return self.serve_glb(path if path.is_relative_to(SEAT_ASSETS) else None)
         if re.fullmatch(r"/furniture-previews/[A-Za-z0-9_-]+\.webp", route):
             name = route.rsplit('/', 1)[1]
-            path = (HERE / "家具预览" / name).resolve()
-            if path.parent == (HERE / "家具预览").resolve() and path.is_file():
+            path = (HERE / "rooms" / "previews" / name).resolve()
+            if path.parent == (HERE / "rooms" / "previews").resolve() and path.is_file():
                 return self.reply(path.read_bytes(), "image/webp")
             return self.send_error(404)
         single = SINGLE_FILES.get(route)
@@ -947,7 +1240,7 @@ class Handler(BASE["Handler"]):
         return self.send_error(404)
 
     def racing_preview_available(self):
-        if not all((HERE / "家具演出/赛车机" / file).is_file() for file, _ in RACING_FILES.values()):
+        if not all((HERE / "performances/racing" / file).is_file() for file, _ in RACING_FILES.values()):
             return False
         library = self.server.library
         with library.lock:
@@ -1048,7 +1341,7 @@ if __name__ == "__main__":
     parser.add_argument("--lan-host", help=argparse.SUPPRESS)
     args=parser.parse_args()
     host=args.lan_host or "127.0.0.1"
-    layout= args.layout_file.resolve() if args.layout_file else HERE/("我的排演工作台.json" if args.workbench else "我的咖啡厅_本机模型.json")
+    layout = args.layout_file.resolve() if args.layout_file else PATHS["save_file"]("cafe")
     dependencies = [R11_SERVICE, HERE / "scene_broker.py", HERE / "scene-contract.json"]
     if CAFE_CONTENT:
         dependencies.append(CANDIDATE_CONTENT)
@@ -1069,7 +1362,7 @@ if __name__ == "__main__":
         server.layout=layout
         server.layout_lock=threading.Lock()
         server.launcher_identity=identity
-        server.legacy_layouts=[] if args.layout_file or args.workbench else [HERE/"我的咖啡厅_演员.json", HERE/"我的咖啡厅.json"]
+        server.legacy_layouts=[]
         server.library=CatalogLibrary(BASE["default_library_roots"]())
         fixed_seats = {"desk", "bench"} if BASE["R09_PREVIEW"] else set()
         server.seat_kinds = fixed_seats | {
@@ -1080,7 +1373,7 @@ if __name__ == "__main__":
         server.kinds.update(row["id"] for _, row, _ in server.preview_furniture.values())
         decor=room_config().get("decor",[])
         server.kinds.update(r["id"] for r in decor)
-        if all((HERE / "家具演出/赛车机" / file).is_file() for file, _ in RACING_FILES.values()):
+        if all((HERE / "performances/racing" / file).is_file() for file, _ in RACING_FILES.values()):
             server.kinds.add(RACING_KIND["id"])
         server.kinds.update(NATIVE_GROUPS)
         server.original_kinds = frozenset(server.kinds)

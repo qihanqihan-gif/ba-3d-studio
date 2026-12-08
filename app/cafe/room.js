@@ -1319,11 +1319,15 @@ async function main(){
   if(initial.camera && (demoCafe || imported || readGlobal().keepCamera))restoreCamera(constrainCameraTarget(initial.camera,config));
   const f=config.floor;map.height=Math.round(map.width*(f.maxZ-f.minZ)/(f.maxX-f.minX));
   el('actor').add(new Option('空席',''));for(const a of actors)el('actor').add(new Option(a.name,a.id));
+  let furnitureLoadFailed=false;
   for(const savedItem of initial.items){
     const row=isWallItem(savedItem)?onWall(savedItem,wallSide(savedItem)):savedItem;
     message('正在摆入'+(kinds.get(row.kind)?.name??row.kind)+'…',false,true);
     try{await install(row);}
-    catch(e){note+='载入'+(kinds.get(row.kind)?.name??row.kind)+'失败。'+e.message+' ';}
+    catch(e){
+      furnitureLoadFailed=true;
+      note+='载入'+(kinds.get(row.kind)?.name??row.kind)+'失败。'+e.message+' ';
+    }
   }
   cast=setupCast({stage,scene,models:actors,config,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
     onPlacementChange:(id,before,after)=>recordPlacementEdit('actor',id,before,after),
@@ -1380,7 +1384,20 @@ async function main(){
     try {localStorage.setItem(speedKey,cameraSpeed.value);} catch {}
   };
   bindPanKeys(stage,config.step,{readSpeed:()=>panSpeed,roomConfig:config,scene});
-  if(saved?.items?.length && items.size!==saved.items.length)note+='保存将写入当前显示的家具。';
+  if(furnitureLoadFailed){
+    if(!exportOnly){
+      exportOnly=true;
+      offerLayoutCopy('有家具暂时无法载入，原存档已保留。恢复素材后可重试咖啡厅，也可导出当前画面的布局副本。');
+      retryRoom.hidden=false;
+      retryRoom.onclick=()=>{
+        if(layoutRevision!==savedLayoutRevision &&
+          !confirm('重试会用原存档重新打开咖啡厅。当前未保存的摆位将丢失。继续吗？'))return;
+        transferringLayout=layoutRevision!==savedLayoutRevision;
+        location.reload();
+      };
+    }
+    note+='布局副本只包含当前载入的家具。';
+  }
   const selectItem=id=>{cast.deselect();selected=items.has(id)?id:null;controls();};
   const expand=open=>{
     el('object-body').hidden=!open;el('drawer-toggle').textContent=open?'收起详情':'展开详情';

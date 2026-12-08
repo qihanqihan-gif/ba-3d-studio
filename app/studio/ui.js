@@ -702,6 +702,14 @@ function reportStudioStartup(state) {
   parent.postMessage({type:"ba-studio-startup",attempt:hubAttempt,state},new URL(document.referrer).origin);
 }
 
+function showSmallLibraryHint(count) {
+  const hint = byId("small-library-hint");
+  hint.hidden = count > 2;
+  if (!hint.hidden) hint.textContent = parent === window
+    ? "想导入更多角色？把 GLB 放进「素材库/角色」，再刷新角色库。"
+    : "想导入更多角色？点顶部「获取模型」，到社区库按需下载。";
+}
+
 async function refreshStudio({initial = false} = {}) {
   const serial = ++refreshSerial;
   const selectionBeforeRefresh = epoch;
@@ -721,6 +729,7 @@ async function refreshStudio({initial = false} = {}) {
     registerStudioScenes(data);
     const count = actors.filter(a => a.ready).length;
     byId("inventory").textContent = "本地可选 " + count + " / " + actors.length + " 个造型";
+    showSmallLibraryHint(count);
     if (!count) byId("allActors").checked = true;
     if (selectionBeforeRefresh !== epoch) return;
     fillSelectors(hadTarget,hadDonor);
@@ -759,6 +768,7 @@ async function refresh() {
     byId("inventory").textContent = "本地就绪 " + n + " / " + actors.length + " 个造型";
     byId("catalogStats").textContent = "动作目录 " + actors.reduce((sum,a) => sum + a.clips.length,0).toLocaleString("zh-CN")
       + " 项 · 本地可选 " + actors.reduce((sum,a) => sum + a.clips.filter(c => c.ready).length,0) + " 项";
+    showSmallLibraryHint(n);
     if (!n) byId("allActors").checked = true;
     fillSelectors(previous.target, previous.donor);
     clip = selectPreferred(donor?.clips || [], previous.clip);

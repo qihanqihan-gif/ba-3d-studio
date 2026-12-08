@@ -17,36 +17,42 @@ from urllib.parse import unquote, urlsplit
 import webbrowser
 
 HERE = Path(__file__).resolve().parent
-PROJECT = HERE.parents[1]
-ARCHIVE = PROJECT / "源网站爬取数据"
-MOTION_PACK_FILE = HERE / "动作补充" / "motion_pack.py"
+APP_ROOT = HERE.parent
+PROJECT = APP_ROOT
+
+_PATHS = runpy.run_path(str(APP_ROOT / "paths.py"))
+_asset_category = _PATHS["asset_category"]
+
+
+ARCHIVE = APP_ROOT / "archive"
+MOTION_PACK_FILE = HERE / "motion_pack" / "motion_pack.py"
 MOTION_PACK = runpy.run_path(str(MOTION_PACK_FILE)) if MOTION_PACK_FILE.is_file() else {}
-VEHICLE_MANIFEST = HERE / "三车材质复核" / "材质绑定.json"
+VEHICLE_MANIFEST = HERE / "catalog" / "vehicle-materials.json"
 VEHICLE_TEXTURES = json.loads(VEHICLE_MANIFEST.read_text(encoding="utf-8")) if VEHICLE_MANIFEST.is_file() else {}
 try:
-    R09_PREVIEW = runpy.run_path(str(PROJECT / "研究成果/R09_茶会桌三席/茶会预览.py"))
-except FileNotFoundError:
+    R09_PREVIEW = runpy.run_path(str(APP_ROOT / "shared" / "seat_preview.py"))
+except (FileNotFoundError, OSError):
     R09_PREVIEW = {}
 R09_HANDLER = R09_PREVIEW.get("Handler", BaseHTTPRequestHandler)
-VENDOR_VIEWER = PROJECT / "vendor/model-viewer.min.js"
-STATIC = {"/interaction/vehicle": HERE / "载具换角实测" / "vehicle.html",
+VENDOR_VIEWER = APP_ROOT / "vendor" / "model-viewer.min.js"
+STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" / "vehicle.html",
           "/studio-export.js": HERE / "studio-export.js",
           "/studio-export-extras.js": HERE / "studio-export-extras.js",
           "/studio-voices.js": HERE / "studio-voices.js",
-          "/voice-cues.js": HERE.parent / "R13_PC候选" / "voice-cues.js",
-          "/stage-export.js": HERE.parent / "R13_PC候选" / "stage-export.js",
-          "/stage-appearance.js": HERE.parent / "R13_PC候选" / "stage-appearance.js",
-          "/global-settings.js": HERE.parent / "R13_PC候选" / "global-settings.js",
+          "/voice-cues.js": APP_ROOT / "shared" / "voice-cues.js",
+          "/stage-export.js": APP_ROOT / "shared" / "stage-export.js",
+          "/stage-appearance.js": APP_ROOT / "shared" / "stage-appearance.js",
+          "/global-settings.js": APP_ROOT / "shared" / "global-settings.js",
           "/cafe": HERE / "cafe.html", "/cafe/": HERE / "cafe.html",
           "/cafe.css": HERE / "cafe.css", "/cafe-room.js": HERE / "cafe-room.js",
           "/cafe-controls.js": HERE / "cafe-controls.js", "/cafe-group.js": HERE / "cafe-group.js",
           "/cafe-placement.js": HERE / "cafe-placement.js", "/cafe-floor-map.js": HERE / "cafe-floor-map.js",
           "/seat-model.js": HERE / "seat-model.js",
           "/seat-contact.js": HERE / "seat-contact.js",
-          "/seat-pose-skirt.js": HERE / "通用演员家具席位/坐姿裙骨实验/pose-skirt.js",
-          "/cafe-interior.glb": HERE / "咖啡厅排演" / "窗边咖啡厅.glb",
+          "/seat-pose-skirt.js": HERE / "seat_rig" / "skirt" / "pose-skirt.js",
+          "/cafe-interior.glb": APP_ROOT / "cafe" / "rooms" / "room.glb",
           "/vehicle-view.js": HERE / "vehicle-view.js",
-          "/vehicle.js": HERE / "载具换角实测" / "vehicle.js",
+          "/vehicle.js": APP_ROOT / "cafe" / "performances" / "racing" / "vehicle.js",
           "/": HERE / "index.html", "/ui.js": HERE / "ui.js", "/style.css": HERE / "style.css",
           "/attachments.js": HERE / "attachments.js", "/props.js": HERE / "props.js",
           "/face.js": HERE / "face.js", "/toon.js": HERE / "toon.js", "/toon-presets.js": HERE / "toon-presets.js",
@@ -54,16 +60,16 @@ STATIC = {"/interaction/vehicle": HERE / "载具换角实测" / "vehicle.html",
           **{f"/{name}.js": HERE / f"{name}.js" for name in
              ("interactions", "desk-stage", "tea-stage", "seat-actor", "seat-face", "seat-library", "seat-surface", "seat-cloth", "seat-timeline", "seat-particles", "seat-furniture", "seat-grounding", "seat-exit-contact", "actor-cues", "grip-surfaces", "grip-contact", "wheel-surface", "wheel-contact")},
           "/seat-hand-runtime.js": HERE / "seat-hand-runtime.js",
-          **{f"/{name}.mjs": HERE / "通用演员家具席位/坐垫接触抽检" / f"{name}.mjs"
+          **{f"/{name}.mjs": HERE / "seat_rig" / "seat_contact" / f"{name}.mjs"
              for name in ("hand-support", "hand-reach")},
           "/engine.js": HERE / "engine.js", "/motion-labels.js": HERE / "motion-labels.js", "/vendor/model-viewer.js":
           VENDOR_VIEWER}
-REHEARSAL_ASSETS = HERE.parent / "R12_原版咖啡厅"
-VICTORY_ASSETS = REHEARSAL_ASSETS / "组合演出/胜利"
+REHEARSAL_ASSETS = APP_ROOT / "cafe"
+VICTORY_ASSETS = REHEARSAL_ASSETS / "victory"
 VICTORY_CLIP_PREFIX = "/interaction/victory/clips/"
 STATIC["/studio-ensemble.js"] = HERE / "studio-ensemble.js"
 STATIC["/interaction/victory/groups.json"] = VICTORY_ASSETS / "groups.json"
-EX_SAMPLE = REHEARSAL_ASSETS / "组合演出/EX"
+EX_SAMPLE = REHEARSAL_ASSETS / "performances" / "ex"
 EX_BROKER_LOCK = threading.Lock()
 STATIC["/studio/ex/"] = EX_SAMPLE / "index.html"
 STATIC.update({"/studio/ex/" + name: EX_SAMPLE / name for name in
@@ -76,7 +82,7 @@ if ex_catalog.is_file():
             if not re.fullmatch(r"(?:[\w-]+/)*[\w-]+\.(?:json|glb)", filename):
                 raise ValueError(f"EX 演出文件路径无效：{filename}")
             STATIC["/studio/ex/" + filename] = EX_SAMPLE / filename
-STATIC.update({"/studio/ex/vendor/" + url: REHEARSAL_ASSETS / "家具演出/赛车机" / Path(url).name for url in
+STATIC.update({"/studio/ex/vendor/" + url: REHEARSAL_ASSETS / "performances" / "racing" / "vendor" / Path(url).name for url in
                ("three.module.js", "three.core.js", "controls/OrbitControls.js", "loaders/GLTFLoader.js",
                 "utils/BufferGeometryUtils.js")})
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -115,7 +121,7 @@ def victory_clip_path(route):
 
 
 def single_seats():
-    folder = HERE / "单席家具"
+    folder = _asset_category("furniture")
     result = {"scenes": [], "drivers": [], "seatActors": []}
     corrections = {}
     for manifest in (folder / "目录.json", folder / "社区互动01/目录.json", folder / "日服互动01/目录.json",
@@ -203,14 +209,14 @@ def studio_furniture(catalog, archived, origin):
 def studio_seat_file(url):
     if not url or not url.startswith("/seat-assets/"):
         return None
-    folder = (HERE / "单席家具").resolve()
+    folder = _asset_category("furniture").resolve()
     file = (folder / url.removeprefix("/seat-assets/")).resolve()
     return file if file.is_relative_to(folder) and file.is_file() else None
 
 
 def studio_furniture_names():
-    table = REHEARSAL_ASSETS / "家具目录.json"
-    translated = REHEARSAL_ASSETS / "家具中文名.json"
+    table = REHEARSAL_ASSETS / "furniture-catalog.json"
+    translated = REHEARSAL_ASSETS / "furniture-labels.json"
     if not table.is_file() or not translated.is_file():
         return {}
     locale = read_json(translated)
@@ -219,8 +225,8 @@ def studio_furniture_names():
 
 
 def native_furniture_groups():
-    for folder in sorted((REHEARSAL_ASSETS / "家具演出").glob("原生多人*")):
-        if not re.fullmatch(r"原生多人\d{2,}", folder.name):
+    for folder in sorted((REHEARSAL_ASSETS / "performances").glob("native*")):
+        if not re.fullmatch(r"native(?:[_-]\d{2,})?", folder.name):
             continue
         manifest = folder / "manifest.json"
         if not manifest.is_file():
@@ -469,14 +475,13 @@ def vehicle_material_variant(path, config):
 
 
 def default_library_roots():
-    base = HERE / "角色库"
-    module_root = HERE.parent / "R13_PC候选"
-    folders = [module_root / "玩家模型"]
-    for name in ("日服造型增量02", "日服敌方增量03", "日服特殊造型增量04",
-                 "社区NPC补录47", "日服NPC现役49"):
-        folders.append(module_root / name / "玩家模型")
-    folders.append(PROJECT.parent / "素材库" / "角色")
-    return [base, *(folder for folder in folders if folder.is_dir())]
+    base = _asset_category("role")
+    base.mkdir(parents=True, exist_ok=True)
+    # Bundled examples remain in the app package; user downloads go through
+    # app/paths.py into the player-owned asset root.  Keep both roots so a
+    # fresh portable copy has examples while subsequent downloads persist.
+    bundled = HERE / "samples"
+    return [base, bundled] if bundled.resolve() != base.resolve() else [base]
 
 
 class Library:
@@ -484,7 +489,7 @@ class Library:
         self.directories = tuple(dict.fromkeys(p.resolve(strict=True) for p in directories))
         if not all(p.is_dir() for p in self.directories):
             raise ValueError("角色库路径须为目录")
-        groups_file = HERE / "图库" / "character-groups.json"
+        groups_file = HERE / "catalog" / "character-groups.json"
         groups = read_json(groups_file) if groups_file.is_file() else {}
         self.appearances = groups.get("models", {})
         self.archived = {ident: self.display_identity(actor) for ident, actor in archive_catalog().items()}
@@ -523,7 +528,9 @@ class Library:
         found = defaultdict(list)
         self.model_labels.clear()
         for folder in self.directories:
-            index = folder / "造型索引.json"
+            index = folder / "model-index.json"
+            if not index.is_file():
+                index = folder / "造型索引.json"
             if index.is_file() and index.resolve().parent == folder:
                 try:
                     rows = read_json(index).get("models", {})
@@ -805,7 +812,7 @@ class Handler(R09_HANDLER):
                 catalog["roomSeats"] = [s["id"] for s in extension["scenes"] if not s.get("previewOnly")]
                 return self.reply(json.dumps(catalog, ensure_ascii=False).encode(), MIME[".json"])
             if route.startswith("/seat-assets/"):
-                directory = (HERE / "单席家具").resolve()
+                directory = _asset_category("furniture").resolve()
                 path = (directory / unquote(route[len("/seat-assets/"):])).resolve()
                 if not path.is_relative_to(directory) or path.suffix not in {".glb", ".json", ".png"} or not path.is_file():
                     return self.send_error(404)
@@ -844,7 +851,7 @@ class Handler(R09_HANDLER):
                 origin = getattr(self.server, "workbench_origin", None)
                 catalog["singleSeats"], catalog["furnitureClips"] = studio_furniture(
                     catalog, self.server.library.archived, origin)
-                groups_file = REHEARSAL_ASSETS / "组合演出/胜利/groups.json"
+                groups_file = REHEARSAL_ASSETS / "victory/groups.json"
                 installed = {a["id"] for a in catalog["actors"] if a.get("available", a.get("ready"))}
                 catalog["groupSeats"] = []
                 catalog["fixedSingleSeats"] = ["desk", "bench"] if R09_PREVIEW else []
@@ -898,7 +905,7 @@ class Handler(R09_HANDLER):
             if route.startswith("/gallery/"):
                 name = unquote(route[len("/gallery/"):])
                 if re.fullmatch(r"[\w ().-]+\.(?:json|png|webp)",name):
-                    gallery = HERE / "图库"
+                    gallery = HERE / "catalog"
                     selected = (gallery / name).resolve()
                     if selected.parent == gallery.resolve():
                         path = selected
@@ -952,12 +959,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-open", action="store_true", help="仅启动服务")
-    parser.add_argument("--cafe-layout-file", type=Path, default=HERE / "咖啡厅排演" / "我的组合.json",
+    parser.add_argument("--cafe-layout-file", type=Path, default=_PATHS["save_file"]("studio"),
                         help="咖啡厅排演室的组合存档")
     parser.add_argument("--library", action="append", type=Path, help="替代默认角色库，可重复指定目录")
     args = parser.parse_args()
     directories = args.library or default_library_roots()
-    launch = runpy.run_path(str(HERE.parent / "R12_原版咖啡厅" / "启动端口.py"))
+    launch = runpy.run_path(str(APP_ROOT / "cafe" / "ports.py"))
     identity = launch["service_identity"](Path(__file__), "studio", args.cafe_layout_file, libraries=args.library or [])
     httpd, port = launch["open_instance"](Handler, args.port, identity)
     if httpd is None:

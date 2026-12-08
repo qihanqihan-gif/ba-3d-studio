@@ -23,6 +23,7 @@ h2 { font-size: 17px; }
 .mark { width: 21px; height: 21px; border: 3px solid #0c7369; border-radius: 8px 8px 15px 5px; transform: rotate(-13deg); position:relative; }
 .mark::after { content: ""; position:absolute; inset: 3px; border: 2px solid #0c7369; border-radius: 50%; }
 .library { font-size: 13px; color: var(--muted); }
+.small-library-hint { margin:0 0 8px; font-size:12px; line-height:1.4; color:var(--muted); }
 .studio-identities { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 8px; }
 .studio-identities button { border-radius:18px; min-height:36px; max-width:100%; font-size:13px; }
 .studio-identities button span { color:var(--muted); margin-right:6px; }
@@ -239,7 +240,7 @@ html[data-ani-layout=compact][data-ani-orientation=portrait] #motion-picker {wid
 
 html[data-studio-watch] main { width:100%; }
 html[data-studio-watch] .workspace { grid-template-columns:minmax(0,1fr); height:max(360px,calc(100dvh - 24px)); }
-html[data-studio-watch] :is(.page-header, .studio-identities, #studio-controls, main > footer) { display:none; }
+html[data-studio-watch] :is(.page-header, .small-library-hint, .studio-identities, #studio-controls, main > footer) { display:none; }
 html[data-studio-watch] .workspace .scene { min-height:0; }
 
 @media (max-width:600px) {
