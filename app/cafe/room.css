@@ -207,7 +207,22 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
 
 /* Named layouts use the same palette as the room controls. */
 .cafe-layout-current { margin:4px 0 0; overflow-wrap:anywhere; }
-#layout-library { width:min(540px,calc(100% - 24px)); max-height: min(82dvh,660px); padding:16px; overflow:auto; }
+#layout-library {
+  box-sizing:border-box;
+  width:min(540px,calc(100% - 24px));
+  max-height:min(90dvh,660px);
+  padding:20px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  border:1px solid #b9cec6;
+  border-radius:14px;
+  background:#fffefa;
+  color:#203c3a;
+  box-shadow:0 14px 50px #193b3a35;
+}
+#layout-library::backdrop{background:#17363876}
+#layout-library a{color:#126b65;text-decoration:none;text-underline-offset:3px}
+#layout-library a:hover,#layout-library a:focus-visible{text-decoration:underline}
 .cafe-layout-heading,.cafe-layout-create,.cafe-layout-files { display:flex; align-items:center; gap:8px; }
 .cafe-layout-heading { justify-content:space-between; }
 .cafe-layout-heading h2 { margin:0; }
@@ -222,3 +237,12 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
 .cafe-layout-create input { min-width:0; flex:1; width:100%; }
 .cafe-layout-create button { flex:none; }
 .cafe-layout-files { margin-top:10px; flex-wrap:wrap; }
+@media(max-width:760px){
+  #layout-library{width:min(540px,calc(100% - 16px));max-height:90dvh;padding:14px}
+}
+@media(max-width:520px){
+  .cafe-layout-create{align-items:stretch;flex-direction:column}
+  .cafe-layout-create button{width:100%}
+  .cafe-layout-files{display:grid;grid-template-columns:minmax(0,1fr)}
+  .cafe-layout-files button{width:100%}
+}

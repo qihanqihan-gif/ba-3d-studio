@@ -4,6 +4,7 @@ import { GLTFLoader } from '/vendor/GLTFLoader.js';
 import { installStageTouch } from './touch-stage.js';
 import { bindDeviceInput, createLocalId } from '/shared/device-input.js';
 import { createSpecialRigPlayback } from '/special-rig.js';
+import { createGalleryPicker } from '/gallery.js';
 
 bindDeviceInput();
 if (window.parent !== window) document.body.classList.add('embedded');
@@ -308,53 +309,48 @@ function enqueue(name, bytes, assetRef = null) {
     report('已放入 '+name);
   }).catch(error=>report('导入失败 · '+error.message));
 }
+const galleryAssetSelect = element('assetChoices');
+const gallery = createGalleryPicker({id:'libraryPicker',inputId:'assetSearch'});
 const libraryPicker = element('libraryPicker');
-const assetChoices = element('assetChoices');
-const assetSearch = element('assetSearch');
 let catalog = [], catalogRequest = 0, assetCatalogRevision = 0;
-function filterLibrary(keepId = '') {
-  const term=assetSearch.value.trim().toLocaleLowerCase();
-  const visible=catalog.filter(a=>(a.label+' '+a.sourceName).toLocaleLowerCase().includes(term));
-  assetChoices.replaceChildren(...visible.map(a=>new Option(a.label,a.id)));
-  if (visible.length) assetChoices.value=visible.some(a=>a.id===keepId)?keepId:visible[0].id;
-  element('addChoice').disabled=!visible.length;
-  element('libraryStatus').textContent=visible.length+' / '+catalog.length+' 个造型';
-}
 async function readActorCatalog() {
   const request=++catalogRequest;
-  element('libraryStatus').textContent='正在读取角色库…';
   try {
-    const response=await fetch('/api/stage-actors',{cache:'no-store'});
+    const response=await fetch('/api/r12-actors',{cache:'no-store'});
     if (!response.ok) throw Error('角色库暂时不可用');
     const result=await response.json();
     if (request!==catalogRequest) return;
-    const current=assetChoices.value;
-    catalog=result.actors;
-    filterLibrary(current);
+    catalog=result.actors.map(actor=>({...actor,
+      id:String(actor.id).replace(/^r11:/,''),
+      label:actor.name||actor.sourceName||actor.id,
+    }));
+    galleryAssetSelect.replaceChildren(...catalog.map(actor=>{
+      const option=new Option(actor.label,actor.id);
+      option.dataset.label=actor.label;
+      if(actor.icon) option.dataset.icon=actor.icon;
+      if(actor.primaryClass) option.dataset.actorClass=actor.primaryClass;
+      if(actor.aliases?.length) option.dataset.aliases=actor.aliases.join(' ');
+      option.title=actor.sourceName||'';
+      return option;
+    }));
+    gallery.refresh();
   } catch(error) {
-    if (request===catalogRequest) element('libraryStatus').textContent=error.message;
+    if (request===catalogRequest) report(error.message);
   }
 }
 element('openLibrary').onclick=()=>{
-  catalog=[];
-  assetSearch.value='';
-  filterLibrary();
-  libraryPicker.showModal();
+  gallery.open(galleryAssetSelect,{title:'角色图鉴 · 添加到自由舞台',trigger:element('openLibrary'),onChoose:id=>{
+    const entry=catalog.find(actor=>actor.id===id);
+    if(!entry)return;
+    enqueue(entry.label,async()=>{
+      const response=await fetch('/stage-models/'+encodeURIComponent(entry.id));
+      if(!response.ok)throw Error('无法读取该造型，请重新打开角色图鉴');
+      return response.arrayBuffer();
+    },{kind:'catalog',id:String(entry.id),label:entry.label,sourceName:entry.sourceName||''});
+  }});
   void readActorCatalog();
 };
 element('openLibrary').disabled=false;
-assetSearch.oninput=()=>filterLibrary();
-element('closeLibrary').onclick=()=>libraryPicker.close();
-element('addChoice').onclick=()=>{
-  const entry=catalog.find(actor=>actor.id===assetChoices.value);
-  if (!entry) return;
-  libraryPicker.close();
-  enqueue(entry.label,async()=>{
-    const response=await fetch('/stage-models/'+encodeURIComponent(entry.id));
-    if (!response.ok) throw Error('无法读取该造型，请重新打开角色库');
-    return response.arrayBuffer();
-  },{kind:'catalog',id:String(entry.id),label:entry.label,sourceName:entry.sourceName||''});
-};
 element('files').onchange = async event=>{
   const files=[...event.target.files]; event.target.value='';
   if (localRelinkRequest) {
