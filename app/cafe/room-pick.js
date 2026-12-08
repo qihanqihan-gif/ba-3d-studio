@@ -93,10 +93,10 @@ export function bindRoomPicking({stage, scene, objects, onPick, placing, onFloor
     scene.getCamera().updateWorldMatrix(true, false);
     const hit = scene.hitFromPoint(scene.getNDC(clientX, clientY), target);
     if (placing()) {
-      // Only the top face of an original floor tile is a placement surface.
+      // Only the top face of a floor tile is a placement surface.
       // hitFromPoint returns the closest visible mesh; walls and props block the click.
       for(let node=hit?.object;node;node=node.parent){
-        if(/^tile_\d+_\d+$/.test(node.name)){
+        if(node.userData.roomFloor || /^tile_\d+_\d+$/.test(node.name)){
           const local=scene.model.worldToLocal(hit.point.clone());
           onFloor(Math.abs(local.y)<.025 ? local : null);
           return;

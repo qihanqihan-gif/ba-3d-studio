@@ -26,6 +26,9 @@ PATHS = runpy.run_path(str(APP / "paths.py"))
 R11 = APP / "studio"
 R11_SERVICE = R11 / "studio_server.py"
 BASE = runpy.run_path(str(R11_SERVICE))
+ASSET_LIBRARY = BASE["ASSET_LIBRARY"]
+ASSET_PREVIEWS = BASE["ASSET_PREVIEWS"]
+USE_SHARED_ASSETS = True
 _PORT_TOOLS = runpy.run_path(str(HERE / "ports.py"))
 service_identity = _PORT_TOOLS["service_identity"]
 ASSET_CACHE_VERSION = 2
@@ -47,13 +50,21 @@ BASE_ROOM_CONTENT = {
     "version": "R12 base room",
     "defaults": {"wall": "default", "floor": "default"},
     "styles": {
-        "wall": [{"id": "my_defaultroom_wall_right", "catalogId": 1, "label": "原木墙纸"}],
-        "floor": [{"id": "my_defaultroom_tile", "catalogId": 2, "label": "原木地板"}],
+        "wall": [
+            {"id": "my_defaultroom_wall_right", "catalogId": 1, "label": "暖白墙面"},
+            {"id": "original-wall-sage", "catalogId": "original-wall-sage", "label": "浅松绿墙面",
+             "palette": {"wall_plaster": "#c0d2c2"}},
+        ],
+        "floor": [
+            {"id": "my_defaultroom_tile", "catalogId": 2, "label": "暖砂地砖"},
+            {"id": "original-floor-slate", "catalogId": "original-floor-slate", "label": "灰青地砖",
+             "palette": {"floor_tile_0": "#a8bbbc", "floor_tile_grout": "#8ba2a3"}},
+        ],
         "background": [],
     },
 }
 CONTENT_ASSETS = frozenset(CAFE_CONTENT.get("assets", ()))
-CONTENT_STYLES = {kind: {row["id"] for row in rows} for kind, rows in CAFE_CONTENT.get("styles", {}).items()}
+CONTENT_STYLES = {kind: {row["id"] for row in rows} for kind, rows in (CAFE_CONTENT or BASE_ROOM_CONTENT)["styles"].items()}
 CONTENT_MODULES = {"/candidate-placement.js", "/candidate-surfaces.js", "/candidate-wander.js"}
 LOCAL_VOICE_PACK = PATHS["asset_category"]("voice")
 LOCAL_VOICE_PACKS = (LOCAL_VOICE_PACK,)
@@ -213,6 +224,10 @@ FILES.update({
     "/free-stage/stage.js": ("../free_stage/stage.js", "text/javascript; charset=utf-8"),
     "/free-stage/touch-stage.js": ("../free_stage/touch-stage.js", "text/javascript; charset=utf-8"),
     "/resources/": ("assets.html", "text/html; charset=utf-8"),
+    "/asset-thumbnail.js": ("asset-thumbnail.js", "text/javascript; charset=utf-8"),
+    "/asset-hub.js": ("asset-hub.js", "text/javascript; charset=utf-8"),
+    "/asset-hub.css": ("asset-hub.css", "text/css; charset=utf-8"),
+    "/asset-hub-viewer.js": ("../vendor/model-viewer.min.js", "text/javascript; charset=utf-8"),
     "/demo/": ("presets.html", "text/html; charset=utf-8"),
     "/presets/cafe.json": ("presets/cafe.json", "application/json"),
 })
@@ -398,23 +413,41 @@ def _asset_name(value):
 def preview_furniture():
     """Index locally supplied GLBs as decor, leaving event bindings to their own registry."""
     directory = PATHS["asset_category"]("furniture")
-    if not directory.is_dir():
-        return {}
+    candidates = []
+    if USE_SHARED_ASSETS:
+        candidates = [row for row in ASSET_LIBRARY["scan"]() if row["kind"] == "furniture"]
+    elif directory.is_dir():
+        candidates = [
+            {"path": entry.resolve(), "label": entry.stem}
+            for entry in directory.iterdir()
+            if entry.suffix.lower() == ".glb" and not entry.is_symlink() and entry.is_file()
+            and entry.resolve().parent == directory.resolve()
+        ]
+    groups = defaultdict(list)
+    for row in candidates:
+        groups[row["path"].stem.casefold()].append(row)
     models = {}
-    for entry in sorted(directory.iterdir()):
-        if entry.suffix.lower() != ".glb" or entry.is_symlink() or not entry.is_file():
-            continue
-        path = entry.resolve(strict=True)
-        if path.parent != directory.resolve():
-            continue
+    for stem, rows in groups.items():
+        if len(rows) > 1:
+            try:
+                digests = {ASSET_LIBRARY["fingerprint"](row["path"]) for row in rows}
+                if None in digests or len(digests) != 1:
+                    continue
+            except (OSError, ValueError):
+                continue
+        item = rows[0]
+        path = item["path"]
         try:
-            BASE["scan_model"](path, path.stat())
-        except (OSError, ValueError, TypeError, KeyError, IndexError, struct.error):
+            with path.open("rb") as stream:
+                magic, version, size = struct.unpack("<4sII", stream.read(12))
+                if magic != b"glTF" or version != 2 or size != os.fstat(stream.fileno()).st_size:
+                    continue
+        except (OSError, struct.error):
             continue
-        digest = sha256(entry.stem.casefold().encode("utf-8")).hexdigest()[:13]
+        digest = sha256(stem.encode("utf-8")).hexdigest()[:13]
         key = "preview-" + digest
         url = "/furnish/" + key + ".glb"
-        models[url] = (path, {"id": key, "name": entry.stem, "furniture": url}, int(digest, 16))
+        models[url] = (path, {"id": key, "name": item["label"], "furniture": url}, int(digest, 16))
     return models
 for asset, filename in {
     "three.module.js": "three.module.js",
@@ -613,8 +646,8 @@ class CatalogLibrary(BASE["Library"]):
     scan_errors = (ValueError, TypeError, KeyError, IndexError, AttributeError,
                    OverflowError, RecursionError, struct.error)
 
-    def __init__(self, directories):
-        super().__init__(directories)
+    def __init__(self, directories, *, use_asset_library=False):
+        super().__init__(directories, use_asset_library=use_asset_library)
         self.candidates = {}
         self.rejected = {}
         # Reuse the sidecar PNG/WebP already shipped beside each R11 GLB.
@@ -650,12 +683,7 @@ class CatalogLibrary(BASE["Library"]):
                 motion_text = self.motion_text(path)
                 if motion_text:
                     row["motionText"] = motion_text
-                for ext in (".png", ".webp"):
-                    icon = path.with_suffix(ext)
-                    if icon.is_file() and icon.resolve().parent == path.resolve().parent:
-                        self.icons["r11:" + ident] = icon
-                        row["icon"] = f"/icons/r11:{ident}?v={icon.stat().st_mtime_ns:x}"
-                        break
+                self.add_sidecar_icon(row, path, self.icons)
                 rows.append(row)
             return sorted(rows, key=lambda row: row["sourceName"].casefold())
 
@@ -731,7 +759,8 @@ LocalServer = _PORT_TOOLS["LocalServer"]
 _r11_lock = threading.Lock()
 def _voice_indexes():
     indexes = []
-    for directory in LOCAL_VOICE_PACKS:
+    directories = ASSET_LIBRARY["voice_roots"]() if USE_SHARED_ASSETS else LOCAL_VOICE_PACKS
+    for directory in directories:
         candidates = [directory / "index.json"]
         if directory.is_dir():
             candidates.extend(sorted(path / "index.json" for path in directory.iterdir()
@@ -831,7 +860,7 @@ def ensure_r11_server(owner):
         server.serve_workbench_voice = Handler.serve_local_voice
         server.workbench_origin = owner.workbench_origin
         server.studio_group_furniture = studio_group_furniture
-        server.library = BASE["Library"](BASE["default_library_roots"]())
+        server.library = BASE["Library"](BASE["default_library_roots"](), use_asset_library=USE_SHARED_ASSETS)
         server.cafe_layout_file = PATHS["save_file"]("studio")
         server.daemon_threads = True
         thread = threading.Thread(target=server.serve_forever,
@@ -872,9 +901,67 @@ class Handler(BASE["Handler"]):
     def layout_etag(data):
         return '"layout-empty"' if data is None else '"' + sha256(data).hexdigest() + '"'
 
+    def local_asset_access(self):
+        host = self.headers.get("Host", "")
+        allowed = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
+        return self.server.server_address[0] == "127.0.0.1" and self.client_address[0] == "127.0.0.1" and host in allowed
+
+    def local_asset_payload(self, *, force=False):
+        if not self.local_asset_access():
+            return {"settings": {}, "writable": False, "assets": [], "voicePacks": 0}
+        return {
+            "settings": ASSET_LIBRARY["settings"](), "writable": True,
+            "assets": ASSET_PREVIEWS.catalog(force=force), "voicePacks": len(_voice_indexes()),
+            "audioFiles": ASSET_LIBRARY.get("raw_audio_count", lambda: 0)() if force else None,
+        }
+
+    def refresh_asset_consumers(self):
+        self.server.preview_furniture = preview_furniture()
+        # Preserve previously known furniture IDs for layout validation during source changes.
+        self.server.kinds.update(row["id"] for _, row, _ in self.server.preview_furniture.values())
+        studio = getattr(self.server, "studio_server", None)
+        if studio:
+            with studio.library.lock:
+                studio.library.studio_paths = None
+
+    def handle_local_asset_post(self, route):
+        if not self.local_asset_access() or self.headers.get("X-Asset-Request") != "1" or not _asset_origin_ok(self):
+            return self.cafe_json(403, {"error": "请在本机工作台管理素材来源"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= size <= 512 * 1024:
+                return self.cafe_json(413, {"error": "请求内容过大"})
+            if route.startswith("/api/local-assets/thumbnail/"):
+                if self.headers.get_content_type() != "image/webp" or not size:
+                    return self.cafe_json(415, {"error": "请提供 WebP 预览图"})
+                ident = route.rsplit("/", 1)[-1]
+                token = parse_qs(urlsplit(self.path).query).get("v", [""])[0]
+                preview_url = ASSET_PREVIEWS.save(ident, token, self.rfile.read(size))
+                return self.cafe_json(200, {"previewUrl": preview_url})
+            if route not in {"/api/local-assets/settings", "/api/local-assets/refresh"}:
+                return self.cafe_json(404, {"error": "未知的素材管理操作"})
+            if self.headers.get_content_type() != "application/json":
+                return self.cafe_json(415, {"error": "请使用 JSON 请求"})
+            payload = json.loads(self.rfile.read(size) or b"{}")
+            if not isinstance(payload, dict) or any(
+                key in payload and not isinstance(payload[key], str) for key in ("root", "source")
+            ):
+                raise ValueError("素材目录或来源格式无效")
+            if route.endswith("/settings"):
+                ASSET_LIBRARY["configure"](payload.get("root"), payload.get("source"))
+            refresh = route.endswith("/refresh") or "root" in payload
+            result = self.local_asset_payload(force=refresh)
+            if refresh:
+                self.refresh_asset_consumers()
+            return self.cafe_json(200, result)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            return self.cafe_json(400, {"error": str(error)})
+
     def do_POST(self):
         prefix = "/api/scene-control/"
         route = urlsplit(self.path).path
+        if route.startswith("/api/local-assets/"):
+            return self.handle_local_asset_post(route)
         if route in {"/api/assets/manifest", "/api/assets/download"}:
             if not _asset_origin_ok(self):
                 return self.cafe_json(403, {"error": "来源页面未获允许"})
@@ -989,6 +1076,19 @@ class Handler(BASE["Handler"]):
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        if route == "/api/local-assets":
+            return self.cafe_json(200, self.local_asset_payload())
+        if route.startswith("/api/local-assets/"):
+            if not self.local_asset_access():
+                return self.send_error(403)
+            ident = route.rsplit("/", 1)[-1]
+            if route.startswith("/api/local-assets/model/"):
+                token = parse_qs(request.query).get("v", [""])[0]
+                return self.serve_glb(ASSET_PREVIEWS.model(ident, token))
+            if route.startswith("/api/local-assets/thumbnail/"):
+                image = ASSET_PREVIEWS.image(ident)
+                return self.serve_static_file(image, "image/webp") if image else self.send_error(404)
+            return self.send_error(404)
         if route == "/api/candidate-content":
             content = CAFE_CONTENT or BASE_ROOM_CONTENT
             return self.cafe_json(200, {key: content[key] for key in ("version","defaults","styles")})
@@ -1119,9 +1219,12 @@ class Handler(BASE["Handler"]):
             catalog_file = HERE / "furniture-catalog.json"
             localized_file = HERE / "furniture-labels.json"
             rows = BASE["read_json"](catalog_file) if catalog_file.is_file() else []
-            rows.extend({"id": catalog_id, "name": row["name"], "prefab": row["id"],
-                         "type": "Decoration", "ready": row["id"]}
-                        for _, row, catalog_id in self.server.preview_furniture.values())
+            for path, row, catalog_id in self.server.preview_furniture.values():
+                exported = {"id": catalog_id, "name": row["name"], "prefab": row["id"],
+                            "type": "Decoration", "ready": row["id"]}
+                if USE_SHARED_ASSETS and ASSET_PREVIEWS.cached(path, "furniture"):
+                    exported["previewImage"] = "/generated-furniture-preview/" + row["id"] + ".webp"
+                rows.append(exported)
             localized = BASE["read_json"](localized_file) if localized_file.is_file() else {}
             ids = {row["id"] for row in rows}
             prefabs = {row["prefab"].casefold() for row in rows}
@@ -1180,6 +1283,11 @@ class Handler(BASE["Handler"]):
             if name.endswith(".glb"):
                 path = (SEAT_ASSETS / name).resolve()
                 return self.serve_glb(path if path.is_relative_to(SEAT_ASSETS) else None)
+        if route.startswith("/generated-furniture-preview/") and route.endswith(".webp") and USE_SHARED_ASSETS:
+            token = route.rsplit("/", 1)[-1].removesuffix(".webp")
+            model = self.server.preview_furniture.get(f"/furnish/{token}.glb")
+            image = ASSET_PREVIEWS.cached(model[0], "furniture") if model else None
+            return self.serve_static_file(image, "image/webp") if image else self.send_error(404)
         if re.fullmatch(r"/furniture-previews/[A-Za-z0-9_-]+\.webp", route):
             name = route.rsplit('/', 1)[1]
             path = (HERE / "rooms" / "previews" / name).resolve()
@@ -1341,8 +1449,10 @@ if __name__ == "__main__":
     parser.add_argument("--lan-host", help=argparse.SUPPRESS)
     args=parser.parse_args()
     host=args.lan_host or "127.0.0.1"
+    USE_SHARED_ASSETS = not args.lan_host
     layout = args.layout_file.resolve() if args.layout_file else PATHS["save_file"]("cafe")
-    dependencies = [R11_SERVICE, HERE / "scene_broker.py", HERE / "scene-contract.json"]
+    dependencies = [R11_SERVICE, HERE / "scene_broker.py", HERE / "scene-contract.json",
+                    BASE["ASSET_LIBRARY_PATH"], BASE["ASSET_PREVIEW_PATH"]]
     if CAFE_CONTENT:
         dependencies.append(CANDIDATE_CONTENT)
     mode="workbench" if args.workbench else "cafe"
@@ -1363,7 +1473,7 @@ if __name__ == "__main__":
         server.layout_lock=threading.Lock()
         server.launcher_identity=identity
         server.legacy_layouts=[]
-        server.library=CatalogLibrary(BASE["default_library_roots"]())
+        server.library=CatalogLibrary(BASE["default_library_roots"](), use_asset_library=USE_SHARED_ASSETS)
         fixed_seats = {"desk", "bench"} if BASE["R09_PREVIEW"] else set()
         server.seat_kinds = fixed_seats | {
             row["id"] for row in BASE["single_seats"]()["scenes"] if not row.get("previewOnly")

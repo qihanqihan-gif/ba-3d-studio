@@ -366,7 +366,7 @@ function installSettings() {
     </div>
     <section class="stage-appearance-settings-section" aria-labelledby="stage-appearance-group-title">
       <h3 id="stage-appearance-group-title">界面外观</h3>
-      <a href="/resources/" target="_blank" rel="noopener">获取模型 ↗</a>
+      ${page==='shell'?'<a href="#assets">素材库</a>':'<a href="/resources/" target="_blank" rel="noopener">素材库 ↗</a>'}
     </section>
     <label class="stage-appearance-toggle">
       <span>BA 点击反馈 <small>按钮与图鉴卡显示短暂的蓝色涟漪。</small></span>

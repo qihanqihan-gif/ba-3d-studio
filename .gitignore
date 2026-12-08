@@ -12,6 +12,7 @@
 /assets/
 /存档/
 /saves/
+/user/
 .env*
 Thumbs.db
 Desktop.ini

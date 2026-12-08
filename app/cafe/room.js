@@ -22,6 +22,22 @@ if (parent !== window && document.referrer && new URL(document.referrer).origin 
 }
 const stage=el('stage'), map=el('map'), items=new Map();
 let scene, config, catalog, actors, kinds, selected, cast, busy=false, clock=0, playing=true, previous=0;
+let assetCatalogRefresh=null, assetRefreshPromise=null, pendingAssetRevision=0, assetRevision=0;
+function scheduleAssetRefresh(revision){
+  if(!assetCatalogRefresh){pendingAssetRevision=Math.max(pendingAssetRevision,revision);return;}
+  if(assetRefreshPromise){pendingAssetRevision=Math.max(pendingAssetRevision,revision);return;}
+  assetRefreshPromise=Promise.resolve().then(()=>assetCatalogRefresh(revision)).catch(error=>message('素材清单更新失败：'+error.message,true)).finally(()=>{
+    assetRefreshPromise=null;
+    if(pendingAssetRevision){const next=pendingAssetRevision;pendingAssetRevision=0;scheduleAssetRefresh(next);}
+  });
+}
+window.addEventListener('message',event=>{
+  if(event.source!==window.parent || event.origin!==location.origin)return;
+  const revision=Number(event.data?.revision);
+  if(event.data?.type!=='ba-asset-catalog-changed' || !Number.isInteger(revision) || revision<=0 || revision<=assetRevision)return;
+  assetRevision=revision;
+  scheduleAssetRefresh(revision);
+});
 let roomSpec, moveTarget=null, markerPoint, nextReadout=0, stageActive=true;
 let handleTarget=null, canScaleInstances=false;
 let placementDrag=null;
@@ -1096,11 +1112,14 @@ function update(time){
   if(time>=nextReadout){el('clock').textContent=time.toFixed(1)+' s';updateReadout();nextReadout=time+.1;}
   performances?.drawMarker();
 }
+let inventoryRefresh=null;
 function inventory(rows){
+  rows=[...rows];
+  document.getElementById('inventory-more')?.remove();
   const query=el('query'), found=el('found'), filter=el('inventory-filter');
   let visible=60;
   const more=document.createElement('button');more.type='button';more.textContent='显示更多家具';more.hidden=true;
-  more.style.cssText='width:100%;margin-top:7px';el('inventory').append(more);
+  more.id='inventory-more';more.style.cssText='width:100%;margin-top:7px';el('inventory').append(more);
   const sceneByPrefab=new Map();
   for(const scene of catalog.scenes){
     const key=String(scene.communityFurniture||'').toLowerCase();
@@ -1123,7 +1142,7 @@ function inventory(rows){
       choices.unshift(favorite);
     }
     const photo=photos[row.ready];
-    const preview=singleScenes.some(scene=>!scene.previewOnly)?'/furniture-previews/'+key+'.webp':photo?'/furniture-previews/'+photo+'.png':null;
+    const preview=row.previewImage??(singleScenes.some(scene=>!scene.previewOnly)?'/furniture-previews/'+key+'.webp':photo?'/furniture-previews/'+photo+'.png':null);
     const dedicatedPreview=row.independentPreview??(key==='my_event15_teapartytable' ? {
       href:'/interaction/tea',
       label:'预览三人互动',
@@ -1196,6 +1215,7 @@ function inventory(rows){
   }
   more.onclick=()=>{visible+=60;search();};
   query.oninput=()=>{visible=60;search();};filter.onchange=()=>{visible=60;search();};search();
+  inventoryRefresh=nextRows=>inventory(nextRows);
 }
 let raf=0, frameRunning=false;
 const lowRenderInterval=1000/30;
@@ -1776,7 +1796,7 @@ async function main(){
   }
   el('inventory').addEventListener('toggle',async function loadIndex(){
     if(!this.open)return;
-    try{inventory(await getJSON('/furniture-index.json'));this.removeEventListener('toggle',loadIndex);}
+    try{indexedFurniture=await getJSON('/furniture-index.json');inventory(indexedFurniture);this.removeEventListener('toggle',loadIndex);}
     catch(e){el('match').textContent=e.message;}
   });
   const inventoryPanel=el('inventory');
@@ -1801,7 +1821,32 @@ async function main(){
     return cast.playback(id)?.idle?clock:null;
   };
   // Only fetch the extended furniture index when a connected client searches it.
-  let indexedFurniture;
+  let indexedFurniture=null;
+  async function refreshAssetCatalog(){
+    const [library,latestFurniture,latestRoom]=await Promise.all([
+      getJSON('/api/r12-actors'),
+      getJSON('/furniture-index.json'),
+      getJSON(large?'/room20-config.json':'/room-config.json'),
+    ]);
+    const byId=new Map([...library.actors,...catalog.actors.filter(actor=>actor.library)].map(actor=>[actor.id,actor]));
+    actors.splice(0,actors.length,...byId.values());
+    cast.refreshModels(actors);
+    const picker=el('actor'), previous=picker.value;
+    picker.replaceChildren(new Option('空席',''),...actors.map(actor=>new Option(actor.name,actor.id)));
+    picker.value=byId.has(previous)?previous:'';
+
+    const byKind=new Map(latestRoom.decor.map(definition=>[definition.id,definition]));
+    const placed=new Set([...items.values()].map(item=>item.row.kind));
+    for(const [id] of kinds){
+      if(id.startsWith('preview-') && !byKind.has(id) && !placed.has(id))kinds.delete(id);
+    }
+    for(const [id,definition] of byKind)kinds.set(id,definition);
+    indexedFurniture=latestFurniture;
+    inventoryRefresh?.(latestFurniture);
+    controls();
+  }
+  assetCatalogRefresh=refreshAssetCatalog;
+  if(pendingAssetRevision){const revision=pendingAssetRevision;pendingAssetRevision=0;scheduleAssetRefresh(revision);}
   async function searchLibrary({kind,query='',sourceId,limit=20}){
     if(!Number.isInteger(limit) || limit<1 || limit>100)throw Error('搜索数量须为 1 至 100 的整数。');
     const normalize=value=>String(value).normalize('NFKC').toLocaleLowerCase();

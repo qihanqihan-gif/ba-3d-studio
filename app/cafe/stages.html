@@ -6,7 +6,7 @@
 header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:4px clamp(6px,3vw,46px);background:#fffefa;border-bottom:1px solid #cbd8d0}
 header strong,header nav,header nav a{white-space:nowrap}
 header nav{display:flex;justify-content:center;gap:2px}
-header .shell-tools{justify-self:end;display:flex;gap:5px;align-items:center;white-space:nowrap}.shell-tools a{padding:7px;color:#125c53;font-weight:600;text-underline-offset:3px}
+header .shell-tools{justify-self:end;display:flex;gap:5px;align-items:center;white-space:nowrap}.shell-tools a{display:inline-flex;align-items:center;min-height:36px;padding:4px 8px;color:#125c53;font-weight:600;text-decoration:none;border:1px solid #b3c6bd;border-radius:7px}.shell-tools a[aria-current=page]{background:#14645a;border-color:#14645a;color:white}
 @media(max-width:500px){header{grid-template-columns:auto minmax(0,1fr) auto;gap:3px;padding-inline:6px}header nav a{padding-inline:4px;font-size:13px}header strong{font-size:13px}header .stage-appearance-open{padding-inline:7px}}
 nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;color:#31564b;text-decoration:none;border-bottom:3px solid transparent}
 nav a[aria-current=page]{color:#125c53;border-color:#167568;font-weight:700}
@@ -20,15 +20,47 @@ html[data-ani-layout=compact] nav a{padding-inline:8px}
 @media(max-width:375px){header strong,.shell-tools a{font-size:12px}html[data-ani-layout=compact] nav a{padding-inline:3px}}
 html[data-ani-touch=true] body{height:100dvh;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
 </style></head><body data-stage-appearance-page="shell"><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
-<a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a href="/resources/" target="_blank" rel="noopener" aria-label="获取模型">获取模型</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
+<a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="frame-assets">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
 <div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
-<main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe></main>
+<main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe><iframe id="frame-assets" data-src="/resources/" referrerpolicy="origin" title="素材库" hidden></iframe></main>
 <script>
 const opening=document.getElementById('opening');
 const openingPanel=document.getElementById('opening-panel');
 const retryStudio=document.getElementById('retry-studio');
-const scenes=['studio','cafe','free']; const frames=scenes.map(id=>document.getElementById('frame-'+id));
-const studioFrame=frames[0], cafeFrame=frames[1], freeFrame=frames[2];
+const stageNames={studio:'动作室',cafe:'咖啡厅',free:'自由舞台'};
+const sections=['studio','cafe','free','assets'];
+const frames=sections.map(id=>document.getElementById('frame-'+id));
+const [studioFrame,cafeFrame,freeFrame,assetsFrame]=frames;
+const assetsLink=document.getElementById('asset-library');
+let currentSection='studio', focusStageOnReturn=false, assetRevision=0;
+function assetReturnStage(){
+  const previous=history.state?.baAssetReturn;
+  return Object.hasOwn(stageNames,previous) ? previous : 'studio';
+}
+function notifyAssetReturn(){
+  if (assetsFrame.hidden || assetsFrame.dataset.opened!=='true') return;
+  assetsFrame.contentWindow.postMessage({type:'ba-assets-return-label',label:'返回'+stageNames[assetReturnStage()]},location.origin);
+}
+function openAssets(){
+  if (currentSection==='assets') return;
+  history.pushState({...history.state,baAssetReturn:currentSection},'','#assets');
+  switchStage();
+  assetsLink.focus({preventScroll:true});
+}
+function returnFromAssets(){
+  if (currentSection!=='assets') return;
+  focusStageOnReturn=true;
+  if (Object.hasOwn(stageNames,history.state?.baAssetReturn)) history.back();
+  else location.replace('#studio');
+}
+document.addEventListener('click',event=>{
+  const link=event.target.closest('a[href="#assets"]');
+  if (!link || event.defaultPrevented || event.button!==0 ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  link.closest('dialog')?.close();
+  openAssets();
+});
 let studioAttempt,studioSerial=0;
 const demo=new URLSearchParams(location.search).get('demo');
 let pendingFreeScene,freeReady=false;
@@ -50,6 +82,13 @@ window.addEventListener('message',event=>{
       pendingFreeScene=event.data.scene;
       location.hash='free';
       deliverFreeScene();
+    } else if (event.source===assetsFrame.contentWindow && event.data?.type==='ba-assets-changed') {
+      assetRevision++;
+      for (const frame of frames) {
+        if (!frame.hidden) notifyAssetCatalog(frame);
+      }
+    } else if (event.source===assetsFrame.contentWindow && event.data?.type==='ba-assets-return') {
+      returnFromAssets();
     } else if (event.source===freeFrame.contentWindow && event.data?.type==='ba-free-stage-ready') {
       freeReady=true;
       deliverFreeScene();
@@ -68,8 +107,13 @@ function updateOpening(frame) {
   retryStudio.hidden=!failed;
   opening.textContent=failed?'动作室打开失败。':'正在打开'+frame.title+'…';
 }
+function notifyAssetCatalog(frame){
+  if (frame===assetsFrame || frame.hidden || frame.dataset.opened!=='true' || !assetRevision) return;
+  frame.contentWindow?.postMessage({type:'ba-asset-catalog-changed',revision:assetRevision},frame.dataset.appearanceOrigin||location.origin);
+}
 function notifyVisibility(frame){
   frame.contentWindow?.postMessage({type:'ba-hub-visibility',visible:!frame.hidden},frame.dataset.appearanceOrigin||location.origin);
+  notifyAssetCatalog(frame);
 }
 function finishStudio(attempt,ready){
   if(studioAttempt!==attempt)return;
@@ -121,14 +165,17 @@ for(const frame of frames){
     if(frame!==studioFrame)frame.dataset.opened='true';
     notifyVisibility(frame);
     updateOpening(frame);
+    notifyAssetReturn();
     openVictoryCatalog();
   });
 }
 function switchStage(){
-  const current=location.hash==='#cafe'?'cafe':location.hash==='#free'?'free':'studio';
-  for(const id of scenes){
-    const link=document.getElementById(id),frame=document.getElementById('frame-'+id);
-    frame.hidden=id!==current;
+  const hash=location.hash.slice(1);
+  currentSection=sections.includes(hash)?hash:'studio';
+  for(const id of sections){
+    const link=id==='assets'?assetsLink:document.getElementById(id);
+    const frame=document.getElementById('frame-'+id);
+    frame.hidden=id!==currentSection;
     notifyVisibility(frame);
     if(frame.hidden){link.removeAttribute('aria-current');continue;}
     link.setAttribute('aria-current','page');
@@ -139,6 +186,11 @@ function switchStage(){
       frame.dataset.appearanceOrigin=location.origin;
       frame.src=frame===cafeFrame && demo==='cafe' ? '/?demo=cafe' : frame.dataset.src;
     }
+  }
+  notifyAssetReturn();
+  if (focusStageOnReturn && currentSection!=='assets') {
+    focusStageOnReturn=false;
+    document.getElementById(currentSection).focus({preventScroll:true});
   }
   openVictoryCatalog();
 }

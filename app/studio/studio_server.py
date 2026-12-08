@@ -22,6 +22,11 @@ PROJECT = APP_ROOT
 
 _PATHS = runpy.run_path(str(APP_ROOT / "paths.py"))
 _asset_category = _PATHS["asset_category"]
+ASSET_LIBRARY_PATH = APP_ROOT / "asset_library.py"
+ASSET_PREVIEW_PATH = APP_ROOT / "asset_preview.py"
+ASSET_LIBRARY = runpy.run_path(str(ASSET_LIBRARY_PATH))
+ASSET_PREVIEWS = runpy.run_path(str(ASSET_PREVIEW_PATH))["AssetPreview"](
+    ASSET_LIBRARY, _PATHS["user_root"]() / "thumbnails")
 
 
 ARCHIVE = APP_ROOT / "archive"
@@ -485,7 +490,8 @@ def default_library_roots():
 
 
 class Library:
-    def __init__(self, directories):
+    def __init__(self, directories, *, use_asset_library=False):
+        self.use_asset_library = use_asset_library
         self.directories = tuple(dict.fromkeys(p.resolve(strict=True) for p in directories))
         if not all(p.is_dir() for p in self.directories):
             raise ValueError("角色库路径须为目录")
@@ -546,6 +552,41 @@ class Library:
                     local_id = alias if isinstance(alias, str) and re.fullmatch(r"local-[0-9a-f]{24}", alias) else None
                     ident = self.known.get(key) or local_id or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
                     found[ident].append(path)
+        if self.use_asset_library:
+            path_ids = {path: ident for ident, paths in found.items() for path in paths}
+            for record in ASSET_LIBRARY["scan"]():
+                if record["kind"] != "role":
+                    continue
+                path = record["path"]
+                key = path.stem.casefold()
+                metadata_key = (path.parent, key)
+                metadata = dict(self.model_labels.get(metadata_key, {}))
+                metadata.update(record.get("metadata") or {})
+                if record.get("label") and (record["label"] != path.stem or "label" not in metadata):
+                    metadata["label"] = record["label"]
+                declared = record.get("assetId") or metadata.get("id")
+                authoritative = declared if isinstance(declared, str) and re.fullmatch(r"[\w~-]{1,100}", declared) else None
+                if authoritative:
+                    metadata["id"] = authoritative
+                self.model_labels[metadata_key] = metadata
+                ident = self.known.get(key) or authoritative or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
+                # A registered version supplies its stable ID in place of legacy discovery.
+                previous = path_ids.get(path)
+                if previous is not None and previous != ident:
+                    found[previous].remove(path)
+                    if not found[previous]:
+                        del found[previous]
+                if path not in found[ident]:
+                    found[ident].append(path)
+            for ident, paths in found.items():
+                if len(paths) < 2:
+                    continue
+                try:
+                    digests = {ASSET_LIBRARY["fingerprint"](path) for path in paths}
+                    if None not in digests and len(digests) == 1:
+                        found[ident] = paths[:1]
+                except (OSError, ValueError):
+                    pass
         return found
 
     def display_identity(self, actor):
@@ -586,6 +627,11 @@ class Library:
                 icons[row["id"]] = icon
                 row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
                 return
+        if self.use_asset_library:
+            icon = ASSET_PREVIEWS.cached(path, "role")
+            if icon:
+                icons[row["id"]] = icon
+                row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
 
     def prepare_actor(self, ident, paths, files, icons, motion_files):
         actor = self.identity(ident, paths)
@@ -975,7 +1021,7 @@ if __name__ == "__main__":
         raise SystemExit(0)
     with httpd as server:
         server.launcher_identity = identity
-        server.library = Library(directories)
+        server.library = Library(directories, use_asset_library=not args.library)
         server.cafe_layout_file = args.cafe_layout_file.resolve()
         url = f"http://127.0.0.1:{server.server_port}/"
         print(url, flush=True)

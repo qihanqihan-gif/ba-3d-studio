@@ -48,6 +48,31 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     onModelsChange?.();
     return def;
   }
+  function refreshModels(nextModels) {
+    const incoming = nextModels.filter(model=>model.id.startsWith('r11:'));
+    const ids = new Set(incoming.map(model=>model.id));
+    const inUse = new Set([...live.values()].flatMap(({row,savedMotion})=>[row.model,row.motionSource,savedMotion?.motionSource]));
+    const previous = modelList.value;
+    const options = new Map([...modelList.options].map(option=>[option.value,option]));
+    sourceCache.clear();
+    for(const [id,old] of defs){
+      if(!id.startsWith('r11:') || ids.has(id))continue;
+      options.get(id)?.remove();
+      if(!inUse.has(id))defs.delete(id);
+    }
+    for(const model of incoming) {
+      const old=defs.get(model.id);
+      defs.set(model.id,model);
+      const option=options.get(model.id);
+      if(!option)modelList.add(modelOption(model));
+      else if(old?.name!==model.name || old?.sourceName!==model.sourceName || old?.icon!==model.icon)
+        option.replaceWith(modelOption(model));
+    }
+    randomActors.splice(0,randomActors.length,...incoming);
+    if([...modelList.options].some(option=>option.value===previous))modelList.value=previous;
+    modelRevision++;
+    onModelsChange?.();
+  }
   function reportModel() {
     const def=defs.get(modelList.value), s=def?.summary, report=el('import-report');
     report.hidden=!s;
@@ -968,7 +993,8 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       walking:it.walking ? {clipIndex:it.walking.clip.index,time:it.walking.time} : null,
       waiting:it.waiting ? {clipIndex:it.waiting.clip?.index ?? null,time:it.waiting.time} : null,
       details:visibleActor(it).inspect()})),
-    modelChoices:()=>[...defs.values()],
+    modelChoices:()=>[...modelList.options].map(option=>defs.get(option.value)).filter(Boolean),
+    refreshModels,
   };
 }
 

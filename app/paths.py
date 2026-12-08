@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+USER_ROOT = ROOT / "user"
 ASSET_FOLDERS = {
     "role": ("角色", "characters"),
     "furniture": ("家具", "furniture"),
@@ -22,6 +23,11 @@ def existing_or_default(parent, preferred, fallback, exists):
 
 def asset_root():
     return existing_or_default(ROOT, "素材库", "assets", Path.is_dir)
+
+
+def user_root():
+    """Player-owned metadata/thumbnails location; downloads stay in asset_root()."""
+    return USER_ROOT
 
 
 def save_root():

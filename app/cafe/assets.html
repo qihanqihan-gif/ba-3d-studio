@@ -2,7 +2,11 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>获取模型 · BA 3D Studio</title>
+<title>素材库 · BA 3D Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/asset-hub.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+<script type="module" src="/asset-hub-viewer.js"></script>
 <style>
 :root{font:16px system-ui,sans-serif;color:#163431;background:#f2f6f3;color-scheme:light}
 body{margin:0}main{max-width:740px;margin:auto;padding:22px 16px 36px}
@@ -25,9 +29,21 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
 @media(max-width:420px){.filters{grid-template-columns:minmax(0,1fr) 110px}.asset-row{gap:6px}.asset-row small{font-size:.73rem}}
 </style>
 <main>
-  <a href="/stages">返回工作台</a>
-  <h1>获取模型</h1>
-  <section aria-label="在线素材库">
+  <header class="asset-page-head">
+    <h1>素材库</h1>
+    <a id="asset-return" class="asset-return" href="/stages#studio">返回工作台</a>
+  </header>
+  <nav class="bar" aria-label="素材入口"><a href="#local-assets-title">本地目录与预览</a><a href="#online-assets">从链接下载</a></nav>
+  <section class="panel" aria-labelledby="local-assets-title">
+    <div class="panel-heading asset-source-heading"><div><h2 id="local-assets-title">选择本地素材库</h2><p class="hint">本地目录只读。下载保存在包内素材库。</p></div><button id="refresh-library" class="secondary" type="button">刷新清单</button></div>
+    <div class="source-controls"><label for="asset-path">素材库路径<input id="asset-path" type="text" placeholder="粘贴完整文件夹路径" autocomplete="off"></label><button id="mount-library" type="button">读取此素材库</button></div>
+    <p class="hint asset-source-path-hint">可粘贴本机文件夹的完整路径。留空可恢复到包内目录。</p><div id="asset-meta" class="meta" hidden><span id="asset-root" class="pill"></span><span id="asset-count" class="pill"></span></div>
+    <div class="panel-heading library-heading"><h2>本地素材清单</h2><div class="filter-row" role="group" aria-label="素材类别筛选"><button class="filter active" type="button" data-kind="all">全部 <span>0</span></button><button class="filter" type="button" data-kind="role">角色 <span>0</span></button><button class="filter" type="button" data-kind="furniture">家具 <span>0</span></button></div></div>
+    <p class="hint">角色预览自动取本人走路或待机的一帧。没有合适动作时保留模型原始姿态。</p>
+    <div class="toolbar"><div class="batch-actions"><label class="preview-parallel">并行数 <select id="preview-parallel"><option value="1">1 路</option><option value="2">2 路</option><option value="4">4 路</option></select></label><button id="trial-preview" type="button" disabled>试跑 20 个</button><button id="batch-preview" type="button" disabled>批量生成预览图</button><button id="cancel-batch" class="quiet" type="button" hidden>暂停批量</button></div><div id="batch-progress" class="progress" aria-live="polite">尚未开始</div></div><div class="track" aria-hidden="true"><span id="progress-bar"></span></div><div id="library-empty" class="empty"><strong>先读取一个素材库</strong><br><span>清单会显示角色、家具和已有预览状态。</span></div><div id="preview-grid" class="preview-grid" aria-live="polite"></div>
+    <button type="button" class="secondary" id="more-assets" hidden>显示更多</button><p id="asset-status" class="status" role="status" aria-live="polite">等待素材库</p>
+  </section>
+  <section id="online-assets" aria-label="在线素材库">
     <form id="asset-manifest-form">
       <label for="asset-manifest-source">素材库地址
         <input id="asset-manifest-source" type="url" value="https://github.com/kotonbu/BlueArchiveModels" required>
@@ -63,6 +79,8 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     </details>
   </section>
 </main>
+<section class="renderer-stage" aria-hidden="true"><model-viewer id="preview-renderer" camera-controls interaction-prompt="none" shadow-intensity="0" exposure="1" loading="eager" alt="素材预览渲染器"></model-viewer></section>
+<script type="module" src="/asset-hub.js"></script>
 <script>
 const el = id => document.getElementById(id);
 const form = el('asset-manifest-form');
@@ -168,6 +186,9 @@ form.addEventListener('submit', async event => {
   try {
     const response = await post('/api/assets/manifest', {source:input, kind:type});
     manifest = {...response, kind:type};
+    try {
+      await fetch('/api/local-assets/settings', {method:'POST', headers:{'Content-Type':'application/json','X-Asset-Request':'1'}, body:JSON.stringify({source:input})});
+    } catch (error) { console.warn('来源地址未保存', error); }
     selected.clear();
     query.value = '';
     kind.value = 'all';
@@ -214,6 +235,7 @@ start.addEventListener('click', async () => {
   } finally {
     downloading = false;
     render();
+    if (complete > 0) window.dispatchEvent(new CustomEvent('asset-download-complete'));
   }
 });
 el('source-form').addEventListener('submit', event => {

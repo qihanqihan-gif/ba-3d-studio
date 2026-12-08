@@ -27,6 +27,7 @@ let ensemble, restoreSoloPlaying = false;
 const exportModelButton = byId("exportModel");
 let victoryGroups = [];
 let refreshSerial = 0, nextPlayback = {playing:true, time:0};
+let catalogRevision = 0, requestedCatalogRevision = 0;
 let checkingStudioActor = false;
 const rejectedStudioActors = new Set();
 const alternateOutfitActors = new Set();
@@ -165,7 +166,7 @@ function selectPreferred(clips, previous) {
     || clips.find(c => c.name === "Cafe_Walk") || clips.find(c => c.kind !== "cafe") || null;
 }
 
-function fillSelectors(keepTarget, keepDonor) {
+function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
   const available = actors.filter(a => a.ready);
   const list = byId("allActors").checked ? actors : available;
   for (const menu of [targetMenu, donorMenu]) {
@@ -185,11 +186,20 @@ function fillSelectors(keepTarget, keepDonor) {
       if (actor.icon) option.dataset.icon = actor.icon;
       menu.add(option);
     }
+    const current = menu === targetMenu ? target : donor;
+    const saved = menu === targetMenu ? keepTarget : keepDonor;
+    if (keepLoaded && current && current.id === saved && !list.some(a => a.id === saved)) {
+      const retained = new Option(title(current) + " · 已在场，来源暂不可用", saved);
+      retained.disabled = true;
+      menu.add(retained);
+    }
     menu.disabled = !list.length || (emptyStudio && menu === donorMenu && !keepTarget);
   }
   if (emptyStudio) {
-    targetMenu.value = list.some(a => a.id === keepTarget) ? keepTarget : "";
-    donorMenu.value = list.some(a => a.id === keepDonor) ? keepDonor : "";
+    targetMenu.value = keepTarget || "";
+    donorMenu.value = keepDonor || "";
+    if (targetMenu.selectedIndex < 0) targetMenu.value = "";
+    if (donorMenu.selectedIndex < 0) donorMenu.value = "";
     randomActor.disabled = !available.length;
   } else {
     target = list.find(a => a.id === keepTarget) || available[0] || list[0];
@@ -707,17 +717,23 @@ function showSmallLibraryHint(count) {
   hint.hidden = count > 2;
   if (!hint.hidden) hint.textContent = parent === window
     ? "想导入更多角色？把 GLB 放进「素材库/角色」，再刷新角色库。"
-    : "想导入更多角色？点顶部「获取模型」，到社区库按需下载。";
+    : "想导入更多角色？点顶部「素材库」，下载或选择本地目录。";
 }
 
-async function refreshStudio({initial = false} = {}) {
+function refreshPendingStudioCatalog() {
+  if (!emptyStudio || !player || byId("refresh").disabled || requestedCatalogRevision >= catalogRevision) return;
+  requestedCatalogRevision = catalogRevision;
+  void refreshStudio({catalogOnly:true});
+}
+
+async function refreshStudio({initial = false, catalogOnly = false} = {}) {
   const serial = ++refreshSerial;
   const selectionBeforeRefresh = epoch;
   const saved = readResume();
   const hadTarget = target?.id || saved.target, hadDonor = donor?.id || saved.donor, previousClip = clip;
   const preference = target ? playbackState() : {playing: saved.playing !== false, time: Number(saved.time) || 0};
   byId("refresh").disabled = true;
-  retryActor.hidden = true;
+  if (!catalogOnly) retryActor.hidden = true;
   try {
     const response = await fetch("/api/studio-actors", {cache:"no-store"});
     if (!response.ok) throw Error("读取角色库失败");
@@ -730,19 +746,32 @@ async function refreshStudio({initial = false} = {}) {
     const count = actors.filter(a => a.ready).length;
     byId("inventory").textContent = "本地可选 " + count + " / " + actors.length + " 个造型";
     showSmallLibraryHint(count);
-    if (!count) byId("allActors").checked = true;
+    if (!count && !catalogOnly) byId("allActors").checked = true;
+    if (catalogOnly) {
+      fillSelectors(targetMenu.value || target?.id,donorMenu.value || donor?.id,{keepLoaded:true});
+      return;
+    }
     if (selectionBeforeRefresh !== epoch) return;
     fillSelectors(hadTarget,hadDonor);
     if (initial) reportStudioStartup("ready");
-    if (hadTarget) await selectStudio(hadTarget,hadDonor,preference,{previousClip});
-    else waitingForActor();
+    if (hadTarget && targetMenu.value && actors.some(actor => actor.id === targetMenu.value && actor.ready)) {
+      const chosenDonor = actors.some(actor => actor.id === donorMenu.value && actor.ready) ? donorMenu.value : targetMenu.value;
+      const samePair = targetMenu.value === hadTarget && chosenDonor === (hadDonor || hadTarget);
+      await selectStudio(targetMenu.value, chosenDonor, samePair ? preference : {playing: false, time: 0},
+        {previousClip: samePair ? previousClip : null});
+    } else waitingForActor();
   } catch (error) {
+    if (catalogOnly) {
+      console.warn("素材库更新后读取角色失败",error);
+      return;
+    }
     if (initial) reportStudioStartup("failed");
     byId("inventory").textContent = "读取角色库失败";
     byId("binding").textContent = "加载失败";
     message(error.message || String(error));
   } finally {
     if (serial === refreshSerial) byId("refresh").disabled = false;
+    refreshPendingStudioCatalog();
   }
 }
 
@@ -916,8 +945,16 @@ byId("zero").addEventListener("click", () => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopStudioVoice(); });
 let hubVisible = true, hubResume = false;
 window.addEventListener("message", event => {
-  if (event.source !== parent || !document.referrer || event.origin !== new URL(document.referrer).origin ||
-      event.data?.type !== "ba-hub-visibility" || hubVisible === Boolean(event.data.visible)) return;
+  if (event.source !== parent || !document.referrer || event.origin !== new URL(document.referrer).origin) return;
+  if (event.data?.type === "ba-asset-catalog-changed") {
+    const revision=event.data.revision;
+    if (Number.isSafeInteger(revision) && revision > catalogRevision) {
+      catalogRevision=revision;
+      refreshPendingStudioCatalog();
+    }
+    return;
+  }
+  if (event.data?.type !== "ba-hub-visibility" || hubVisible === Boolean(event.data.visible)) return;
   hubVisible = Boolean(event.data.visible);
   ensemble?.setVisible(hubVisible && !previewDialog?.open);
   scenes.setVisible(hubVisible);

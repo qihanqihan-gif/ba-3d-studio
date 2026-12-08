@@ -295,34 +295,39 @@ function enqueue(name, bytes, assetRef = null) {
 const libraryPicker = element('libraryPicker');
 const assetChoices = element('assetChoices');
 const assetSearch = element('assetSearch');
-let catalog = [], catalogRequest = 0;
-function filterLibrary() {
+let catalog = [], catalogRequest = 0, assetCatalogRevision = 0;
+function filterLibrary(keepId = '') {
   const term=assetSearch.value.trim().toLocaleLowerCase();
   const visible=catalog.filter(a=>(a.label+' '+a.sourceName).toLocaleLowerCase().includes(term));
   assetChoices.replaceChildren(...visible.map(a=>new Option(a.label,a.id)));
-  if (visible.length) assetChoices.selectedIndex=0;
+  if (visible.length) assetChoices.value=visible.some(a=>a.id===keepId)?keepId:visible[0].id;
   element('addChoice').disabled=!visible.length;
   element('libraryStatus').textContent=visible.length+' / '+catalog.length+' 个造型';
 }
-element('openLibrary').onclick=async()=>{
+async function readActorCatalog() {
   const request=++catalogRequest;
-  catalog=[];
-  assetSearch.value='';
-  filterLibrary();
   element('libraryStatus').textContent='正在读取角色库…';
-  libraryPicker.showModal();
   try {
-    const response=await fetch('/api/stage-actors');
+    const response=await fetch('/api/stage-actors',{cache:'no-store'});
     if (!response.ok) throw Error('角色库暂时不可用');
     const result=await response.json();
     if (request!==catalogRequest) return;
+    const current=assetChoices.value;
     catalog=result.actors;
-    filterLibrary();
+    filterLibrary(current);
   } catch(error) {
     if (request===catalogRequest) element('libraryStatus').textContent=error.message;
   }
+}
+element('openLibrary').onclick=()=>{
+  catalog=[];
+  assetSearch.value='';
+  filterLibrary();
+  libraryPicker.showModal();
+  void readActorCatalog();
 };
-assetSearch.oninput=filterLibrary;
+element('openLibrary').disabled=false;
+assetSearch.oninput=()=>filterLibrary();
 element('closeLibrary').onclick=()=>libraryPicker.close();
 element('addChoice').onclick=()=>{
   const entry=catalog.find(actor=>actor.id===assetChoices.value);
@@ -612,6 +617,14 @@ window.addEventListener('message',event=>{
   if (event.source!==window.parent || !stageParentOrigin || event.origin!==stageParentOrigin) return;
   if (event.data?.channel==='ani002:stage-appearance:v1' && event.data.kind==='preferences') {
     applyRenderPreferences(event.data.preferences);
+    return;
+  }
+  if (event.data?.type==='ba-asset-catalog-changed') {
+    const revision=event.data.revision;
+    if (Number.isSafeInteger(revision) && revision>assetCatalogRevision) {
+      assetCatalogRevision=revision;
+      if (libraryPicker.open) void readActorCatalog();
+    }
     return;
   }
   if (event.data?.type==='ba-hub-visibility') {

@@ -15,6 +15,7 @@ function surfaceModules(style, part, source, config) {
     matrix.setPosition(x, config.floorY ?? 0, z);
     node.applyMatrix4(matrix);
     node.name = style.id + '_' + part + '_' + suffix;
+    if (part === 'tile') node.userData.roomFloor = true;
     nodes.push(node);
   }
   const longPivot = cells * .6 - .3;
@@ -61,6 +62,16 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
     if (/^tile_\d+_\d+$/.test(node.name)) originals.floor.push(node);
     if (/^(back|side)_\d+$/.test(node.name) || node.name === 'corner') originals.wall.push(node);
   });
+
+  const originalColors = Object.fromEntries(['wall', 'floor'].map(kind => [kind, new Map()]));
+  for (const [kind, colors] of Object.entries(originalColors)) {
+    for (const root of originals[kind]) root.traverse(node => {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (material?.color && !colors.has(material)) colors.set(material, material.color.clone());
+      }
+    });
+  }
 
   const panel = document.createElement('details');
   panel.id = 'room-surfaces';
@@ -161,7 +172,12 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
           continue;
         }
         if (!originals[kind].length) throw Error('找不到房间内的' + labels[kind] + '模块。');
-        if (next[kind] !== 'default') {
+        if (style.palette) {
+          const names = new Set([...originalColors[kind].keys()].map(material => material.name));
+          if (Object.keys(style.palette).some(name => !names.has(name))) {
+            throw Error('找不到房间内与此配色对应的材质。');
+          }
+        } else if (next[kind] !== 'default') {
           staged[kind] = Object.entries(style.parts).map(([part, url]) =>
             acquire(part, url, style.label));
         }
@@ -183,7 +199,13 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
       }
       for (const kind of changes) {
         discard(installed[kind]);
-        for (const node of originals[kind]) node.visible = next[kind] === 'default';
+        const palette = settings[kind].get(next[kind]).palette;
+        for (const node of originals[kind]) node.visible = next[kind] === 'default' || Boolean(palette);
+        for (const [material, color] of originalColors[kind] ?? []) {
+          const tint = palette?.[material.name];
+          if (tint) material.color.set(tint);
+          else material.color.copy(color);
+        }
         installed[kind] = staged[kind];
         staged[kind] = [];
         active[kind] = next[kind];
