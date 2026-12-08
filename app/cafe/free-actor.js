@@ -1,3 +1,5 @@
+import {createSpecialRigPlayback,specialClipTime} from '/special-rig.js';
+
 // Each actor loads a separate scene and mixer through the same loader as furniture.
 // Keep array indices: two clips on one GLB can share a display name.
 export async function createFreeActor(def, world, clipIndex, loadModel, roomConfig) {
@@ -7,6 +9,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     return {index, name, duration:clip.duration, ...def.motionText?.[name]};
   });
   let action = null, selected = null;
+  let nativeRig = null;
   const offsets=new Map();
   let appliedOffset=null;
   // A battle formation can start many metres from the unit's own origin.
@@ -46,6 +49,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
   function selectClip(index) {
     if (!Number.isInteger(index) || !animations[index]) throw Error('该模型没有动作 #'+index);
     if (selected === index) return;
+    nativeRig?.wanderPose?.clear();
     if(appliedOffset)root.position.add(appliedOffset);
     action?.stop();
     selected=index;
@@ -63,6 +67,9 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
   }
   try {
     mixer.stopAllAction();
+    if (def.motionPolicy==='native-only') nativeRig=createSpecialRigPlayback(root,animations,{
+      nativeOnly:true,sourceName:def.sourceName,wanderIdleClip:def.wanderIdleClip,
+    });
     root.userData.freeActorId=def.id;
     world.add(root);
     world.updateMatrixWorld(true);
@@ -70,17 +77,22 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     let head;
     root.traverse(node=>{if(node.name.toLowerCase().replace(/[^a-z0-9]/g,'')==='bip001head') head??=node;});
     const preferred=['Cafe_Idle','Normal_Idle','Formation_Idle','Idle'];
-    const initial=clipIndex ?? preferred.map(name=>clips.find(c=>c.name===name)).find(Boolean)?.index ?? clips[0]?.index;
+    const nativeIdle=nativeRig?.idleIndex;
+    const initial=clipIndex ?? (nativeIdle>=0 ? nativeIdle : null) ??
+      preferred.map(name=>clips.find(c=>c.name===name)).find(Boolean)?.index ?? clips[0]?.index;
     if (initial != null) selectClip(initial);
     return {
-      name:def.name, root, head, clips, selectClip, dispose,
-      sample(time) {
+      name:def.name, root, head, clips, selectClip, dispose, nativeRig,
+      sample(time, step=null) {
         if (!action) return;
+        nativeRig?.wanderPose?.clear();
         const duration=animations[selected].duration;
-        action.time=duration>0 ? time%duration : 0;
+        action.time=specialClipTime(time,duration,nativeRig?.rule(selected));
         mixer.update(0);
+        if(step && selected===nativeRig?.idleIndex)nativeRig.wanderPose?.apply(step,Math.abs(world.scale.z));
       },
-      inspect:()=>({clipIndex:selected,clip:clips[selected]??null,formationOffset:appliedOffset?.toArray()??null}),
+      inspect:()=>({clipIndex:selected,clip:clips[selected]??null,formationOffset:appliedOffset?.toArray()??null,
+        ...(nativeRig && {nativePlayback:nativeRig.inspect(selected)})}),
     };
   } catch (error) {
     dispose();

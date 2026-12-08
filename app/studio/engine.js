@@ -610,6 +610,27 @@ function cachedMakePairs(source, destination) {
   return mapping;
 }
 
+function experimentalPairs(mapping, source, destination, clip) {
+  const rotations = new Map(clip.tracks.filter(track =>
+    track.name.endsWith('.quaternion') && track.getValueSize() === 4
+  ).map(track => [track.name, track.values]));
+  const isRootOrEffect = /(?:^|[_. -])(?:root|dummy|fx)(?:$|[_. -])/i;
+  const pairs = mapping.pairs.filter(({source:from,target:to}) => {
+    if (!from.node.isBone || !to.node.isBone || isRootOrEffect.test(from.name) || isRootOrEffect.test(to.name)) return false;
+    if (!source.weighted.has(from.node) || !destination.weighted.has(to.node)) return false;
+    const name = from.node.name + '.quaternion';
+    const values = rotations.get(name) ?? rotations.get(from.node.uuid + '.quaternion');
+    if (!values?.length) return false;
+    const rest = from.localQ;
+    for (let i=0;i<values.length;i+=4) {
+      const dot = rest.x*values[i] + rest.y*values[i+1] + rest.z*values[i+2] + rest.w*values[i+3];
+      if (Number.isFinite(dot) && Math.abs(dot) < 1 - EPSILON) return true;
+    }
+    return false;
+  }).map(pair => ({...pair,positionBasis:null}));
+  return {...mapping,pairs};
+}
+
 function findRecord(snapshot, names) {
   for (const name of names) {
     const canonical = canonicalBoneName(name);
@@ -1153,7 +1174,7 @@ function applyRetarget(session) {
     .getWorldQuaternion(source.scene.model.quaternion.clone()).invert();
   const targetFrame = destination.scene.target
     .getWorldQuaternion(destination.scene.model.quaternion.clone());
-  const pelvisPair = session.pairs.find(pair => pair.target.canonical === 'pelvis');
+  const pelvisPair = session.experimental ? null : session.pairs.find(pair => pair.target.canonical === 'pelvis');
 
   for (const pair of session.pairs) {
     const {source: from, target: to} = pair;
@@ -1168,7 +1189,9 @@ function applyRetarget(session) {
     }
     desired.premultiply(targetFrame);
     const parentWorld = worldRotation(parent,pair.parentQ).invert();
-    to.node.quaternion.copy(parentWorld.multiply(desired)).normalize();
+    parentWorld.multiply(desired).normalize();
+    if (session.experimental && ![parentWorld.x,parentWorld.y,parentWorld.z,parentWorld.w].every(Number.isFinite)) continue;
+    to.node.quaternion.copy(parentWorld);
     if (pair.positionBasis) {
       to.node.position.copy(pair.scratchP.copy(from.node.position).sub(from.localP)
         .applyMatrix3(pair.positionBasis).add(to.localP));
@@ -1405,9 +1428,12 @@ export class MotionPlayer {
     return true;
   }
 
-  async set(target, donor, clip, {playing = true, time = 0, onStage, onModelProgress, rootPosition = clip?.rootPosition ??
+  async set(target, donor, clip, {playing = true, time = 0, onStage, onModelProgress, extremeBorrow = false, rootPosition = clip?.rootPosition ??
     (['cafe','jointVictory'].includes(clip?.kind) ? 'source' : 'anatomical')} = {}) {
     if (!target) throw new Error('set() 缺少 target');
+    const specialPair = Boolean(clip && donor && !sameDescriptor(donor,target) &&
+      [target,donor].some(actor => actor?.motionPolicy === 'native-only'));
+    if (specialPair && !extremeBorrow) throw new Error('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容（试验）」。');
     if (!['anatomical','source'].includes(rootPosition)) throw new Error('根定位需要 anatomical 或 source');
     const token = ++this.generation;
     this._loading?.abort(new Error('已被更新的换人请求取代'));
@@ -1476,7 +1502,8 @@ export class MotionPlayer {
       let mapping = mode === 'retarget' ? cachedMakePairs(source.snapshot, destination.snapshot) : {
         pairs: [], missing: [], ambiguous: [],
       };
-      if (mode === 'retarget') {
+      let experimental = mode === 'retarget' && specialPair;
+      if (mode === 'retarget' && !experimental) {
         if (mapping.pairs.some(pair => pair.source.poseEndpoint)) {
           const tracks = new Set(info.clip.tracks.map(track => track.name));
           const usable = pair => !pair.source.poseEndpoint || tracks.has(pair.source.node.name + '.quaternion');
@@ -1489,14 +1516,25 @@ export class MotionPlayer {
         const hasPelvis = mapping.pairs.some(pair => pair.target.canonical === 'pelvis');
         const rigPairCount = mapping.pairs.filter(pair => !pair.source.poseEndpoint && !pair.target.poseEndpoint).length;
         if (!hasPelvis || rigPairCount < 3) {
-          throw new Error(`骨架可用匹配不足：${rigPairCount} 个，缺少骨盆或主体骨`);
+          if (!extremeBorrow)
+            throw new Error(`骨架可用匹配不足：${rigPairCount} 个，缺少骨盆或主体骨。可在设置开启「极限兼容」试播。`);
+          experimental = true;
         }
       }
+      if (experimental) mapping = experimentalPairs(mapping,source.snapshot,destination.snapshot,info.clip);
+      const standard = mode === 'retarget' && !experimental;
       const sourceHeight = measureHeight(source.snapshot);
       const targetHeight = measureHeight(destination.snapshot);
+      if (experimental && !mapping.pairs.length) {
+        source.scene.stopAnimation();
+        this._releaseDonor(pendingDonor.viewer);
+        pendingDonor = null;
+        source = destination;
+        action = null;
+      }
       const session = candidateSession = {
         target, donor: donor || target, info, action, clip: info?.name || null, duration: info?.duration || 0,
-        mode, playing: false, time: wrapTime(initialTime, info?.duration), loops: 0, previous: 0,
+        mode, experimental, playing: false, time: wrapTime(initialTime, info?.duration), loops: 0, previous: 0,
         source, destination, pairs: mapping.pairs, missing: mapping.missing,
         ambiguous: mapping.ambiguous, sourceHeight, targetHeight,
         heightRatio: targetHeight.value / Math.max(sourceHeight.value, EPSILON),
@@ -1506,17 +1544,17 @@ export class MotionPlayer {
       const headPair = mapping.pairs.find(pair => pair.target === destination.snapshot.head);
       session.headBinding = headPair ? {source:headPair.source.name, target:headPair.target.name,
         sourceParent:headPair.source.node.parent?.name, targetParent:headPair.target.node.parent?.name} : null;
-      session.wearable = mode === 'retarget' ? wearableTracks(destination, source, mapping.pairs, info) : null;
-      session.attachments = mode === 'retarget' ? createAttachments(session) : null;
+      session.wearable = standard ? wearableTracks(destination, source, mapping.pairs, info) : null;
+      session.attachments = standard ? createAttachments(session) : null;
       session.props = createPropController({
-        target:destination.scene, donor:source.scene, mode, clip:info?.clip, pairs:mapping.pairs,
+        target:destination.scene, donor:source.scene, mode:experimental ? 'static' : mode, clip:info?.clip, pairs:mapping.pairs,
       });
-      session.walkGrounding = shieldWalkGrounding(session);
-      if (mode === 'retarget' && session.clip === 'Cafe_Walk') {
+      session.walkGrounding = standard ? shieldWalkGrounding(session) : null;
+      if (standard && session.clip === 'Cafe_Walk') {
         session.walkSkirt = await prepareWalkSkirt(session, loading.signal);
         loading.signal.throwIfAborted();
       }
-      if(mode==='retarget'){
+      if(standard){
         const {snapshot,scene}=source;
         const legs=['l','r'].map(side=>['thigh','calf'].map(part=>mapping.pairs.find(p=>p.target.canonical===side+part)?.source));
         if(legs.flat().every(Boolean)){
@@ -1533,14 +1571,14 @@ export class MotionPlayer {
           session.seatSkirtEnabled=this.carriedSkirtEnabled;
         }
       }
-      session.gripContact = mode === 'retarget' ? createGripContact(session,time => {
+      session.gripContact = standard ? createGripContact(session,time => {
         sampleClip(source.scene, action, time);
         session.props.refreshDonorVisibility();
       }) : null;
       session.props.setDonorHalo(this.useDonorHalo);
       session.props.setMotionBagsHidden(this.motionBagsHidden);
-      session.face = mode === 'retarget' ? createFace(session) : null;
-      if (mode === 'retarget') applyRetarget(session);
+      session.face = standard ? createFace(session) : null;
+      if (mode === 'retarget' && mapping.pairs.length) applyRetarget(session);
       else updateScene(destination.scene);
       applyVisiblePose(session);
       if(this.toonEnabled)session.toon=createToon(destination.scene);
@@ -1649,9 +1687,10 @@ export class MotionPlayer {
       if (session.time > wrapped && session.playing) session.loops += 1;
       session.time = wrapped;
     } else session.time = 0;
+    if (session.experimental && !session.pairs.length) return;
     if (session.action) sampleClip(session.source.scene, session.action, session.time);
     else restoreRest(session.destination.snapshot);
-    if (session.mode === 'retarget') applyRetarget(session);
+    if (session.mode === 'retarget' && session.pairs.length) applyRetarget(session);
     applyVisiblePose(session);
     this._render();
   }
@@ -1714,6 +1753,7 @@ export class MotionPlayer {
       duration: session.duration,
       mapped: session.pairs.length,
       mode: session.mode,
+      experimental: session.experimental,
       loops: session.loops,
       target: {id: session.target.id, label: session.target.label || session.target.name || null},
       donor: {id: session.donor.id, label: session.donor.label || session.donor.name || null},
@@ -1727,7 +1767,7 @@ export class MotionPlayer {
       sourceKey: session.info?.sourceKey ?? null,
       sourceIndex: session.info?.sourceIndex ?? null,
       clipUuid: session.action?.getClip().uuid ?? null,
-      root: session.mode === 'retarget' ? (session.seatedLegs ? 'source' : session.rootPosition) : session.mode,
+      root: session.experimental ? 'stage' : session.mode === 'retarget' ? (session.seatedLegs ? 'source' : session.rootPosition) : session.mode,
       seatedLegTransfer: Boolean(session.seatedLegs),
       seatContact:session.seatWeight ?? 0,
       seatContactReason:session.seatContactReason ?? session.mode,

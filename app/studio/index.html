@@ -26,6 +26,7 @@
     <section class="preview" aria-label="实时预览">
       <div class="studio-stage-toolbar" role="group" aria-label="舞台工具">
         <button type="button" id="ensemble-open" aria-haspopup="dialog" disabled>添加合演</button>
+        <button type="button" id="studio-camera-toggle" aria-controls="studio-camera-stick" aria-expanded="false">镜头摇杆</button>
         <button type="button" id="studio-watch" aria-pressed="false" aria-controls="studio-controls">观赏模式</button>
       </div>
       <div class="scene">
@@ -33,6 +34,7 @@
         <model-viewer id="stage" camera-controls touch-action="none" interaction-prompt="none" loading="eager"
           shadow-intensity="0" exposure="0.9" environment-image="neutral" camera-orbit="0deg 83deg auto"
           alt="出镜角色的实时三维模型。触屏单指旋转、双指缩放，鼠标拖动旋转并滚轮缩放"></model-viewer>
+        <div id="studio-camera-stick" class="studio-camera-stick" hidden aria-label="镜头平移摇杆"><span></span></div>
         <div id="ensemble-overlay"></div>
         <div class="frame-controls">
           <div id="frame-options" role="group" aria-label="取景范围" hidden>
@@ -140,6 +142,7 @@
   <div id="previewFrame"></div>
 </dialog>
 <script type="module" src="/ui.js"></script>
+<script type="module" src="/camera-joystick.js"></script>
 <script type="module" src="/studio-voices.js"></script>
 <script type="module" src="/stage-appearance.js"></script>
 <script type="module">

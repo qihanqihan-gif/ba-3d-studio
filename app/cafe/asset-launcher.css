@@ -1,0 +1,53 @@
+#asset-launcher {
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 18px 20px;
+  border: 1px solid #bacdc3;
+  border-radius: 14px;
+  color: #203c3a;
+  background: #fffefa;
+  box-shadow: 0 15px 48px #203c3a3d;
+  overflow: auto;
+}
+#asset-launcher::backdrop { background: #16363270; }
+.asset-launcher-heading, .asset-launcher-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#asset-launcher h2 { margin: 0; font-size: 20px; }
+#asset-launcher h3 { margin: 0; font-size: 15px; }
+#asset-launcher section { padding: 12px 0; border-top: 1px solid #d8e3dc; }
+#asset-launcher section:first-of-type { margin-top: 10px; }
+#asset-launcher p { margin: 3px 0 0; color: #426358; overflow-wrap: anywhere; }
+#asset-launcher :is(button, select) {
+  min-height: 36px;
+  border: 1px solid #aec4ba;
+  border-radius: 7px;
+  background: #f3f8f3;
+  color: #155c53;
+  padding: 4px 9px;
+  font: inherit;
+}
+#asset-launcher button { cursor: pointer; flex-shrink: 0; }
+#asset-launcher button:hover:not(:disabled) { background: #e1efe8; }
+#asset-launcher button:disabled { opacity: .55; cursor: default; }
+#asset-launcher :focus-visible { outline: 2px solid #147568; outline-offset: 2px; }
+#asset-launcher #asset-launcher-pick:not(:disabled) { color: white; background: #125f56; border-color: #125f56; }
+#asset-launcher .asset-launcher-link {
+  min-height: 28px;
+  padding: 2px 0;
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#asset-launcher #asset-launcher-import { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-top: 7px; }
+#asset-launcher #asset-launcher-feedback { padding: 7px 9px; border-radius: 7px; background: #e9f3ec; }
+#asset-launcher #asset-launcher-feedback[data-tone='error'] { color: #8d3325; background: #faeae2; }
+@media (max-width: 480px) {
+  #asset-launcher { padding: 13px 12px; }
+  #asset-launcher :is(button, select) { min-height: 42px; }
+  #asset-launcher button.asset-launcher-link { min-height: 40px; }
+}

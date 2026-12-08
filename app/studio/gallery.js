@@ -114,7 +114,7 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
     const meta = identities.get(id);
     const label = option.dataset.label || r?.label || option.text;
     const sourceName = option.title || r?.sourceName;
-    const primaryClass = mainClass(id, meta);
+    const primaryClass = option.dataset.actorClass === 'enemy' ? 'enemy' : mainClass(id, meta);
     const url = option.dataset.icon || (r?.image ? '/gallery/' + encodeURIComponent(r.image) : '');
     const terms = searchTerms(option.value,label,sourceName,option.text,option.dataset.aliases);
     return {id:option.value, primaryClass, meta, label, sourceName, url, terms, option};

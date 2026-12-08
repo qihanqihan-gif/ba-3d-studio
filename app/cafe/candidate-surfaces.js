@@ -16,6 +16,7 @@ function surfaceModules(style, part, source, config) {
     node.applyMatrix4(matrix);
     node.name = style.id + '_' + part + '_' + suffix;
     if (part === 'tile') node.userData.roomFloor = true;
+    else node.userData.cafeWallSurface = true;
     nodes.push(node);
   }
   const longPivot = cells * .6 - .3;

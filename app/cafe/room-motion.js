@@ -20,7 +20,7 @@ class RoomMotionPlayer extends MotionPlayer {
   }
 }
 
-export async function createRoomMotion({def, source, clip, world, queueRender, time}) {
+export async function createRoomMotion({def, source, clip, world, queueRender, time, extremeBorrow}) {
   const frame=new world.constructor();
   frame.name='R12_borrowed_motion';
   frame.visible=false;
@@ -43,7 +43,7 @@ export async function createRoomMotion({def, source, clip, world, queueRender, t
     // A local summary may have been built by an older importer that supplied
     // its own label for unnamed clips. The GLB index is authoritative.
     const descriptor=source.summary ? {index:clip.index} : clip;
-    const initial=await player.set(def,source,descriptor,{playing:false,time});
+    const initial=await player.set(def,source,descriptor,{playing:false,time,extremeBorrow});
     if (initial.mode!=='retarget') throw Error('未能将这段原片重定向到出场演员。');
     // An isolated guest starts at its own stage mark. Offset the entire
     // performance once, so the actor and its equipment retain the same path.
@@ -63,7 +63,16 @@ export async function createRoomMotion({def, source, clip, world, queueRender, t
         // sampler applies the R11 pose without allocating its inspect report.
         player._pose(time);
       },
-      inspect:()=>player.inspect(),
+      inspect() {
+        const report=player.inspect?.() ?? {};
+        return {
+          ...report,
+          // Keep the café-facing contract explicit for experimental pairs,
+          // including a valid retarget with zero mapped joints.
+          experimental:Boolean(report.experimental),
+          mapped:Number.isFinite(Number(report.mapped)) ? Number(report.mapped) : 0,
+        };
+      },
     };
   } catch (error) {
     dispose();

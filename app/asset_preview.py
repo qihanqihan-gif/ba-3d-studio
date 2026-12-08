@@ -68,6 +68,7 @@ class AssetPreview:
         self._stamps: dict[str, tuple[int, int] | None] = {}
         self._hashes: dict[str, tuple[tuple[int, int], str]] = {}
         self._cache_hits: dict[str, Path] = {}
+        self._generation = 0
 
     def _source_items(self, force: bool = False) -> Iterable[dict[str, Any]]:
         value: Any = self.repository
@@ -156,6 +157,7 @@ class AssetPreview:
             records[record["id"]] = record
         with self._lock:
             self._records = records
+            generation = self._generation
         output = []
         for record in records.values():
             preview = self.cached(record["path"], record["kind"])
@@ -164,7 +166,8 @@ class AssetPreview:
             output.append({"id": record["id"], "kind": record["kind"], "label": record["label"],
                            "bytes": record["bytes"],
                            "previewUrl": f"/api/local-assets/thumbnail/{token}" if token else None,
-                           "modelUrl": f"/api/local-assets/model/{record['id']}?v={version}"})
+                           "modelUrl": f"/api/local-assets/model/{record['id']}?v={version}",
+                           "previewGeneration": generation})
         return output
 
     def model(self, asset_id: str, token: str | None = None) -> Path | None:
@@ -190,7 +193,7 @@ class AssetPreview:
                 return None
         return record["path"]
 
-    def save(self, asset_id: str, token: str, data: bytes) -> str:
+    def save(self, asset_id: str, token: str, data: bytes, generation: int | None = None) -> str | None:
         if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_IMAGE_BYTES:
             raise ValueError("thumbnail must be WebP and at most 512 KiB")
         if not _webp(bytes(data)):
@@ -214,12 +217,26 @@ class AssetPreview:
         body_hash = hashlib.sha256(bytes(data)).hexdigest()
         destination = self.cache_root / self._cache_name(source_hash, record["kind"], body_hash)
         with self._lock:
+            if generation is not None and generation != self._generation:
+                return None
             if not destination.exists():
                 temporary = destination.with_suffix(".tmp")
                 temporary.write_bytes(bytes(data))
                 os.replace(temporary, destination)
             self._cache_hits[_key(record["path"])] = destination
         return f"/api/local-assets/thumbnail/{destination.name}"
+
+    def clear(self) -> int:
+        """Delete only previews created by this cache, including old preview versions."""
+        with self._lock:
+            self._generation += 1
+            self._cache_hits.clear()
+            removed = 0
+            for path in self.cache_root.glob("*.webp"):
+                if _SAFE_TOKEN.fullmatch(path.name) and not path.is_symlink() and path.is_file():
+                    path.unlink(missing_ok=True)
+                    removed += 1
+            return removed
 
     def image(self, token: str) -> Path | None:
         name = Path(str(token)).name

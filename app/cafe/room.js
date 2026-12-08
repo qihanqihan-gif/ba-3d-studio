@@ -2,14 +2,16 @@ import { createLocalId } from '/shared/device-input.js';
 import {measureFootprint,corners,placeOnFloor,centerOf,placedPoint,levelOnFloor,horizontalSize,verticalSize} from './cafe-placement.js';
 import {createGalleryPicker} from './gallery.js';
 import {setTargetsVisible} from './room-visibility.js';
+import {createRoomWallOpenings} from './room-wall-openings.js';
 import {createRacingRoomGroup,installRacingRoomPanel,racingRoles} from './room-racing.js';
 import {createPairedFurniture,installPairedFurniturePanel} from './room-paired-furniture.js';
 import {createCandidatePlacement} from './candidate-placement.js';
 import {createCandidateWander} from './candidate-wander.js';
 import {readGlobal,writeGlobal} from './global-settings.js';
 let placeHandles, candidatePlacement, candidateWander, placeCatalogFurniture;
-let placementConflict=null;
-let readCamera, frameRoom, panStage, applyCamera, bindPanKeys, setCameraLimit, constrainCameraTarget, bindCameraPanBounds;
+let placementConflict=null, wanderRequested=false, layoutWalkers=null;
+const wanderOverrides=new Map();
+let readCamera, frameRoom, panStage, applyCamera, bindPanKeys, bindCameraJoystick, setCameraLimit, constrainCameraTarget, bindCameraPanBounds;
 
 const el = id => document.getElementById(id);
 if (parent !== window && document.referrer && new URL(document.referrer).origin === location.origin) {
@@ -59,7 +61,7 @@ let planWalk, walk=null;
 let autoSeat=null;
 const visitors=new Set(), manualActors=new Set();
 let visitDirty=false,autoWork=null,manualQueued=false,motionBusy=false,performances;
-let racingPanel,pairedPanel,roomSurfaces;
+let racingPanel,pairedPanel,roomSurfaces,wallOpenings;
 let layoutRevision=0,savedLayoutRevision=0,transferringLayout=false;
 let objectOptions;
 
@@ -249,7 +251,7 @@ function isWallItem(row){
 }
 function wallSide(row){return row.yaw===90?'left':'right';}
 function onWall(row,side){
-  const f=config.floor, inset=.008;
+  const f=config.floor, inset=kinds.get(row.kind)?.wallMount?0:.008;
   return side==='left'
     ? {...row,z:f.minZ+inset,yaw:90,pitch:0,roll:0}
     : {...row,x:f.maxX-inset,yaw:0,pitch:0,roll:0};
@@ -377,9 +379,11 @@ async function prepare(row, instanceModel){
         }
       });
     }
-    const footprint=group ? group.footprint : measureFootprint(child.model,world);
+    const footprint=cfg.wallMount?.footprint ?? (group ? group.footprint : measureFootprint(child.model,world));
     if(!footprint)throw Error('该家具没有可用的地面轮廓');
-    return {world,group,row,footprint,seatStart:clock-(row.seatTime??0),dispose(){group?.dispose();child?.releaseLoader();world.removeFromParent();}};
+    const wallOpening=cfg.wallMount?wallOpenings.attach(world):null;
+    return {world,group,row,footprint,wallOpening,seatStart:clock-(row.seatTime??0),
+      dispose(){wallOpening?.dispose();group?.dispose();child?.releaseLoader();world.removeFromParent();}};
   }catch(error){group?.dispose();child?.releaseLoader();world.removeFromParent();throw error;}
 }
 function setFurnitureVisibility(it,visible){
@@ -422,6 +426,7 @@ async function install(row, search=false, instanceModel=null,focus=true,beforeCo
     position(it);
   }catch(error){it.dispose();throw error;}
   items.get(row.id)?.dispose();items.set(row.id,it);
+  if(it.wallOpening)wallOpenings.refresh(items.values());
   if(focus){cast?.deselect();selected=row.id;}
   navigationChanged();requestTick();
 }
@@ -584,10 +589,20 @@ async function walkToSeat(it,id,planned){
 function cancelWalk(){
   if(walk && !walk.done){walk.done=true;walk.resolve(false);}
 }
+function actorWantsToWander(id){
+  const mode=wanderOverrides.get(id);
+  if(mode)return mode==='wander';
+  return wanderRequested && (!layoutWalkers || layoutWalkers.has(id));
+}
+function syncWandering(){
+  const enabled=wanderRequested || [...wanderOverrides.values()].includes('wander');
+  candidateWander?.setEnabled(enabled && !visitors.size && !autoWork);
+}
 function finishSeatChoice(id){
   cast.endSeatWait(id);
   visitors.delete(id);
   if(autoSeat?.actorId===id)autoSeat=null;
+  syncWandering();
 }
 async function manualActor(id){
   candidateWander?.interrupt(id);
@@ -649,7 +664,7 @@ function checkAutoSeat(){
       else cast.startSeatWait(id);
     }catch(error){finishSeatChoice(id);throw error;}
   }).finally(()=>{
-    autoWork=null;autoSeat=null;autoSeatControls();navigationChanged();
+    autoWork=null;autoSeat=null;syncWandering();autoSeatControls();navigationChanged();
   });
 }
 function canInterruptWalk(){return autoSeat?.phase==='walking' && walk && !walk.done;}
@@ -964,6 +979,27 @@ function bindTransformPanel(){
   return refresh;
 }
 const syncTransformPanel=bindTransformPanel();
+const actorWanderMode=el('actor-wander-mode'), actorWanderHint=el('actor-wander-hint');
+const actorWanderOption=actorWanderMode.querySelector('option[value="wander"]');
+function updateActorWanderHint(actor,state){
+  const mode=wanderOverrides.get(actor.id);
+  let text;
+  if(actor.seatId)text='正在家具席位上，离席后应用空闲行为。';
+  else if(!cast.supportsWandering(actor.id))text='此造型没有可用的走动动作。';
+  else if(!actorWantsToWander(actor.id)){
+    if(mode==='idle')text='空闲时留在原地。';
+    else if(layoutWalkers && !layoutWalkers.has(actor.id))text='当前存档默认留在原地，可为此人开启自动走动。';
+    else text='按房间设置，空闲时留在原地。';
+  }
+  else if(state.waiting || state.walkKind==='seat')text='结束找座后可自动走动。';
+  else if(!playing || !actor.playing)text='已开启自动走动，恢复播放后生效。';
+  else if(state.walkKind==='wander')text='正在随机走动。';
+  else if(!levelOnFloor(actor))text='落地摆正后可走动。';
+  else if(!state.idle || cast.performance(actor.id) || manualActors.has(actor.id))text='回到本人待机后可自动走动。';
+  else if(visitors.size || autoWork)text='找座结束后可自动走动。';
+  else text='已开启自动走动，等待路线或轮候。';
+  if(actorWanderHint.textContent!==text)actorWanderHint.textContent=text;
+}
 function updateReadout(){
   const actor=cast?.current(), it=actor?.seatId?items.get(actor.seatId):items.get(selected);
   if(it?.group)el('seat-clock').textContent=(playing?(it.row.seatPaused?'已暂停':'播放中'):'全场已暂停')+' · '+seatTime(it).toFixed(1)+' 秒';
@@ -971,6 +1007,7 @@ function updateReadout(){
   pairedPanel?.updateTime();
   if(!actor)return;
   const state=cast.playback(actor.id);
+  updateActorWanderHint(actor,state);
   if(actor.seatId){
     const where=kinds.get(it?.row.kind)?.name??'家具';
     el('actor-state').textContent=it?.group?'在「'+where+'」出演 · '+el('seat-clock').textContent+
@@ -978,7 +1015,8 @@ function updateReadout(){
   }else{
     const time=state.duration>0?state.time%state.duration:state.time;
     const status=playing?state.state:'全场已暂停 · '+(state.state==='个人已暂停'?'此人也已暂停':'等待全场继续');
-    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.clip||'无动作')+' · '+time.toFixed(1)+' 秒';
+    const trial=state.experimental ? ' · 极限兼容 '+state.mapped+' 个骨骼' : '';
+    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.clip||'无动作')+' · '+time.toFixed(1)+' 秒'+trial;
   }
 }
 function draw(){
@@ -1039,6 +1077,12 @@ function controls(){
   const current=actor?'actor:'+actor.id:selected?'item:'+selected:'';
   if(list.value!==current)list.value=current;
   const locked=motionBusy || (busy&&!canInterruptWalk());
+  actorWanderMode.disabled=!actor || locked;
+  actorWanderOption.disabled=Boolean(actor && !cast.supportsWandering(actor.id));
+  if(actor){
+    const mode=wanderOverrides.get(actor.id)??'inherit';
+    if(actorWanderMode.value!==mode)actorWanderMode.value=mode;
+  }
   list.disabled=locked||list.length<2;
   el('actor-context').hidden=!actor;el('object-empty').hidden=Boolean(actor||items.has(selected));
   el('editor').hidden=!items.has(selected);
@@ -1068,7 +1112,8 @@ function controls(){
   const swap=el('swap-actor'), state=actor && cast.playback(actor.id);
   swap.hidden=!actor;
   const unavailable=actor?.seatId ? '退席后可更换这位角色。'
-    : ['走向席位','等座待机'].includes(state?.state) ? '结束找座后可更换这位角色。' : '';
+    : state?.walkKind==='wander' ? '暂停此人后可更换这位角色。'
+    : (state?.walkKind==='seat' || state?.waiting) ? '结束找座后可更换这位角色。' : '';
   swap.disabled=locked || !actor || Boolean(unavailable);
   const feedback=el('cast-feedback');
   feedback.textContent=[full?'演员已满 '+limit+' 位。':'',unavailable].filter(Boolean).join(' ');
@@ -1272,16 +1317,19 @@ async function main(){
   document.title='咖啡厅排演 · BA 3D Studio';
   let note='';
   const draftKey='r12-enlarged-layout', draft=sessionStorage.getItem(draftKey);
-  const demoCafe=new URLSearchParams(location.search).get('demo')==='cafe';
+  const layoutParams=new URLSearchParams(location.search);
+  const layoutName=layoutParams.get('layout')??'';
+  const demoCafe=!layoutName && layoutParams.get('demo')==='cafe';
+  const layoutEndpoint=layoutName?'/api/r12-layouts/'+encodeURIComponent(layoutName):'/api/r12-layout';
   const readLayout=async()=>{
     if(draft){
       const stored=JSON.parse(draft);
       return {saved:stored.layout??stored, recovering:false, tag:stored.tag??null, draftNeedsCopy:!stored.layout||stored.exportOnly===true,imported:stored.imported===true};
     }
     if(demoCafe)return {saved:await getJSON('/presets/cafe.json'),recovering:false,tag:null,draftNeedsCopy:true,imported:true};
-    const res=await fetch('/api/r12-layout');
-    if(res.status===422)return {saved:null,recovering:true};
-    if(!res.ok)throw Error('无法读取 /api/r12-layout（'+res.status+'）');
+    const res=await fetch(layoutEndpoint);
+    if(res.status===422 || (layoutName && res.status===404))return {saved:null,recovering:true};
+    if(!res.ok)throw Error('无法读取咖啡厅存档（'+res.status+'）');
     return {saved:await res.json(),recovering:false,tag:res.headers.get('ETag')};
   };
   const [serverInfo,{saved,recovering,tag,draftNeedsCopy,imported}]=await Promise.all([getJSON('/api/r12'),readLayout()]);
@@ -1297,7 +1345,10 @@ async function main(){
     document.querySelector('header').after(hint);
     save.setAttribute('aria-describedby',hint.id);
   }
-  if(recovering)offerLayoutCopy('原布局读不出来，已打开空房。可以继续布置并导出 JSON 副本，原存档仍保留。');
+  const activeLayoutName=el('active-layout-name');
+  activeLayoutName.textContent=demoCafe?'演示 · 咖啡厅热闹全景':layoutName||'默认咖啡厅';
+  activeLayoutName.hidden=false;
+  if(recovering)offerLayoutCopy('这份存档暂时读不出来，已打开空房。可从「布局存档」切换，或导出当前房间的 JSON 副本。');
   if(draftNeedsCopy)offerLayoutCopy(imported?'当前是布局预览，可以导出 JSON 副本。':'这份扩建草稿可以导出布局副本。');
   if(!serverInfo.roomTransport)throw Error('这个地址仍在运行旧版服务。请从新版「打开双入口」进入。');
   canScaleInstances=Boolean(serverInfo.spatialHandles);
@@ -1305,6 +1356,8 @@ async function main(){
   const large=roomSpec==='display-20x20';
   message('正在打开墙地与当前布局…',false,true);
   const initial=saved??{items:[],actors:[]};
+  layoutWalkers=Array.isArray(initial.wanderActors)?new Set(initial.wanderActors):null;
+  for(const [id,mode] of Object.entries(initial.wanderOverrides??{}))wanderOverrides.set(id,mode);
   const oldLamp=initial.surfaces?.wallHangings?.find(row=>row.id==='my_ariussummer_01_wallacc_01');
   if(oldLamp?.anchor){
     const {x,y,z,scale=1}=oldLamp.anchor;
@@ -1316,15 +1369,16 @@ async function main(){
     getJSON(large?'/room20-config.json':'/room-config.json'),getJSON('/catalog.json'),getJSON('/api/r12-actors'),getJSON('/api/candidate-content'),
     customElements.whenDefined('model-viewer').then(()=>open(stage,large?'/room20.glb':'/room.glb','墙地')),
   ]);
-  ({cameraPose:readCamera,frameRoom,panCamera:panStage,restoreCamera:applyCamera,bindPanKeys,setRoomCameraLimit:setCameraLimit,
+  ({cameraPose:readCamera,frameRoom,panCamera:panStage,restoreCamera:applyCamera,bindPanKeys,bindCameraJoystick,setRoomCameraLimit:setCameraLimit,
     constrainCameraTarget,bindCameraPanBounds}=camera);
   ({planWalk}=path);
   config=room;catalog=furniture;actors=library.actors;scene=loadedScene;
   candidatePlacement=createCandidatePlacement({scene,config});
+  wallOpenings=createRoomWallOpenings(scene.model);
   try{
     const {setupRoomSurfaces}=await import('./candidate-surfaces.js');
     roomSurfaces=setupRoomSurfaces({stage,scene,config,loadModel,saved:initial.surfaces,message,content,onEdit:markLayoutEdited,
-      changed:()=>{scene.queueRender();requestTick();}});
+      changed:()=>{wallOpenings.refresh(items.values());scene.queueRender();requestTick();}});
     await roomSurfaces.ready;
   }catch(error){note+='房间外观恢复失败，保存布局时会保留原外观。'+error.message+' ';}
   const gallery=createGalleryPicker({id:'actor-gallery',inputId:'actor-query',gridId:'actor-cards'});
@@ -1336,7 +1390,7 @@ async function main(){
   kinds=new Map([...(config.decor??[]),...catalog.scenes.filter(scene=>!scene.previewOnly)].map(s=>[s.id,s]));
   frame();
   bindCameraPanBounds(stage,config);
-  if(initial.camera && (demoCafe || imported || readGlobal().keepCamera))restoreCamera(constrainCameraTarget(initial.camera,config));
+  if(initial.camera && (demoCafe || layoutName || imported || readGlobal().keepCamera))restoreCamera(constrainCameraTarget(initial.camera,config));
   const f=config.floor;map.height=Math.round(map.width*(f.maxZ-f.minZ)/(f.maxX-f.minX));
   el('actor').add(new Option('空席',''));for(const a of actors)el('actor').add(new Option(a.name,a.id));
   let furnitureLoadFailed=false;
@@ -1349,6 +1403,11 @@ async function main(){
       note+='载入'+(kinds.get(row.kind)?.name??row.kind)+'失败。'+e.message+' ';
     }
   }
+  const rejoinWandering=id=>{
+    if(!cast.playback(id)?.idle || cast.performance(id))return;
+    manualActors.delete(id);
+    candidateWander.release(id);
+  };
   cast=setupCast({stage,scene,models:actors,config,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
     onPlacementChange:(id,before,after)=>recordPlacementEdit('actor',id,before,after),
     onLayoutEdit:markLayoutEdited,
@@ -1358,10 +1417,16 @@ async function main(){
       if(row.seatId)await leaveSeat(items.get(row.seatId),null,row.id);
       finishSeatChoice(row.id);
       manualActors.delete(row.id);
+      wanderOverrides.delete(row.id);
+      syncWandering();
       cue('actor-pause',row.id,null,'removed');
     },
-    onClipStarted(id,name){if(name)cue(/^cafe_reaction(?:$|_)/i.test(name)?'cafe-reaction':'actor-action',id,null,null,name);},
+    onClipStarted(id,name){
+      rejoinWandering(id);
+      if(name)cue(/^cafe_reaction(?:$|_)/i.test(name)?'cafe-reaction':'actor-action',id,null,null,name);
+    },
     onActorPaused(id){cue('actor-pause',id,null);},
+    onActorResumed:rejoinWandering,
     onRelink:restoreSeats,
     reservedSeat:id=>[...items.values()].find(it=>occupiedActors(it.row).includes(id))?.row.id??null,
     canShareSeat:(seat,id)=>Object.values(explicitSeats(items.get(seat)?.row??{})??{}).includes(id),
@@ -1375,12 +1440,14 @@ async function main(){
     return seedState/4294967296;
   };
   candidateWander=createCandidateWander({cast,walkContext,planWalk,requestTick,random,
-    eligible:id=>!manualActors.has(id)&&!visitors.has(id)&&walk?.actorId!==id
+    eligible:id=>actorWantsToWander(id)&&!manualActors.has(id)&&!visitors.has(id)&&walk?.actorId!==id
   });
   busy=true;
   if(initial.actors?.length)message('正在恢复场上的演员和席位…',false,true);
   const failures=await cast.restore(initial.actors??[]);
-  failures.push(...await restoreSeats());
+  const seatFailures=await restoreSeats();
+  failures.push(...seatFailures);
+  const partialLayout=furnitureLoadFailed || seatFailures.length>0;
   racingPanel=installRacingRoomPanel({editor:el('editor'),selected:()=>items.get(selected),
     clock:seatTime,cast,action,occupy:assignGroupSeats,leave:leaveSeat,pause:setSeatPlaying});
   pairedPanel=installPairedFurniturePanel({editor:el('editor'),selected:()=>items.get(selected),
@@ -1404,10 +1471,13 @@ async function main(){
     try {localStorage.setItem(speedKey,cameraSpeed.value);} catch {}
   };
   bindPanKeys(stage,config.step,{readSpeed:()=>panSpeed,roomConfig:config,scene});
-  if(furnitureLoadFailed){
+  bindCameraJoystick(stage,{readSpeed:()=>panSpeed,roomConfig:config,scene,
+    toggle:el('camera-stick-toggle'),pad:el('camera-stick'),knob:el('camera-stick-knob')});
+  if(partialLayout){
     if(!exportOnly){
       exportOnly=true;
-      offerLayoutCopy('有家具暂时无法载入，原存档已保留。恢复素材后可重试咖啡厅，也可导出当前画面的布局副本。');
+      const missing=furnitureLoadFailed?(seatFailures.length?'家具和席位':'家具'):'席位';
+      offerLayoutCopy('部分'+missing+'暂时无法恢复，原存档已保留。恢复素材后可重试咖啡厅，也可导出当前画面的布局副本。');
       retryRoom.hidden=false;
       retryRoom.onclick=()=>{
         if(layoutRevision!==savedLayoutRevision &&
@@ -1416,7 +1486,7 @@ async function main(){
         location.reload();
       };
     }
-    note+='布局副本只包含当前载入的家具。';
+    note+='布局副本只包含当前已恢复的家具和席位。';
   }
   const selectItem=id=>{cast.deselect();selected=items.has(id)?id:null;controls();};
   const expand=open=>{
@@ -1481,6 +1551,9 @@ async function main(){
     else if(document.referrer)parent.postMessage({channel:'ani002:stage-appearance:v1',kind:'open-room-settings'},new URL(document.referrer).origin);
   };
   el('cast-limit').addEventListener('change',controls);
+  window.addEventListener('ani002:global-applied',({detail})=>{
+    if(typeof detail.castLimit==='string')controls();
+  });
   el('cast-gallery-open').onclick=event=>gallery.open(models,{title:'选择待添加的造型',trigger:event.currentTarget,focusAfterSelect:el('cast-add')});
   el('motion-gallery-open').onclick=event=>{
     const source=el('motion-source'), trigger=event.currentTarget;
@@ -1536,7 +1609,7 @@ async function main(){
       if(row.occupant){cast.setSeat(row.occupant,null);cue('seat-leave',row.occupant,row.id,'replaced');}
       cast.setSeat(id,row.id);cue('seat-enter',id,row.id);
     }});
-  bindRoomPicking({stage,scene,objects:()=>[
+  bindRoomPicking({stage,scene,visibleHit:wallOpenings.visibleHit,objects:()=>[
     ...cast.sceneRoots().map(a=>({...a,type:'actor'})),
     ...[...items.values()].map(it=>({type:'item',id:it.row.id,root:it.world}))],onPick:pick,
     placing:()=>Boolean(moveTarget),onFloor(point){
@@ -1544,29 +1617,53 @@ async function main(){
       if(!point){message('请点房间里露出的地板。',true);return;}
       if(moveSelected({x:snap(point.x),z:snap(point.z)})){setMoveMode(null);message('已移到所选地格。');}
     }});
+  actorWanderMode.onchange=()=>{
+    const actor=cast.current(), mode=actorWanderMode.value;
+    if(!actor || (mode==='wander' && !cast.supportsWandering(actor.id)))return;
+    if(mode==='inherit')wanderOverrides.delete(actor.id);
+    else wanderOverrides.set(actor.id,mode);
+    if(!actorWantsToWander(actor.id))candidateWander.interrupt(actor.id);
+    else manualActors.delete(actor.id);
+    candidateWander.release(actor.id);
+    syncWandering();
+    if(mode==='wander')candidateWander.prioritize(actor.id);
+    markLayoutEdited();
+    controls();
+  };
   const wanderButton=document.createElement('button');
   wanderButton.type='button';wanderButton.id='candidate-wander';
   function setWandering(on){
-    candidateWander.setEnabled(on);
-    wanderButton.textContent=on?'停止随机走动':'学生随机走动';
+    wanderRequested=on;
+    syncWandering();
+    wanderButton.textContent=on?'默认走动：开':'默认走动：关';
     wanderButton.setAttribute('aria-pressed',String(on));
   }
-  setWandering(demoCafe || readGlobal().wander);
+  if(layoutWalkers){
+    wanderButton.dataset.layoutScope='true';
+    const scope=document.createElement('span');
+    scope.className='hint';
+    scope.textContent='可逐人设置空闲行为';
+    activeLayoutName.after(scope);
+  }
+  setWandering(layoutWalkers?initial.wanderOnOpen!==false:readGlobal().wander);
   window.addEventListener('ani002:global-applied',({detail})=>{
-    if(demoCafe || typeof detail.wander!=='boolean' || detail.wander===candidateWander.inspect().enabled)return;
-    if(detail.wander && visitors.size)el('auto-seat-cancel').click();
+    if(layoutWalkers || typeof detail.wander!=='boolean' || detail.wander===wanderRequested)return;
     setWandering(detail.wander);
   });
   wanderButton.onclick=()=>{
-    const on=wanderButton.getAttribute('aria-pressed')!=='true';
-    if(on&&autoWork){message('请先结束正在进行的找座。',true);return;}
-    if(on && visitors.size)el('auto-seat-cancel').click();
+    const on=!wanderRequested;
     setWandering(on);
-    if(!demoCafe)writeGlobal('wander',on);
-    message(on?'空闲学生会在房间里走动。':'已停止学生随机走动。');
+    if(layoutWalkers)markLayoutEdited();
+    else writeGlobal('wander',on);
+    message(on?'已开启房间默认走动。':'已关闭房间默认走动。单独设置的角色仍按自己的选择。');
+    updateReadout();
   };
   el('visit').after(wanderButton);
-  el('visit').onclick=()=>{setWandering(false);writeGlobal('wander',false);startVisitors();};
+  el('visit').onclick=()=>{
+    candidateWander.setEnabled(false);
+    startVisitors();
+    syncWandering();
+  };
   el('auto-seat-cancel').onclick=()=>{
     for(const id of [...visitors])finishSeatChoice(id);
     if(walk && autoWork)cancelWalk();
@@ -1611,6 +1708,7 @@ async function main(){
   el('remove').onclick=()=>{if(busy)return;const it=items.get(selected);if(!it)return;
     undoPlacements.delete(placementKey('item',selected));
     it.dispose();items.delete(selected);
+    if(it.wallOpening)wallOpenings.refresh(items.values());
     markLayoutEdited();
     for(const id of occupiedActors(it.row))if(cast.seatCandidate(id)){
       cast.setSeat(id,null);manualActors.delete(id);cue('seat-leave',id,it.row.id,'removed');
@@ -1647,6 +1745,7 @@ async function main(){
     if(busy||motionBusy)return;
     const it=items.get(selected);if(!it)return;
     it.row.hidden=!it.row.hidden;setFurnitureVisibility(it,!it.row.hidden);
+    if(it.wallOpening)wallOpenings.refresh(items.values());
     markLayoutEdited();
     controls();scene.queueRender();navigationChanged();
     message(it.row.hidden?'已隐藏该家具实例；仍可从对象列表恢复。':'已恢复该家具实例。');
@@ -1694,7 +1793,13 @@ async function main(){
     if(dir&&row){e.preventDefault();moveSelected({x:snap(row.x+dir[0]*config.step),z:snap(row.z+dir[1]*config.step)});}};
   const snapshot=()=>{
     const surfaces=roomSurfaces?.save()??initial.surfaces;
-    return {version:12,roomSpec,scenePaused:!playing,camera:cameraPose(),actors:cast.save(),
+    const savedActors=cast.save();
+    const savedWanderOverrides=Object.fromEntries(savedActors
+      .filter(actor=>wanderOverrides.has(actor.id)).map(actor=>[actor.id,wanderOverrides.get(actor.id)]));
+    return {version:12,roomSpec,scenePaused:!playing,camera:cameraPose(),actors:savedActors,
+      ...(layoutWalkers?{wanderActors:savedActors.filter(a=>layoutWalkers.has(a.id)).map(a=>a.id),
+        wanderOnOpen:wanderRequested}:{}),
+      ...(Object.keys(savedWanderOverrides).length?{wanderOverrides:savedWanderOverrides}:{}),
       ...(surfaces?{surfaces}:{}),
       items:[...items.values()].map(it=>it.group?{...it.row,seatTime:seatTime(it)}:{...it.row})};
   };
@@ -1707,7 +1812,85 @@ async function main(){
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     message('已导出咖啡厅布局。');
   }
-  const layoutFile=el('layout-file');
+  const layoutFile=el('layout-file'), layoutLibrary=el('layout-library');
+  const layoutStatus=el('layout-library-status'), layoutForm=el('layout-slot-create');
+  const layoutOpener=el('open-layout-library');
+  function navigateLayout(name,{confirmEdits=true}={}) {
+    if(confirmEdits && layoutRevision!==savedLayoutRevision &&
+      !confirm('切换存档会离开当前未保存的摆位。继续吗？'))return;
+    const url=new URL(location.href);
+    url.searchParams.delete('demo');
+    if(name)url.searchParams.set('layout',name);
+    else url.searchParams.delete('layout');
+    sessionStorage.removeItem(draftKey);
+    if(parent!==window && document.referrer && new URL(document.referrer).origin===location.origin)
+      parent.postMessage({type:'ba-cafe-layout-selection',name},location.origin);
+    transferringLayout=layoutRevision!==savedLayoutRevision;
+    if(url.href===location.href)location.reload();
+    else location.replace(url.href);
+  }
+  function addLayoutOption(list,name,label) {
+    const entry=document.createElement('li'), button=document.createElement('button');
+    const title=document.createElement('span'), status=document.createElement('small');
+    const active=!demoCafe && !draftNeedsCopy && !recovering && name===layoutName;
+    button.type='button';
+    title.textContent=label;
+    status.textContent=active?'当前':'打开';
+    if(active) {
+      button.setAttribute('aria-current','true');
+      button.disabled=true;
+    }
+    button.append(title,status);
+    button.onclick=()=>navigateLayout(name);
+    entry.append(button);
+    list.append(entry);
+  }
+  async function showLibrary() {
+    const list=el('layout-slot-list');
+    list.replaceChildren();
+    addLayoutOption(list,'','默认咖啡厅');
+    layoutStatus.textContent='正在读取存档…';
+    if(!layoutLibrary.open)layoutLibrary.showModal();
+    try {
+      const {layouts}=await getJSON('/api/r12-layouts');
+      for(const {name} of layouts)addLayoutOption(list,name,name);
+      layoutStatus.textContent=layouts.length?'':'还没有命名存档。';
+    } catch(error) {
+      layoutStatus.textContent='无法读取命名存档。关闭后可重新打开重试。';
+    }
+  }
+  layoutOpener.disabled=false;
+  layoutOpener.onclick=showLibrary;
+  el('layout-library-close').onclick=()=>layoutLibrary.close();
+  layoutLibrary.addEventListener('close',()=>layoutOpener.focus({preventScroll:true}));
+  el('layout-library-import').onclick=()=>layoutFile.click();
+  el('layout-library-export').onclick=()=>el('layout-export').click();
+  layoutForm.hidden=partialLayout || recovering;
+  layoutForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const name=el('layout-slot-name').value.trim();
+    const submit=layoutForm.querySelector('button');
+    if(!name || submit.disabled || busy)return;
+    submit.disabled=true;
+    layoutStatus.textContent='正在保存新存档…';
+    try {
+      await roomSurfaces?.whenSettled();
+      const revision=layoutRevision;
+      const response=await fetch('/api/r12-layouts',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name,layout:snapshot()})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error||'新存档保存失败。');
+      if(revision===layoutRevision)navigateLayout(result.name??name,{confirmEdits:false});
+      else {
+        await showLibrary();
+        layoutStatus.textContent='新存档已保存。之后的改动仍在当前画面。';
+      }
+    } catch(error) {
+      layoutStatus.textContent=error.message;
+    } finally {
+      submit.disabled=false;
+    }
+  });
   el('layout-open').onclick=()=>layoutFile.click();
   el('layout-export').onclick=()=>action(async()=>{
     await roomSurfaces?.whenSettled();
@@ -1759,7 +1942,7 @@ async function main(){
       throw Error('当前服务可以预览。保存本机供体的借播布局需要新版咖啡厅服务。');
     const headers={'Content-Type':'application/json'};
     if(layoutTag)headers['If-Match']=layoutTag;
-    const res=await fetch('/api/r12-layout',{method:'PUT',headers,body:JSON.stringify(layout)});
+    const res=await fetch(layoutEndpoint,{method:'PUT',headers,body:JSON.stringify(layout)});
     if(res.status===412){
       exportOnly=true;
       const text='另一窗口已保存了更新的布局。当前摆位仍在，可以导出副本，再刷新读取最新存档。';
@@ -1812,7 +1995,7 @@ async function main(){
     goal:{...walk.goal},points:walk.points.map(({x,z})=>({x,z})),elapsed:walk.elapsed}:null,
     actors:cast.inspect(),missingActors:cast.missing(),camera:cameraPose(),surfaces:roomSurfaces?.save()??null,
     surfaceRender:roomSurfaces?.inspect()??null,
-    selectedId:selected,placement:candidatePlacement?.inspect()??null,wander:candidateWander?.inspect()??null,
+    selectedId:selected,placement:candidatePlacement?.inspect()??null,wander:{...candidateWander.inspect(),requested:wanderRequested,overrides:Object.fromEntries(wanderOverrides)},
     items:[...items.values()].map(it=>({...it.row,...(it.group?{seatTime:seatTime(it)}:{}),footprint:it.footprint,seat:it.group?.inspect()??null}))})};
   // Keep the normal empty-room startup free of MCP connections and camera scans.
   // The optional voice module queries this only when its idle timer expires.
@@ -1901,7 +2084,7 @@ async function main(){
     }
     const p=cast.playback(id);
     return {actorId:id,itemId:null,mode:row.motionSource===row.model?'own':'borrowed',sourceId:row.motionSource,
-      clipIndex:row.clipIndex,clipName:p.clip,timeSeconds:p.time,localTimeSeconds:p.duration>0?p.time%p.duration:p.time,
+      clipIndex:row.clipIndex,clipName:p.clip,timeSeconds:p.time,localTimeSeconds:p.localTime,
       durationSeconds:p.duration,playing:row.playing,scenePaused:!playing};
   }
   async function rehearsal(tool,args,assertActive){

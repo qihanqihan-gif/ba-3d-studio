@@ -158,3 +158,82 @@ export function bindPanKeys(stage, step, {speed=2.4,readSpeed=()=>speed,roomConf
     clear();if(raf)cancelAnimationFrame(raf);
   };
 }
+
+// The joystick shares WASD's camera coordinates and room limits. Its overlay
+// is a sibling of the viewport, so pointer capture cannot trigger a pick.
+export function bindCameraJoystick(stage, {readSpeed=()=>2.4,roomConfig,scene,toggle,pad,knob}) {
+  if(!toggle || !pad || !knob || !scene)return;
+  const coarse=matchMedia('(pointer: coarse)');
+  const portrait=matchMedia('(max-width:759px) and (orientation:portrait)');
+  let manual=null, raf=0, previous=0, pointer=null, side=0, forward=0;
+  const reset=()=>{knob.style.transform='translate(-50%,-50%)';};
+  function stop(){
+    if(pointer===null)return;
+    const id=pointer;
+    pointer=null;
+    if(pad.hasPointerCapture(id))pad.releasePointerCapture(id);
+    cancelAnimationFrame(raf);
+    raf=0;
+    side=forward=0;
+    reset();
+    const {x,y,z}=stage.getCameraTarget();
+    scene.setTarget(x,y,z);
+    stage.cameraTarget=`${x}m ${y}m ${z}m`;
+    stage.jumpCameraToGoal();
+  }
+  function frame(now){
+    if(pointer===null)return;
+    const seconds=Math.min(.05,Math.max(0,(now-previous)/1000));
+    previous=now;
+    if(side || forward){
+      const {x,y,z}=scene.getTarget(),{theta}=stage.getCameraOrbit(),distance=readSpeed()*seconds;
+      const target=constrainCameraTarget({
+        x:x+distance*(Math.cos(theta)*side-Math.sin(theta)*forward),y,
+        z:z-distance*(Math.sin(theta)*side+Math.cos(theta)*forward),
+      },roomConfig);
+      scene.setTarget(target.x,target.y,target.z);
+    }
+    raf=requestAnimationFrame(frame);
+  }
+  function update(event){
+    if(event.pointerId!==pointer)return;
+    event.preventDefault();
+    const box=pad.getBoundingClientRect(), reach=box.width*.33;
+    const dx=event.clientX-box.left-box.width/2,dy=event.clientY-box.top-box.height/2;
+    const length=Math.hypot(dx,dy), amount=Math.min(1,length/reach);
+    const input=Math.max(0,(amount-.13)/.87)/(length || 1);
+    side=dx*input;forward=-dy*input;
+    const offset=reach*amount/(length || 1),x=dx*offset,y=dy*offset;
+    knob.style.transform=`translate(calc(-50% + ${x}px),calc(-50% + ${y}px))`;
+  }
+  function show(){
+    const visible=manual ?? (coarse.matches || (portrait.matches && navigator.maxTouchPoints>0));
+    if(!visible)stop();
+    pad.hidden=!visible;
+    toggle.setAttribute('aria-pressed',String(visible));
+  }
+  function onUp(event){if(event.pointerId===pointer)stop();}
+  toggle.addEventListener('click',()=>{manual=pad.hidden;show();});
+  pad.addEventListener('pointerdown',event=>{
+    if(pointer!==null || event.button!==0)return;
+    pointer=event.pointerId;
+    pad.setPointerCapture(pointer);
+    update(event);
+    previous=performance.now();
+    raf=requestAnimationFrame(frame);
+  });
+  pad.addEventListener('pointermove',update);
+  pad.addEventListener('pointerup',onUp);
+  pad.addEventListener('pointercancel',onUp);
+  pad.addEventListener('lostpointercapture',onUp);
+  coarse.addEventListener('change',show);
+  portrait.addEventListener('change',show);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+  window.addEventListener('blur',stop);
+  window.addEventListener('pagehide',stop);
+  window.addEventListener('message',event=>{
+    if(event.source===window.parent && event.origin===location.origin &&
+       event.data?.type==='ba-hub-visibility' && event.data.visible===false)stop();
+  });
+  show();
+}

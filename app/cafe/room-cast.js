@@ -1,5 +1,6 @@
 import { createLocalId } from '/shared/device-input.js';
 import {createFreeActor} from './free-actor.js';
+import {readGlobal} from './global-settings.js';
 import {loadExSkillLabels,motionClipText} from './motion-labels.js';
 import {placeOnFloor,centerOf,measureFootprint,levelOnFloor} from './cafe-placement.js';
 import {prepareLocalModel, saveLocalModel, readLocalModel, listLocalModels, modelCapabilities} from './local-models.js';
@@ -11,12 +12,14 @@ const idleNames = ['Cafe_Idle','Normal_Idle','Formation_Idle','Idle'];
 function modelOption(def, text = def.name) {
   const option = new Option(text,def.id);
   option.dataset.label = def.name;
+  if(def.aliases?.length)option.dataset.aliases=def.aliases.join(" ");
+  if (def.primaryClass) option.dataset.actorClass = def.primaryClass;
   if (def.sourceName) option.title = def.sourceName;
   if (def.icon) option.dataset.icon = def.icon;
   return option;
 }
 
-export function setupCast({stage, scene, models, config, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onModelsChange}) {
+export function setupCast({stage, scene, models, config, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange}) {
   const live = new Map();
   const unavailable = new Map();
   const defs = new Map(models.filter(m => m.id.startsWith('r11:')).map(m => [m.id, m]));
@@ -192,8 +195,7 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     }
   }
   async function setBorrow(it, id, index, time=0,assertActive) {
-    const source=defs.get(id);
-    const target=defs.get(it.row.model);
+    const source=defs.get(id), target=defs.get(it.row.model);
     const options=await readSource(id);
     const clip=options.find(clip=>clip.index===index);
     if (!clip) throw Error('动作来源没有可播放的原始片段 #'+index+'。');
@@ -202,7 +204,7 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     try {
       const {createRoomMotion}=await import('./room-motion.js');
       candidate=await createRoomMotion({def:target,source,clip,world:it.world,
-        queueRender:()=>scene.queueRender(),time});
+        queueRender:()=>scene.queueRender(),time,extremeBorrow:readGlobal().extremeBorrow});
       assertActive?.();
     } catch(error) {
       candidate?.dispose();
@@ -251,6 +253,14 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
   function motionChanged() {
     controls();draw();scene.queueRender();requestTick();onNavigationChange?.();
   }
+  function experimentalFeedback(it) {
+    const report=it?.motion?.inspect?.();
+    if (!report?.experimental) return '';
+    const mapped=Number(report.mapped);
+    return Number.isFinite(mapped) && mapped>0
+      ? '实验性重定向 · '+mapped+' 处骨骼匹配。'
+      : '实验性重定向 · 未匹配到骨骼，模型保持静姿。';
+  }
   async function resetBorrowMenu(it) {
     if (!it.motion) return;
     it.source=it.row.motionSource;
@@ -284,25 +294,40 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     it.row.playing=true;it.savedMotion=null;
     motionChanged();
     onClipStarted?.(id,clip.name);
-    message(it.actor.name+(sourceId===it.row.model?' 已选择本人动作 ':' 已借用 '+defs.get(sourceId).name+' 的 ')+motionClipText(clip,sourceId)+'。');
+    const feedback=sourceId===it.row.model ? '' : experimentalFeedback(it);
+    message(it.actor.name+(sourceId===it.row.model?' 已选择本人动作 ':' 已借用 '+defs.get(sourceId).name+' 的 ')+motionClipText(clip,sourceId)+'。'+(feedback?' '+feedback:''));
   }
   function seekActor(id,time,playing) {
     const it=freePerformer(id);
     if (!Number.isFinite(time) || time<0) throw Error('需要非负且有限的播放时间。');
     if (it.row.clipIndex===null) throw Error('这位演员没有可定位的动作。');
+    const end=nativeEnd(it);
+    if (end!==null) time=Math.min(time,end);
     if (it.motion) it.motion.sample(time);
     else sampleClip(it,it.row.clipIndex,time);
-    it.row.time=time;it.row.playing=playing;it.savedMotion=null;
-    if (!playing) onActorPaused?.(id);
+    it.row.time=time;it.row.playing=playing && (end===null || time<end);it.savedMotion=null;
+    if (!it.row.playing) onActorPaused?.(id);
     motionChanged();
   }
   function playableClip(it, name) {
     return it.actor.clips.find(clip=>clip.name===name && Number.isFinite(clip.duration) && clip.duration>0);
   }
-  function walkClip(it) {
-    const clip=playableClip(it,'Cafe_Walk');
+  function nativeWanderClip(it) {
+    return it.actor.clips[it.actor.nativeRig?.wander?.index];
+  }
+  function nativeEnd(it) {
+    const index=it.row.clipIndex;
+    return !it.motion && it.actor.nativeRig?.rule(index)?.loop===false
+      ? it.actor.clips[index].duration : null;
+  }
+  function walkClip(it, allowNativeIdle=false) {
+    const clip=availableWalkClip(it,allowNativeIdle);
     if (!clip) throw Error(it.actor.name+' 没有可播放的本人 Cafe_Walk 原片。');
     return clip;
+  }
+  function availableWalkClip(it, allowNativeIdle) {
+    if (it.actor.nativeRig) return allowNativeIdle ? nativeWanderClip(it) : null;
+    return playableClip(it,'Cafe_Walk');
   }
   function sampleClip(it, index, time) {
     it.actor.selectClip(index);
@@ -350,6 +375,11 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       it.row.seatId=seatId;
       if (def.summary) it.row.modelName=def.name;
       it.row.playing = Boolean(it.row.playing && it.row.clipIndex !== null);
+      const end=nativeEnd(it);
+      if (end!==null && it.row.time>=end) {
+        it.row.time=end;
+        it.row.playing=false;
+      }
       place(it);
       world.visible=seatId===null;
       scene.model.add(world);
@@ -435,8 +465,10 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     previous.motion?.dispose(); previous.actor.dispose(); previous.world.removeFromParent();
     onLayoutEdit?.();
     select(id); motionChanged();
+    const feedback=experimentalFeedback(next);
+    if (feedback) message(def.name+' 已换入。'+feedback, false);
     return {...visibleRow(next), modelName:def.name, borrowed:Boolean(next.motion), source:sourceId,
-      sourceClipIndex:sourceIndex};
+      sourceClipIndex:sourceIndex, feedback:experimentalFeedback(next)};
   }
   function select(id) {
     if (id && !live.has(id)) return false;
@@ -542,7 +574,8 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     locked=busy;
     const it = live.get(selected);
     showMissing();
-    const summary=it && defs.get(it.row.model)?.summary;
+    const definition=it && defs.get(it.row.model);
+    const summary=definition?.summary;
     const capability=summary && modelCapabilities(summary);
     const capabilityNote=el('actor-capability');
     capabilityNote.hidden=!capability;
@@ -647,13 +680,13 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       const it=live.get(selected);
       if (await manualActor(it)) return changeMotion(it.row.id,()=>stopBorrow(it.row.id));
     };
-    borrow.onclick=async()=>{
+    borrow.onclick=()=>{
       const it=live.get(selected);
-      if (!borrow.disabled && await manualActor(it)) { it.browse=true; controls(); }
+      if (it && !borrow.disabled) { it.browse=true; controls(); }
     };
     sources.onchange=async()=>{
       const it=live.get(selected), id=sources.value;
-      if (!(await manualActor(it))) return;
+      if (!it || sources.disabled) return;
       return changeMotion(it.row.id,async()=>{
         it.source=id;it.sourceMenu=[];
         try {
@@ -669,13 +702,20 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     };
     sourceClips.onchange=async()=>{
       const it=live.get(selected), value=sourceClips.value;
-      if (!value || !(await manualActor(it)) || !it.source) return;
+      if (!value || !it?.source || sourceClips.disabled) return;
+      const source=it.source, wasRoaming=it.walking?.kind==='wander';
+      if (!readGlobal().extremeBorrow && [it.row.model,source].some(id=>defs.get(id)?.motionPolicy==='native-only')){
+        controls();
+        message('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容（试验）」。',true);
+        return;
+      }
+      if (!(await manualActor(it))) return;
       return changeMotion(it.row.id,async()=>{
-        const source=it.source;
         try {
           await playClip(it.row.id,source,Number(value));
         } catch (error) {
           await resetBorrowMenu(it);
+          if(wasRoaming)onActorResumed?.(it.row.id);
           throw error;
         } finally {
           controls();
@@ -809,8 +849,14 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
   el('cast-toggle').onclick=async()=>{
     const it=live.get(selected);
     if (!(await manualActor(it))) return;
+    const end=nativeEnd(it);
+    if (!it.row.playing && end!==null && it.row.time>=end) {
+      await playClip(it.row.id,it.row.model,it.row.clipIndex);
+      return;
+    }
     it.row.playing=!it.row.playing;
-    if(!it.row.playing)onActorPaused?.(it.row.id);
+    if(it.row.playing)onActorResumed?.(it.row.id);
+    else onActorPaused?.(it.row.id);
     it.savedMotion=null;
     motionChanged();
   };
@@ -855,11 +901,17 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       if(!it)return null;
       const temporary=it.walking??it.waiting;
       const clip=temporary?.clip??it.motion?.clip??it.actor.clips.find(c=>c.index===it.row.clipIndex);
-      return {clip:clip?.name??'',time:temporary?.time??it.row.time,duration:clip?.duration??0,
+      const time=temporary?.time??it.row.time, duration=clip?.duration??0;
+      const localTime=!temporary && nativeEnd(it)!==null ? Math.min(time,duration)
+        : duration>0 ? time%duration : time;
+      return {clip:clip?.name??'',time,duration,localTime,
         idle:it.row.seatId===null && !it.walking && Boolean(it.waiting?it.waiting.clip:it.row.playing) &&
           /(?:^|_)idle(?:$|_)/i.test(clip?.name??''),
         source:!temporary && it.motion?defs.get(it.row.motionSource)?.name:null,
-        state:it.walking?'走向席位':it.waiting?'等座待机':it.row.playing?'播放中':'个人已暂停'};
+        walkKind:it.walking?.kind, waiting:Boolean(it.waiting),
+        experimental:Boolean(!temporary && it.motion?.experimental), mapped:it.motion?.mapped,
+
+        state:it.walking?(it.walking.kind==='seat'?'走向席位':'随机走动'):it.waiting?'等座待机':it.row.playing?'播放中':'个人已暂停'};
     },
     performance(id) {
       const it=live.get(id);
@@ -867,9 +919,16 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     },
     sceneRoots:()=>[...live.values()].filter(it=>it.row.seatId===null)
       .map(it=>({id:it.row.id,root:visibleActor(it).root})),
-    canWalk(id) {
+    canWalk(id, {allowNativeIdle=false}={}) {
       const it=live.get(id);
-      return Boolean(it?.row.seatId===null && levelOnFloor(it.row) && !it.walking && playableClip(it,'Cafe_Walk'));
+      return Boolean(it?.row.seatId===null && levelOnFloor(it.row) && !it.walking && availableWalkClip(it,allowNativeIdle));
+    },
+    supportsWandering(id) {
+      const it=live.get(id);
+      return Boolean(it && availableWalkClip(it,true));
+    },
+    wanderProfile(id) {
+      return live.get(id)?.actor.nativeRig?.wander ?? null;
     },
     startSeatWait(id) {
       const it=live.get(id);
@@ -890,25 +949,27 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       controls();scene.queueRender();requestTick();
       return true;
     },
-    startWalk(id) {
+    startWalk(id, {kind='seat'}={}) {
       const it=live.get(id);
       if (!it || it.row.seatId!==null || it.walking) throw Error('需要一位在场空闲的演员才能开始走路。');
-      const clip=walkClip(it);
-      switchClip(it,clip.index,0);
+      const clip=walkClip(it,kind==='wander');
+      const nativeIdle=clip.name!=='Cafe_Walk';
+      const phase=nativeIdle && clip.index===it.row.clipIndex ? it.row.time : 0;
+      switchClip(it,clip.index,phase);
       // The saved row retains the actor's chosen clip, play state and free position.
       it.waiting=null;
-      it.walking={clip,time:0,pose:null};
+      it.walking={kind,clip,time:phase,phase,pose:null,nativeIdle};
       controls();scene.queueRender();
       return {...clip};
     },
-    walkPose(id, {x,z,yaw}, elapsed) {
+    walkPose(id, {x,z,yaw}, elapsed, step=null) {
       const it=live.get(id);
       if (!it?.walking) throw Error('该演员没有正在进行的步行。');
       if (![x,z,yaw,elapsed].every(Number.isFinite) || elapsed<0) throw Error('步行位置或时间无效。');
       const pose={x,z,yaw:((yaw%360)+360)%360};
-      it.actor.sample(elapsed);
+      it.actor.sample(it.walking.phase+elapsed, it.walking.kind==='wander' ? step : null);
       it.walking.pose=pose;
-      it.walking.time=elapsed;
+      it.walking.time=it.walking.phase+elapsed;
       place(it,{...it.row,...pose});
       draw();
     },
@@ -918,7 +979,9 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       const yaw=arrival ? ((arrival.yaw%360)+360)%360 : 0;
       const validArrival=arrival && Number.isFinite(arrival.x) && Number.isFinite(arrival.z)
         && Number.isFinite(arrival.yaw);
+      const {nativeIdle,clip,time}=it.walking;
       it.walking=null;
+      if (nativeIdle && clip.index===it.row.clipIndex) it.row.time=time;
       if (validArrival) Object.assign(it.row,{x:arrival.x,z:arrival.z,yaw});
       try {
         if (it.row.seatId===null) refreshMotion(it);
@@ -976,7 +1039,8 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       for(const it of live.values()) {
         if (!canPlay(it)) continue;
         const clock=it.waiting ?? it.row;
-        const next=clock.time+delta;
+        const end=it.waiting ? null : nativeEnd(it);
+        const next=end===null ? clock.time+delta : Math.min(clock.time+delta,end);
         if (!it.motion || it.waiting) it.actor.sample(next);
         else {
           try { it.motion.sample(next); }
@@ -987,10 +1051,14 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
           }
         }
         clock.time=next;
+        if (end!==null && next>=end) {
+          it.row.playing=false;
+          controls();
+        }
       }
     },
     inspect:()=>[...live.values()].map(it=>({...visibleRow(it),seatId:it.row.seatId??null,
-      walking:it.walking ? {clipIndex:it.walking.clip.index,time:it.walking.time} : null,
+      walking:it.walking ? {kind:it.walking.kind,clipIndex:it.walking.clip.index,time:it.walking.time} : null,
       waiting:it.waiting ? {clipIndex:it.waiting.clip?.index ?? null,time:it.waiting.time} : null,
       details:visibleActor(it).inspect()})),
     modelChoices:()=>[...modelList.options].map(option=>defs.get(option.value)).filter(Boolean),

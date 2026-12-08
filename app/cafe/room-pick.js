@@ -17,7 +17,7 @@ function raycastMesh(mesh, raycaster, hits) {
   }
 }
 
-function rayTarget(scene) {
+function rayTarget(scene,visibleHit) {
   const target = new scene.model.constructor();
   target.raycast = (raycaster, hits) => {
     const camera = raycaster.camera;
@@ -35,7 +35,7 @@ function rayTarget(scene) {
       const depth = -(view[2]*x + view[6]*y + view[10]*z + view[14]);
       const source = hit.object.material;
       const material = Array.isArray(source) ? source[hit.face?.materialIndex ?? 0] : source;
-      if (depth >= camera.near && depth <= camera.far && material?.visible && material.opacity > 0) {
+      if (depth >= camera.near && depth <= camera.far && material?.visible && material.opacity > 0 && (!visibleHit || visibleHit(hit,raycaster))) {
         hits[count++] = hit;
       }
     }
@@ -44,10 +44,10 @@ function rayTarget(scene) {
   return target;
 }
 
-export function bindRoomPicking({stage, scene, objects, onPick, placing, onFloor}) {
+export function bindRoomPicking({stage, scene, objects, onPick, placing, onFloor, visibleHit}) {
   // Use model-viewer's own camera/raycaster. A detached target lets us omit
   // branches hidden by an ancestor and still let the room occlude objects.
-  const target = rayTarget(scene);
+  const target = rayTarget(scene,visibleHit);
   const controller = new AbortController();
   const options = {capture: true, signal: controller.signal};
   let press = null;

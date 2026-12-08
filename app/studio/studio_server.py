@@ -44,6 +44,7 @@ STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" 
           "/studio-export.js": HERE / "studio-export.js",
           "/studio-export-extras.js": HERE / "studio-export-extras.js",
           "/studio-voices.js": HERE / "studio-voices.js",
+          "/camera-joystick.js": HERE / "camera-joystick.js",
           "/voice-cues.js": APP_ROOT / "shared" / "voice-cues.js",
           "/stage-export.js": APP_ROOT / "shared" / "stage-export.js",
           "/stage-appearance.js": APP_ROOT / "shared" / "stage-appearance.js",
@@ -599,7 +600,14 @@ class Library:
 
     def identity(self, ident, paths):
         if ident in self.archived:
-            return dict(self.archived[ident])
+            actor = dict(self.archived[ident])
+            if paths:
+                meta = self.model_labels.get((paths[0].parent, paths[0].stem.casefold()), {})
+                if meta.get("kind") == "enemy":
+                    actor["primaryClass"] = "enemy"
+                if meta.get("motionPolicy") == "native-only":
+                    actor["motionPolicy"] = "native-only"
+            return actor
         name = paths[0].stem
         meta = self.model_labels.get((paths[0].parent, name.casefold()), {})
         label = meta.get("label")
@@ -607,6 +615,10 @@ class Library:
         actor = {"id": ident, "label": label if isinstance(label, str) and label else name, "sourceName": name,
                  "aliases": [s for s in aliases if isinstance(s, str)] if isinstance(aliases, list) else [],
                  "archived": False, "clips": []}
+        if meta.get("kind") == "enemy":
+            actor["primaryClass"] = "enemy"
+        if meta.get("motionPolicy") == "native-only":
+            actor["motionPolicy"] = "native-only"
         return self.display_identity(actor)
 
     def motion_text(self, path):
@@ -710,6 +722,10 @@ class Library:
                 paths = self.studio_paths.get(ident, [])
                 actor = self.identity(ident, paths)
                 row = {key: actor[key] for key in ("id", "label", "sourceName", "archived")}
+                if actor.get("motionPolicy") == "native-only":
+                    row["motionPolicy"] = "native-only"
+                if actor.get("primaryClass") == "enemy":
+                    row["primaryClass"] = "enemy"
                 row["aliases"] = actor.get("aliases", [])
                 row["available"] = len(paths) == 1
                 if row["available"]:

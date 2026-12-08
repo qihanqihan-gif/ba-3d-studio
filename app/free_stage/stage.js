@@ -3,6 +3,7 @@ import { OrbitControls } from '/vendor/OrbitControls.js';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
 import { installStageTouch } from './touch-stage.js';
 import { bindDeviceInput, createLocalId } from '/shared/device-input.js';
+import { createSpecialRigPlayback } from '/special-rig.js';
 
 bindDeviceInput();
 if (window.parent !== window) document.body.classList.add('embedded');
@@ -185,12 +186,26 @@ element('undoPose').onclick = ()=>{
   }
   element('undoPose').disabled = !poseHistory.length;
 };
+function startClip(row, index) {
+  row.mixer.stopAllAction();
+  row.clip = index;
+  row.nativeAction = null;
+  if (index < 0) return;
+  const action = row.mixer.clipAction(row.clips[index]).reset();
+  if (row.nativeRig?.rule(index)?.loop===false) {
+    action.setLoop(THREE.LoopOnce,1);
+    action.clampWhenFinished=true;
+  }
+  if (row.nativeRig) row.nativeAction=action;
+  action.play();
+}
+function clipPosition(row) {
+  return row.nativeAction?.time ?? row.mixer.time;
+}
 function play(id, index) {
   const row = byId(id);
   if (!Number.isInteger(index) || index < -1 || index >= row.clips.length) throw Error('动作编号无效');
-  row.mixer.stopAllAction();
-  row.clip = index;
-  if (index >= 0) row.mixer.clipAction(row.clips[index]).reset().play();
+  startClip(row,index);
   if (row === current()) element('clip').value = String(index);
   refresh();
 }
@@ -241,6 +256,7 @@ async function buildRow(buffer, name, assetRef = null, id = createLocalId()) {
   root.add(gltf.scene);
   root.userData.freeStageId = id;
   const row = {id, name, root, gltf, clips:gltf.animations, clip:-1, mixer:new THREE.AnimationMixer(gltf.scene), assetRef};
+  row.nativeRig = createSpecialRigPlayback(gltf.scene,row.clips,{auto:true});
   const box = bounds(row);
   if (box.isEmpty() || ![...box.min.toArray(),...box.max.toArray()].every(Number.isFinite)) {
     dispose(row);
@@ -361,7 +377,7 @@ function scenePayload() {
   return {schema:SCHEMA,version:SCENE_VERSION,createdAt:new Date().toISOString(),
     grid:!!element('grid').checked,selected:picker.value||null,
     camera:{position:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov},
-    objects:[...rows.values()].map(row=>({id:row.id,name:row.name,asset:row.assetRef||{kind:'unknown',name:row.name},pose:readPose(row),clip:row.clip,time:row.mixer.time}))};
+    objects:[...rows.values()].map(row=>({id:row.id,name:row.name,asset:row.assetRef||{kind:'unknown',name:row.name},pose:readPose(row),clip:row.clip,time:clipPosition(row)}))};
 }
 function validateScene(data) {
   if (!data || data.schema!==SCHEMA || data.version!==SCENE_VERSION) throw Error('仅支持 ani002-free-stage v1 场景');
@@ -388,6 +404,107 @@ function downloadScene() {
   link.href=url; link.download='ani002-free-stage-'+new Date().toISOString().slice(0,10)+'.json';
   link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); report('场景 JSON 已下载');
 }
+const sceneSavesDialog = element('sceneSavesDialog');
+const sceneSavesList = element('sceneSavesList');
+const sceneSaveName = element('sceneSaveName');
+const currentSceneSave = element('currentSceneSave');
+const sceneSavesStatus = element('sceneSavesStatus');
+const updateNamedSceneButton = element('updateNamedScene');
+let currentNamedScene = null;
+let savedSceneKey = null;
+function sceneShape(data) {
+  return {schema:data.schema,version:data.version,grid:!!data.grid,selected:data.selected||null,
+    camera:data.camera,objects:(data.objects||[]).map(item=>({id:item.id,name:item.name,asset:item.asset,pose:item.pose,clip:item.clip})).sort((a,b)=>a.id.localeCompare(b.id))};
+}
+function stableSceneKey(data) { return JSON.stringify(sceneShape(data)); }
+function sceneDirty() { return savedSceneKey !== null && stableSceneKey(scenePayload()) !== savedSceneKey; }
+function setNamedScene(name, etag, data=scenePayload()) {
+  currentNamedScene=name ? {name,etag:etag||''} : null;
+  savedSceneKey=stableSceneKey(data);
+  currentSceneSave.textContent='当前存档：'+(name||'未命名');
+  updateNamedSceneButton.disabled=!currentNamedScene;
+}
+function setSceneSaveStatus(message, error=false) {
+  sceneSavesStatus.textContent=message||'';
+  sceneSavesStatus.style.color=error?'#a33b35':'';
+}
+function validatedSceneName(value) {
+  const original=String(value ?? '');
+  const name=original.trim();
+  if(!name) throw Error('请先填写存档名称。');
+  if(name!==original) throw Error('存档名称不能带首尾空格，请修改后再保存。');
+  if(name.length>60) throw Error('存档名称不能超过 60 个字符。');
+  return name;
+}
+async function readNamedScenes() {
+  const response = await fetch('/api/free-stage-scenes', {cache:'no-store'});
+  if (!response.ok) throw Error('无法读取自由舞台存档。');
+  return (await response.json()).layouts || [];
+}
+function drawNamedScenes(rows) {
+  sceneSavesList.replaceChildren();
+  if (!rows.length) { const empty=document.createElement('span'); empty.className='hint'; empty.textContent='还没有命名存档。'; sceneSavesList.append(empty); return; }
+  for (const row of rows) {
+    const line=document.createElement('div'); line.className='save-row'; line.setAttribute('role','listitem');
+    const label=document.createElement('span'); label.textContent=row.name;
+    const button=document.createElement('button'); button.type='button'; button.textContent='打开';
+    button.onclick=async()=>{
+      if(sceneDirty() && !window.confirm('当前自由舞台有未保存改动。确定要切换存档吗？')) return;
+      button.disabled=true;
+      setSceneSaveStatus('正在打开「'+row.name+'」…');
+      try {
+        const response=await fetch('/api/free-stage-scenes/'+encodeURIComponent(row.name),{cache:'no-store'});
+        if(!response.ok) throw Error('存档读取失败。');
+        const data=await response.json(); await loadScene(data);
+        setNamedScene(row.name,response.headers.get('ETag'),data); sceneSavesDialog.close(); report('已打开自由舞台存档：'+row.name);
+      } catch(error) { setSceneSaveStatus(error.message,true); report(error.message); button.disabled=false; }
+    };
+    line.append(label,button); sceneSavesList.append(line);
+  }
+}
+async function openNamedScenes() {
+  sceneSavesDialog.showModal();
+  setSceneSaveStatus('正在读取存档…'); sceneSavesList.replaceChildren();
+  try { drawNamedScenes(await readNamedScenes()); setSceneSaveStatus(''); }
+  catch(error) { setSceneSaveStatus(error.message,true); sceneSavesList.textContent='读取失败，请稍后重试。'; report(error.message); }
+}
+async function saveNamedScene() {
+  const name=validatedSceneName(sceneSaveName.value);
+  setSceneSaveStatus('正在另存为「'+name+'」…');
+  const response=await fetch('/api/free-stage-scenes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,layout:scenePayload()})});
+  const result=await response.json().catch(()=>({}));
+  if(response.status===409) throw Error('这个存档名称已经存在，请换一个名称。');
+  if(!response.ok) throw Error(result.error||'存档保存失败。');
+  sceneSaveName.value=''; setNamedScene(name,response.headers.get('ETag'));
+  try {
+    drawNamedScenes(await readNamedScenes());
+    setSceneSaveStatus('已另存为「'+name+'」。');
+    report('已保存自由舞台存档：'+name);
+  } catch(error) {
+    setSceneSaveStatus('已另存为「'+name+'」，但存档列表刷新失败，请稍后重试。');
+    report('已保存自由舞台存档：'+name+'；列表刷新失败 · '+error.message);
+  }
+}
+async function updateNamedScene() {
+  if(!currentNamedScene) { setSceneSaveStatus('请先打开一个命名存档。',true); return; }
+  setSceneSaveStatus('正在更新「'+currentNamedScene.name+'」…'); updateNamedSceneButton.disabled=true;
+  try {
+    const headers={'Content-Type':'application/json'};
+    if(currentNamedScene.etag) headers['If-Match']=currentNamedScene.etag;
+    const response=await fetch('/api/free-stage-scenes/'+encodeURIComponent(currentNamedScene.name),{method:'PUT',headers,body:JSON.stringify(scenePayload())});
+    const result=await response.json().catch(()=>({}));
+    if(response.status===412) throw Error('存档已在其他窗口更新，请重新打开后再保存。');
+    if(!response.ok) throw Error(result.error||'存档更新失败。');
+    currentNamedScene.etag=response.headers.get('ETag')||currentNamedScene.etag;
+    savedSceneKey=stableSceneKey(scenePayload()); setSceneSaveStatus('已更新当前存档。'); report('已更新自由舞台存档：'+currentNamedScene.name);
+  } catch(error) { setSceneSaveStatus(error.message,true); report(error.message); }
+  finally { updateNamedSceneButton.disabled=!currentNamedScene; }
+}
+element('sceneSaves').onclick=openNamedScenes;
+ element('sceneSaves').disabled=false;
+element('closeSceneSaves').onclick=()=>sceneSavesDialog.close();
+element('saveNamedScene').onclick=()=>saveNamedScene().catch(error=>{setSceneSaveStatus(error.message,true);report(error.message);});
+updateNamedSceneButton.onclick=()=>updateNamedScene();
 function clearScene() {
   [...rows.values()].forEach(dispose); rows.clear(); picker.replaceChildren(); poseHistory.length=0; serial=0; updateInspector();
 }
@@ -419,8 +536,7 @@ async function loadScene(data) {
       row.root.position.set(tx,ty,tz);
       row.root.rotation.set(THREE.MathUtils.degToRad(pitch),THREE.MathUtils.degToRad(yaw),THREE.MathUtils.degToRad(roll));
       row.root.scale.setScalar(scale);
-      row.clip=item.clip;
-      if (item.clip>=0) row.mixer.clipAction(row.clips[item.clip]).reset().play();
+      startClip(row,item.clip);
       row.mixer.setTime(item.time);
     }
   } catch(error) { candidates.forEach(dispose); throw error; }
@@ -439,7 +555,7 @@ element('files').addEventListener('cancel',()=>{
 element('saveScene').onclick=downloadScene;
 element('sceneFile').onchange=async event=>{
   const file=event.target.files[0]; event.target.value=''; if(!file)return;
-  try { await loadScene(JSON.parse(await file.text())); } catch(error) { report('打开失败 · '+error.message); }
+  try { const data=JSON.parse(await file.text()); await loadScene(data); setNamedScene(null,'',data); } catch(error) { report('打开失败 · '+error.message); }
 };
 picker.onchange = updateInspector;
 const ray = new THREE.Raycaster();
@@ -558,21 +674,22 @@ window.addEventListener('keydown',event=>{
 });
 // UI and future adapters can address exactly the same loaded instances; no network listener.
 window.aniFreeStage = Object.freeze({
-  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:r.mixer.time})),
-    camera:camera.position.toArray(),target:orbit.target.toArray()}),
+  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:clipPosition(r)})),
+    camera:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov}),
   setTransform, play,
 });
 camera.position.set(4,3.2,5);
 viewAll();
 updateInspector();
 report('空场就绪');
+setNamedScene(null,'',scenePayload());
 function renderFrame(now) {
   frameRequest=0;
   if(!stageVisible || document.hidden || graphicsLost) return;
   const dt=lastFrame ? Math.min(0.1,Math.max(0,(now-lastFrame)/1000)) : 0;
   lastFrame=now;
   touch.tick(dt);
-  const animated = [...rows.values()].filter(row => row.clip >= 0);
+  const animated = [...rows.values()].filter(row => row.clip >= 0 && (!row.nativeAction || row.nativeAction.isRunning()));
   if (animated.length) {
     pendingMotionTime += dt;
     const due = nextMotionAt || now;
@@ -633,7 +750,7 @@ window.addEventListener('message',event=>{
     return;
   }
   if (event.data?.type==='ba-import-free-stage') {
-    loadScene(event.data.scene).catch(error=>report('导入失败 · '+error.message));
+    loadScene(event.data.scene).then(()=>setNamedScene(null,'',event.data.scene)).catch(error=>report('导入失败 · '+error.message));
   }
 });
 if (window.parent!==window && stageParentOrigin) {

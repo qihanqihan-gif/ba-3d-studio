@@ -87,7 +87,13 @@ surface.textContent = `
 .stage-remote-settings select,.stage-remote-settings input[type=range] { box-sizing: border-box; width: 50%; min-width: 0; min-height: 38px; }
 .global-sections{display:flex;gap:4px;position:sticky;top:0;background:#f4f8f4;padding:6px 0;z-index:2}
 .global-sections button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 2px;color:#185950;background:transparent;border:1px solid #b9cec6;border-radius:6px;cursor:pointer}
-.global-sections button[aria-current="location"]{background:#137b72;border-color:#137b72;color:#fff;font-weight:700}
+.global-sections button[aria-selected="true"]{background:#137b72;border-color:#137b72;color:#fff;font-weight:700}
+.settings-tab-panel[hidden]{display:none!important}
+.settings-about{display:grid;gap:10px;font-size:13px}
+.settings-about a{color:#126b65}
+.settings-about button{justify-self:start}
+.stage-appearance-expansion{padding:10px 0;border-top:1px solid #d5e1da}
+.stage-appearance-expansion summary{color:#145c54;font-weight:650;cursor:pointer}
 html[data-ani-touch=true] #stage-appearance-dialog :is(.global-sections button,.stage-remote-settings select,.stage-remote-settings input[type=range],.stage-opacity-row input[type=range]){min-height:44px}
 html[data-ani-layout=compact] #stage-appearance-dialog{padding:14px}
 html[data-ani-layout=compact] #stage-appearance-dialog .selector select{width:100%}
@@ -365,8 +371,7 @@ function installSettings() {
       <form method="dialog"><button>关闭</button></form>
     </div>
     <section class="stage-appearance-settings-section" aria-labelledby="stage-appearance-group-title">
-      <h3 id="stage-appearance-group-title">界面外观</h3>
-      ${page==='shell'?'<a href="#assets">素材库</a>':'<a href="/resources/" target="_blank" rel="noopener">素材库 ↗</a>'}
+      <h3 id="stage-appearance-group-title">性能与外观</h3>
     </section>
     <label class="stage-appearance-toggle">
       <span>BA 点击反馈 <small>按钮与图鉴卡显示短暂的蓝色涟漪。</small></span>
@@ -385,7 +390,7 @@ function installSettings() {
       <input type="checkbox" name="compatibleMaterialSampling">
     </label>
     <label class="stage-appearance-toggle">
-      <span>省电防烫 <small>开启后限制 3D 分辨率和连续动画更新至约 30 Hz，关闭时为流畅模式。</small></span>
+      <span>省电防烫 <small>开启后渲染倍率最高 1.5×，连续动画约 30 Hz。流畅模式桌面最高 2×，触屏最高 1.5×。</small></span>
       <input type="checkbox" name="lowRenderQuality">
     </label>
     <div class="stage-appearance-toggle stage-appearance-file">
@@ -408,7 +413,7 @@ function installSettings() {
     else (document.querySelector('.page-header .library') || document.querySelector('body > header, main > header')).append(opener);
   }
   opener.hidden = false;
-  opener.addEventListener('click', () => {refreshGlobals();dialog.showModal();requestAnimationFrame(syncCurrent);});
+  opener.addEventListener('click', () => {refreshGlobals();dialog.showModal();});
   dialog.addEventListener('close', () => opener.focus());
   dialog.addEventListener('input', event => {
     if (event.target.name !== 'backgroundOpacity') return;
@@ -437,7 +442,15 @@ function installSettings() {
   dialog.querySelector('#stage-background-reset').addEventListener('click', () => persistPreference({ ...preferences, backgroundData: '' }));
   const appearanceGroup = dialog.querySelector('#stage-appearance-group-title')?.parentElement;
   const appearanceControls = [...dialog.children].filter(node => node !== dialog.querySelector('.stage-appearance-heading') && node !== appearanceGroup);
-  appearanceControls.forEach(node => appearanceGroup?.append(node));
+  const cosmetics=document.createElement('details');
+  cosmetics.className='stage-appearance-expansion';
+  cosmetics.innerHTML='<summary>界面外观扩展</summary>';
+  for (const node of appearanceControls) {
+    const name=node.querySelector('input[name]')?.name;
+    if (name==='compatibleMaterialSampling' || name==='lowRenderQuality') appearanceGroup.append(node);
+    else cosmetics.append(node);
+  }
+  appearanceGroup.append(cosmetics);
   const api = {
     dialog,
     appendSection(title, content) {
@@ -453,37 +466,51 @@ function installSettings() {
   };
   window.ANI002Settings = api;
   window.dispatchEvent(new CustomEvent('ani002:settings-ready', {detail: api}));
-  api.appendSection('房间与群演',settingsGroup(roomFields,changeGlobal));
+  api.appendSection('房间与演出',settingsGroup(roomFields,changeGlobal));
   api.appendSection('语音与录制',settingsGroup(voiceFields,changeGlobal));
+  const about = document.createElement('div');
+  about.className = 'settings-about';
+  about.innerHTML = `<p><strong>BA 3D Studio</strong><br><span>本地候选版本：v1.0 · 公开发布基线：v0.2.0</span></p>
+    <p>开源许可：MIT · <a href="https://github.com/qihanqihan-gif/ba-3d-studio" target="_blank" rel="noopener">GitHub 项目主页 ↗</a></p>
+    <label class="selector">界面语言（预留）<select disabled aria-label="界面语言"><option>简体中文（多语言预留）</option></select></label>
+    <button type="button" id="stage-settings-reset-defaults">恢复默认设置</button>
+    <button type="button" id="stage-settings-clear-previews">清理本地缩略图缓存</button>
+    <p id="stage-settings-maintenance-feedback" role="status"></p>`;
+  api.appendSection('关于与杂项', about);
   const nav=document.createElement('nav');
   nav.className='global-sections';
   nav.setAttribute('aria-label','全局设置分组');
+  nav.setAttribute('role','tablist');
   const sections=[...dialog.querySelectorAll('.stage-appearance-settings-section')];
+  const order=['房间与演出','语音与录制','性能与外观','关于与杂项'];
+  sections.sort((a,b)=>order.indexOf(a.querySelector('h3')?.textContent)-order.indexOf(b.querySelector('h3')?.textContent));
+  sections.forEach(section=>{
+    section.classList.add('settings-tab-panel');
+    section.setAttribute('role','tabpanel');
+    section.hidden=true;
+    dialog.append(section);
+  });
   const navButtons=[];
   const setCurrent=(section)=>{
     const index=sections.indexOf(section);
     if(index<0) return;
+    sections.forEach((panel,i)=>{panel.hidden=i!==index;panel.setAttribute('aria-hidden',String(i!==index));});
     navButtons.forEach((button,i)=>{
-      if(i===index) button.setAttribute('aria-current','location');
-      else button.removeAttribute('aria-current');
+      button.setAttribute('aria-selected',String(i===index));
+      button.tabIndex=i===index?0:-1;
     });
-  };
-  const syncCurrent=()=>{
-    const top=dialog.getBoundingClientRect().top+nav.offsetHeight+12;
-    let current=sections[0];
-    if(dialog.scrollTop+dialog.clientHeight>=dialog.scrollHeight-2) current=sections.at(-1);
-    else for(const section of sections){
-      if(section.getBoundingClientRect().top<=top) current=section;
-    }
-    setCurrent(current);
   };
   for(const [index,section] of sections.entries()){
     if(!section.id) section.id=`stage-settings-section-${index+1}`;
     const button=document.createElement('button');
     button.type='button';
+    button.id=section.id+'-tab';
     button.textContent=section.querySelector('h3').textContent;
     button.setAttribute('aria-controls',section.id);
-    button.onclick=()=>{setCurrent(section);section.scrollIntoView({block:'start'});};
+    button.setAttribute('role','tab');
+    button.setAttribute('aria-selected','false');
+    section.setAttribute('aria-labelledby',button.id);
+    button.onclick=()=>setCurrent(section);
     button.addEventListener('keydown',event=>{
       if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
       event.preventDefault();
@@ -495,10 +522,27 @@ function installSettings() {
     nav.append(button);
   }
   dialog.querySelector('.stage-appearance-heading').after(nav);
-  dialog.addEventListener('scroll',()=>requestAnimationFrame(syncCurrent),{passive:true});
   setCurrent(sections[0]);
-  syncCurrent();
   dialog.addEventListener('close',()=>setCurrent(sections[0]));
+  dialog.querySelector('#stage-settings-reset-defaults').addEventListener('click',()=>{
+    for(const [key,def] of Object.entries({...roomFields,...voiceFields})) changeGlobal(key,def.initial);
+    persistPreference({...defaults});
+    refreshGlobals();
+    dialog.querySelector('#stage-settings-maintenance-feedback').textContent='工作台设置已恢复默认；模型、布局和存档未改动。';
+  });
+  dialog.querySelector('#stage-settings-clear-previews').addEventListener('click',async()=>{
+    const feedback=dialog.querySelector('#stage-settings-maintenance-feedback');
+    feedback.textContent='正在清理缩略图缓存…';
+    try {
+      const response=await fetch('/api/asset-previews/clear',{
+        method:'POST',headers:{'Content-Type':'application/json','X-Asset-Request':'1'},body:'{}',
+      });
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok || result.ok===false) throw new Error(result.error||`HTTP ${response.status}`);
+      window.dispatchEvent(new CustomEvent('ba-preview-cache-cleared',{detail:result}));
+      feedback.textContent=`已清理 ${Number(result.removed)||0} 项缩略图缓存。`;
+    } catch { feedback.textContent='缩略图清理接口不可用；未删除模型、布局或存档。'; }
+  });
   refreshGlobals();
   renderMotionPreference();
 }

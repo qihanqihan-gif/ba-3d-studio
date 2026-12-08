@@ -57,6 +57,7 @@ export function bindDeviceInput() {
 const group = (label, options) => ({label, options});
 export const roomFields = {
   wander: {label:'学生随机走动与寻路', initial:false, storage:'r13.cafe.wanderEnabled'},
+  extremeBorrow: {label:'动作互换 · 极限兼容（试验）', initial:false, storage:'baStudio.motion.extremeBorrow'},
   castLimit: {...group('手动添加的演员上限',[['2','2 位'],['4','4 位'],['8','8 位'],['0','不限']]), initial:'4', storage:'ba-room-manual-actor-limit', selector:'#cast-limit'},
   cameraSpeed: {...group('镜头平移速度',[['1.2','慢速'],['2.4','标准'],['4.8','快速']]), initial:'2.4', storage:'r13.cafe.camera.panSpeed', selector:'#camera-speed'},
   keepCamera: {label:'重开房间时保持保存的视角', initial:true, storage:'r13.cafe.keepCamera'}

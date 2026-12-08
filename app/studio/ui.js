@@ -3,6 +3,12 @@ import {MotionPlayer} from "./engine.js";
 import {motionLabel, motionClipSourceName, motionClipIndex, loadExSkillLabels, exSkillLabel} from "./motion-labels.js";
 import {setupGallery} from "./gallery.js";
 import {setupInteractions} from "./interactions.js";
+import {readGlobal} from "/global-settings.js";
+
+let extremeBorrow = readGlobal().extremeBorrow;
+window.addEventListener('ani002:global-applied',({detail})=>{
+  if(typeof detail.extremeBorrow === 'boolean') extremeBorrow=detail.extremeBorrow;
+});
 
 const byId = id => document.getElementById(id);
 const stage = byId("stage");
@@ -28,7 +34,7 @@ const exportModelButton = byId("exportModel");
 let victoryGroups = [];
 let refreshSerial = 0, nextPlayback = {playing:true, time:0};
 let catalogRevision = 0, requestedCatalogRevision = 0;
-let checkingStudioActor = false;
+let checkingStudioActor = false, lastPlayable = null;
 const rejectedStudioActors = new Set();
 const alternateOutfitActors = new Set();
 const resumeKey = "ba-motion-studio-resume-v2";
@@ -170,17 +176,19 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
   const available = actors.filter(a => a.ready);
   const list = byId("allActors").checked ? actors : available;
   for (const menu of [targetMenu, donorMenu]) {
+    const menuList = list;
     menu.replaceChildren();
     if (emptyStudio) {
       const placeholder = new Option(menu === targetMenu ? "选择出镜角色" : "与出镜角色相同", "");
       placeholder.disabled = true;
       menu.add(placeholder);
     }
-    for (const actor of list) {
+    for (const actor of menuList) {
       const display = title(actor);
       const option = new Option(display + (actor.ready ? "" : " · 未就绪"), actor.id);
       option.title = actor.sourceName;
       option.dataset.label = display;
+      if (actor.primaryClass) option.dataset.actorClass = actor.primaryClass;
       option.dataset.ready = String(actor.ready);
       option.dataset.aliases = (actor.aliases || []).join(" ");
       if (actor.icon) option.dataset.icon = actor.icon;
@@ -188,12 +196,12 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
     }
     const current = menu === targetMenu ? target : donor;
     const saved = menu === targetMenu ? keepTarget : keepDonor;
-    if (keepLoaded && current && current.id === saved && !list.some(a => a.id === saved)) {
+    if (keepLoaded && current && current.id === saved && !menuList.some(a => a.id === saved)) {
       const retained = new Option(title(current) + " · 已在场，来源暂不可用", saved);
       retained.disabled = true;
       menu.add(retained);
     }
-    menu.disabled = !list.length || (emptyStudio && menu === donorMenu && !keepTarget);
+    menu.disabled = !menuList.length || (menu === donorMenu && emptyStudio && !keepTarget);
   }
   if (emptyStudio) {
     targetMenu.value = keepTarget || "";
@@ -203,7 +211,11 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
     randomActor.disabled = !available.length;
   } else {
     target = list.find(a => a.id === keepTarget) || available[0] || list[0];
-    donor = list.find(a => a.id === keepDonor) || available.find(a => a.id !== target?.id && a.clips.some(c => c.ready)) || target;
+    // Native playback remains the default when no donor was supplied. A
+    // supplied donor is intentionally preserved, even for native-only actors,
+    // so experimental/partial retargeting can be inspected in the studio.
+    donor = list.find(a => a.id === keepDonor) || (target?.motionPolicy==='native-only' ? target
+      : available.find(a => a.id !== target?.id && a.motionPolicy!=='native-only' && a.clips?.some(c => c.ready)) || target);
     if (target) targetMenu.value = target.id;
     if (donor) donorMenu.value = donor.id;
   }
@@ -452,7 +464,22 @@ function playbackState() {
   const state = player.inspect();
   return {playing:state.playing, time:state.time};
 }
-async function perform(preference) {
+function isExperimentalPair(appearance, source) {
+  return appearance?.id !== source?.id && [appearance,source].some(actor => actor?.motionPolicy === 'native-only');
+}
+async function restorePlayable(error) {
+  if (!lastPlayable) return false;
+  ({target,donor,clip} = lastPlayable);
+  fillSelectors(target.id,donor.id,{keepLoaded:true});
+  drawClips();
+  const restoring = epoch + 1;
+  await perform(lastPlayable.playback,false);
+  if (epoch === restoring && active) message('试播加载失败，已回到上一次播放。' + (error.message || String(error)));
+  return true;
+}
+async function perform(preference, allowRestore = true) {
+  if (active && lastPlayable) lastPlayable.playback = playbackState();
+  const mayRestore = isExperimentalPair(target,donor) || (extremeBorrow && target?.id !== donor?.id);
   nextPlayback = preference;
   retryActor.hidden = true;
   byId("studioActions").hidden = !emptyStudio;
@@ -521,7 +548,7 @@ async function perform(preference) {
       // model-viewer builds its default bounding sphere around cameraTarget during GLB load.
       stage.cameraTarget="auto auto auto";
     }
-    const options = isCar ? {...preference, rootPosition:"source"} : {...preference};
+    const options = isCar ? {...preference, extremeBorrow, rootPosition:"source"} : {...preference, extremeBorrow};
     options.onStage = phase => {
       if (request !== epoch) return;
       const waitingOnDonor = phase === "donor";
@@ -596,17 +623,27 @@ async function perform(preference) {
     stage.style.visibility = "";
     message("");
     const status = byId("binding");
-    status.textContent = !clip ? "静态模型" : target.id === donor.id ? "原生动作"
-      : "身体重定向 · " + state.mapped + " 处骨骼匹配";
+    if (!clip) status.textContent = "静态模型";
+    else if (target.id === donor.id) status.textContent = "原生动作";
+    else if (state.mode === "retarget" && state.experimental) {
+      const mapped = Number.isFinite(Number(state.mapped)) ? Number(state.mapped) : 0;
+      status.textContent = mapped
+        ? "实验性重定向 · " + mapped + " 处骨骼匹配"
+        : "实验性重定向 · 0 处骨骼匹配，模型保持静姿";
+    } else {
+      status.textContent = "身体重定向 · " + (Number.isFinite(Number(state.mapped)) ? Number(state.mapped) : 0) + " 处骨骼匹配";
+    }
     if (emptyStudio) status.textContent = "就绪 · " + status.textContent;
     const borrowed = state.props?.cloned || [];
     if (borrowed.length) status.textContent += " · 道具随供体动作";
     status.title = borrowed.join("、");
     transport();
     saveResume({target:target.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, playing:Boolean(state.playing), time:Number(state.time)||0});
-    emitStudioVoiceIfReady(state);
+    lastPlayable = {target,donor,clip,playback:playbackState()};
+    if (!state.experimental) emitStudioVoiceIfReady(state);
   } catch (error) {
     if (request !== epoch) return;
+    if (allowRestore && mayRestore && await restorePlayable(error)) return;
     byId("binding").textContent = "加载失败";
     message(error.message || String(error));
     showStudioRetry(() => perform(preference));
@@ -647,6 +684,7 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
   const request = ++epoch;
   const resume = () => selectStudio(targetId,donorId,preference,{previousClip,random});
   checkingStudioActor = true;
+  if (active && lastPlayable) lastPlayable.playback = playbackState();
   if (outfitToggle) outfitToggle.parentElement.hidden = true;
   if (equipmentToggle) equipmentToggle.parentElement.hidden = true;
   retryActor.hidden = true;
@@ -700,6 +738,9 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
   } catch (error) {
     if (request !== epoch) return;
     checkingStudioActor = false;
+    const requestedTarget = actors.find(actor => actor.id === targetId);
+    const requestedDonor = actors.find(actor => actor.id === donorId);
+    if ((isExperimentalPair(requestedTarget,requestedDonor) || (extremeBorrow && targetId !== donorId)) && await restorePlayable(error)) return;
     fillSelectors(target?.id,donor?.id);
     byId("binding").textContent = "加载失败";
     message(error.message || String(error));
@@ -755,7 +796,9 @@ async function refreshStudio({initial = false, catalogOnly = false} = {}) {
     fillSelectors(hadTarget,hadDonor);
     if (initial) reportStudioStartup("ready");
     if (hadTarget && targetMenu.value && actors.some(actor => actor.id === targetMenu.value && actor.ready)) {
-      const chosenDonor = actors.some(actor => actor.id === donorMenu.value && actor.ready) ? donorMenu.value : targetMenu.value;
+      const from = actors.find(actor => actor.id === donorMenu.value && actor.ready);
+      const into = actors.find(actor => actor.id === targetMenu.value);
+      const chosenDonor = from && (extremeBorrow || !isExperimentalPair(into,from)) ? from.id : targetMenu.value;
       const samePair = targetMenu.value === hadTarget && chosenDonor === (hadDonor || hadTarget);
       await selectStudio(targetMenu.value, chosenDonor, samePair ? preference : {playing: false, time: 0},
         {previousClip: samePair ? previousClip : null});
@@ -812,10 +855,21 @@ targetMenu.addEventListener("change", () => {
   const preference = playbackState();
   if (emptyStudio) {
     const id = targetMenu.value;
-    if (id && (!active || id !== target?.id)) { saveResume({target:id,donor:donorMenu.value || id}); selectStudio(id,donorMenu.value || id,preference,{previousClip:clip}); }
+    if (id && (!active || id !== target?.id)) {
+      const selected = actors.find(actor => actor.id === id);
+      const source = actors.find(actor => actor.id === donorMenu.value);
+      const donorId = source && (extremeBorrow || !isExperimentalPair(selected,source)) ? source.id : id;
+      saveResume({target:id,donor:donorId});
+      selectStudio(id,donorId,preference,{previousClip:clip});
+    }
     return;
   }
   target = actors.find(a => a.id === targetMenu.value);
+  if (donorMenu.disabled && target) {
+    fillSelectors(target.id, donor?.id);
+    clip = selectPreferred(donor?.clips || [], clip);
+    drawClips();
+  }
   saveResume({target:target?.id});
   perform(preference);
 });

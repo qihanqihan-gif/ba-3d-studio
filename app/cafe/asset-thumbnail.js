@@ -161,6 +161,11 @@ export async function loadThumbnailModel(url) {
 export function createThumbnailRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setSize(SIZE, SIZE, false);
+  const stats = {captures:0,active:0,maxActive:0,disposed:false,memory:null};
+  const memory=()=>({
+    geometries:renderer.info?.memory?.geometries??null,
+    textures:renderer.info?.memory?.textures??null,
+  });
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#edf3f5');
   const camera = new THREE.OrthographicCamera();
@@ -170,6 +175,9 @@ export function createThumbnailRenderer(canvas) {
 
   return {
     async capture(gltf, kind) {
+      stats.captures++;
+      stats.active++;
+      stats.maxActive=Math.max(stats.maxActive,stats.active);
       const model = gltf.scene;
       scene.add(model);
       const role = kind === 'role';
@@ -206,8 +214,17 @@ export function createThumbnailRenderer(canvas) {
         mixer.uncacheRoot(model);
         model.removeFromParent();
         release(gltf, sourceMaterials);
+        if (Array.isArray(gltf.animations)) gltf.animations.length=0;
+        stats.active--;
       }
     },
-    dispose() { renderer.dispose(); },
+    inspect() { return {...stats,memory:memory()}; },
+    dispose() {
+      stats.memory=memory();
+      stats.disposed=true;
+      renderer.renderLists?.dispose?.();
+      renderer.dispose();
+      renderer.forceContextLoss?.();
+    },
   };
 }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>BA 3D 动作与咖啡厅工作台（BA 3D Studio）</title><link rel="icon" href="data:,">
+<title>BA 3D 动作与咖啡厅工作台（BA 3D Studio）</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/asset-launcher.css">
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#f1f3ef;color:#203c3a;font:14px/1.4 "Microsoft YaHei UI",sans-serif}
 header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:4px clamp(6px,3vw,46px);background:#fffefa;border-bottom:1px solid #cbd8d0}
@@ -20,9 +20,36 @@ html[data-ani-layout=compact] nav a{padding-inline:8px}
 @media(max-width:375px){header strong,.shell-tools a{font-size:12px}html[data-ani-layout=compact] nav a{padding-inline:3px}}
 html[data-ani-touch=true] body{height:100dvh;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
 </style></head><body data-stage-appearance-page="shell"><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
-<a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="frame-assets">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
+<a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="asset-launcher" aria-haspopup="dialog">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
 <div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
 <main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe><iframe id="frame-assets" data-src="/resources/" referrerpolicy="origin" title="素材库" hidden></iframe></main>
+<dialog id="asset-launcher" aria-labelledby="asset-launcher-title">
+  <div class="asset-launcher-heading"><h2 id="asset-launcher-title">素材库</h2><form method="dialog"><button>关闭</button></form></div>
+  <section class="asset-launcher-row">
+    <div><h3>当前素材库</h3><p id="asset-launcher-count">正在读取清单…</p></div>
+    <button id="asset-launcher-refresh" type="button" disabled>刷新角色库</button>
+  </section>
+  <section class="asset-launcher-import">
+    <h3>导入本地素材</h3>
+    <form id="asset-launcher-import">
+      <label for="asset-launcher-kind">导入到</label>
+      <select id="asset-launcher-kind"><option value="role">角色</option><option value="furniture">家具</option><option value="scene">场景</option></select>
+      <button id="asset-launcher-pick" type="button" disabled>选择 GLB / ZIP</button>
+      <input hidden id="asset-launcher-files" type="file" accept=".glb,.zip" multiple>
+    </form>
+    <p>ZIP 内的 GLB 会导入所选分类。也可读取已有素材目录。</p>
+    <button class="asset-launcher-link" type="button" data-asset-page="local">读取本地目录</button>
+  </section>
+  <section class="asset-launcher-row">
+    <div><h3>社区模型</h3><p>打开下载页，从模型清单选择要获取的文件。</p></div>
+    <button type="button" data-asset-page="community">获取社区模型</button>
+  </section>
+  <section class="asset-launcher-row">
+    <div><h3>缩略图</h3><p id="asset-launcher-previews">正在读取预览状态…</p><button class="asset-launcher-link" type="button" data-asset-page="previews">查看预览清单</button></div>
+    <button id="asset-launcher-generate" type="button" data-asset-page="generate" disabled>补全缩略图</button>
+  </section>
+  <p id="asset-launcher-feedback" role="status" hidden></p>
+</dialog>
 <script>
 const opening=document.getElementById('opening');
 const openingPanel=document.getElementById('opening-panel');
@@ -32,7 +59,9 @@ const sections=['studio','cafe','free','assets'];
 const frames=sections.map(id=>document.getElementById('frame-'+id));
 const [studioFrame,cafeFrame,freeFrame,assetsFrame]=frames;
 const assetsLink=document.getElementById('asset-library');
+const assetLauncher=document.getElementById('asset-launcher');
 let currentSection='studio', focusStageOnReturn=false, assetRevision=0;
+let assetPageAction=null;
 function assetReturnStage(){
   const previous=history.state?.baAssetReturn;
   return Object.hasOwn(stageNames,previous) ? previous : 'studio';
@@ -41,10 +70,18 @@ function notifyAssetReturn(){
   if (assetsFrame.hidden || assetsFrame.dataset.opened!=='true') return;
   assetsFrame.contentWindow.postMessage({type:'ba-assets-return-label',label:'返回'+stageNames[assetReturnStage()]},location.origin);
 }
-function openAssets(){
-  if (currentSection==='assets') return;
-  history.pushState({...history.state,baAssetReturn:currentSection},'','#assets');
-  switchStage();
+function deliverAssetAction(){
+  if(!assetPageAction || assetsFrame.hidden || assetsFrame.dataset.opened!=='true')return;
+  assetsFrame.contentWindow.postMessage({type:'ba-assets-open-section',section:assetPageAction},location.origin);
+  assetPageAction=null;
+}
+function openAssets(section){
+  assetPageAction=section;
+  if (currentSection!=='assets') {
+    history.pushState({...history.state,baAssetReturn:currentSection},'','#assets');
+    switchStage();
+  }
+  deliverAssetAction();
   assetsLink.focus({preventScroll:true});
 }
 function returnFromAssets(){
@@ -59,10 +96,34 @@ document.addEventListener('click',event=>{
       event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   link.closest('dialog')?.close();
-  openAssets();
+  if(link===assetsLink){
+    assetLauncher.showModal();
+    assetLauncher.dispatchEvent(new Event('ba-asset-launcher-open'));
+  }else openAssets('local');
+});
+assetLauncher.addEventListener('click',event=>{
+  const button=event.target.closest('[data-asset-page]');
+  if(!button || button.disabled)return;
+  assetLauncher.close();
+  openAssets(button.dataset.assetPage);
+});
+window.addEventListener('ba-asset-catalog-changed',()=>{
+  if(assetsFrame.dataset.opened==='true')assetsFrame.contentWindow.postMessage({type:'ba-asset-launcher-changed'},location.origin);
+  assetCatalogChanged();
+});
+window.addEventListener('ba-preview-cache-cleared',()=>{
+  if(assetsFrame.dataset.opened==='true')assetsFrame.contentWindow.postMessage({type:'ba-preview-cache-cleared'},location.origin);
+  assetCatalogChanged();
 });
 let studioAttempt,studioSerial=0;
 const demo=new URLSearchParams(location.search).get('demo');
+function cafeSource() {
+  const shellParams=new URLSearchParams(location.search), childParams=new URLSearchParams();
+  const layout=shellParams.get('layout');
+  if(layout)childParams.set('layout',layout);
+  else if(shellParams.get('demo')==='cafe')childParams.set('demo','cafe');
+  return childParams.toString()?'/?'+childParams.toString():'/';
+}
 let pendingFreeScene,freeReady=false;
 function deliverFreeScene(){
   if(!freeReady || !pendingFreeScene) return;
@@ -77,16 +138,20 @@ function openVictoryCatalog() {
 }
 window.addEventListener('message',event=>{
   if (event.origin===location.origin) {
-    if (event.source===cafeFrame.contentWindow && event.data?.type==='ba-open-free-scene' &&
+    if (event.source===cafeFrame.contentWindow && event.data?.type==='ba-cafe-layout-selection' &&
+        typeof event.data.name==='string' && event.data.name.length<=60) {
+      const url=new URL(location.href);
+      if(url.searchParams.get('demo')==='cafe')url.searchParams.delete('demo');
+      if(event.data.name)url.searchParams.set('layout',event.data.name);
+      else url.searchParams.delete('layout');
+      history.replaceState(history.state,'',url);
+    } else if (event.source===cafeFrame.contentWindow && event.data?.type==='ba-open-free-scene' &&
         event.data.scene?.schema==='ani002-free-stage' && event.data.scene.version===1) {
       pendingFreeScene=event.data.scene;
       location.hash='free';
       deliverFreeScene();
     } else if (event.source===assetsFrame.contentWindow && event.data?.type==='ba-assets-changed') {
-      assetRevision++;
-      for (const frame of frames) {
-        if (!frame.hidden) notifyAssetCatalog(frame);
-      }
+      assetCatalogChanged();
     } else if (event.source===assetsFrame.contentWindow && event.data?.type==='ba-assets-return') {
       returnFromAssets();
     } else if (event.source===freeFrame.contentWindow && event.data?.type==='ba-free-stage-ready') {
@@ -110,6 +175,10 @@ function updateOpening(frame) {
 function notifyAssetCatalog(frame){
   if (frame===assetsFrame || frame.hidden || frame.dataset.opened!=='true' || !assetRevision) return;
   frame.contentWindow?.postMessage({type:'ba-asset-catalog-changed',revision:assetRevision},frame.dataset.appearanceOrigin||location.origin);
+}
+function assetCatalogChanged(){
+  assetRevision++;
+  for(const frame of frames) if(!frame.hidden)notifyAssetCatalog(frame);
 }
 function notifyVisibility(frame){
   frame.contentWindow?.postMessage({type:'ba-hub-visibility',visible:!frame.hidden},frame.dataset.appearanceOrigin||location.origin);
@@ -166,6 +235,7 @@ for(const frame of frames){
     notifyVisibility(frame);
     updateOpening(frame);
     notifyAssetReturn();
+    deliverAssetAction();
     openVictoryCatalog();
   });
 }
@@ -184,7 +254,7 @@ function switchStage(){
       if(frame.dataset.loadFailed!=='true')loadStudio();
     }else if(!frame.hasAttribute('src')){
       frame.dataset.appearanceOrigin=location.origin;
-      frame.src=frame===cafeFrame && demo==='cafe' ? '/?demo=cafe' : frame.dataset.src;
+      frame.src=frame===cafeFrame ? cafeSource() : frame.dataset.src;
     }
   }
   notifyAssetReturn();
@@ -201,4 +271,4 @@ studioLink.addEventListener('click',()=>{
 retryStudio.addEventListener('click',()=>{studioLink.focus();loadStudio();});
 window.addEventListener('hashchange',switchStage);
 switchStage();
-</script><script type="module" src="/stage-appearance.js"></script></body></html>
+</script><script type="module" src="/stage-appearance.js"></script><script type="module" src="/asset-launcher.js"></script></body></html>

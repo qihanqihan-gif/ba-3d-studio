@@ -3,6 +3,7 @@ import argparse
 from collections import defaultdict
 from functools import lru_cache
 import json
+import math
 from hashlib import file_digest, sha1, sha256
 import os
 import struct
@@ -41,6 +42,11 @@ ASSET_LOCK = threading.Lock()
 WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL",
                          *(f"COM{n}" for n in range(1, 10)),
                          *(f"LPT{n}" for n in range(1, 10))}
+NAMED_SCENES = {
+    "/api/r12-layouts": ("咖啡厅", "cafe"),
+    "/api/free-stage-scenes": ("自由舞台", "free-stage"),
+}
+NAMED_LAYOUT_MAX_BYTES = 262144
 SEAT_ASSETS = PATHS["asset_category"]("furniture").resolve()
 SHARED = APP / "shared"
 CANDIDATE_CAFE = HERE
@@ -71,6 +77,7 @@ LOCAL_VOICE_PACKS = (LOCAL_VOICE_PACK,)
 LOCAL_VOICE_TYPES = {".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
                      ".mp3": "audio/mpeg", ".m4a": "audio/mp4"}
 SINGLE_FILES = BASE.get("R09_PREVIEW", {}).get("single", {}).get("FILES", {})
+
 RACING_ROLES = {"hifumi": "local-ac08c279bd107daaa64c2e96", "azusa": "local-8a58995c6be5a6b9b9e6484e"}
 RACING_KIND = {"id": "racing-211321", "name": "双人赛车机", "racing": True,
                "furniture": "/interaction/racing/device.glb"}
@@ -84,6 +91,7 @@ FILES = {
     "/room-scene-control.js": ("room-scene-control.js", "text/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/room.js": ("room.js", "text/javascript; charset=utf-8"),
+    "/room-wall-openings.js": ("room-wall-openings.js", "text/javascript; charset=utf-8"),
     "/room-path.js": ("room-path.js", "text/javascript; charset=utf-8"),
     "/room-cast.js": ("room-cast.js", "text/javascript; charset=utf-8"),
     "/room-visibility.js": ("room-visibility.js", "text/javascript; charset=utf-8"),
@@ -132,6 +140,9 @@ room_retarget = set(room_seat_plan.get("retarget", []))
 for folder, entry, assets in BASE["native_furniture_groups"]():
     if entry["id"] in room_placeable:
         entry = {**entry, "previewOnly": False, "allowRetarget": entry["id"] in room_retarget}
+        mount = room_seat_plan.get("wallMounts", {}).get(entry["id"])
+        if mount:
+            entry.update(placementLayer="wall",wallMount=mount)
         unnamed = room_seat_plan.get("unboundAccessoryNames", {}).get(entry["id"], {})
         if unnamed:
             entry["pairedRoles"] = {role: {**value, "unboundAccessoryNames": unnamed[role]} if role in unnamed else value
@@ -225,6 +236,8 @@ FILES.update({
     "/free-stage/touch-stage.js": ("../free_stage/touch-stage.js", "text/javascript; charset=utf-8"),
     "/resources/": ("assets.html", "text/html; charset=utf-8"),
     "/asset-thumbnail.js": ("asset-thumbnail.js", "text/javascript; charset=utf-8"),
+    "/asset-launcher.js": ("asset-launcher.js", "text/javascript; charset=utf-8"),
+    "/asset-launcher.css": ("asset-launcher.css", "text/css; charset=utf-8"),
     "/asset-hub.js": ("asset-hub.js", "text/javascript; charset=utf-8"),
     "/asset-hub.css": ("asset-hub.css", "text/css; charset=utf-8"),
     "/asset-hub-viewer.js": ("../vendor/model-viewer.min.js", "text/javascript; charset=utf-8"),
@@ -584,9 +597,27 @@ def validate(data, kinds, seat_kinds=None):
             if label and model.startswith("local:"):
                 saved["modelName"] = label
             result["actors"].append(saved)
-    if not occupants.issubset({a["id"] for a in result.get("actors",[])}):
-        raise ValueError("席位引用了布局中不存在的演员")
     models_by_actor = {a["id"]: a["model"] for a in result.get("actors", [])}
+    if not occupants.issubset(models_by_actor):
+        raise ValueError("席位引用了布局中不存在的演员")
+    if "wanderOverrides" in data:
+        overrides = data["wanderOverrides"]
+        if not isinstance(overrides, dict) or any(
+                not isinstance(ident, str) or ident not in models_by_actor
+                or type(mode) is not str or mode not in {"idle", "wander"}
+                for ident, mode in overrides.items()):
+            raise ValueError("逐人走动设置引用了布局中不存在的演员或使用了无效值")
+        result["wanderOverrides"] = dict(overrides)
+    if "wanderActors" in data:
+        walkers = data["wanderActors"]
+        if not isinstance(walkers,list) or any(
+                not isinstance(ident,str) or ident not in models_by_actor for ident in walkers):
+            raise ValueError("自动寻路引用了布局中不存在的演员")
+        result["wanderActors"] = list(dict.fromkeys(walkers))
+        if "wanderOnOpen" in data:
+            if type(data["wanderOnOpen"]) is not bool:
+                raise ValueError("自动寻路开关无效")
+            result["wanderOnOpen"] = data["wanderOnOpen"]
     if any(models_by_actor[ident] != "r11:" + RACING_ROLES[role]
            for item in items for role, ident in item.get("racingSeats", {}).items()):
         raise ValueError("赛车席位只接受对应赛车造型")
@@ -679,7 +710,16 @@ class CatalogLibrary(BASE["Library"]):
                 version = material[0] if material else asset_version(file_stamp(stat))
                 url = f"/models/{ident}?v={version}"
                 row = {"id": "r11:" + ident, "name": source.get("label") or name,
-                             "sourceName": name, "url": url, "library": True}
+                             "sourceName": name, "url": url, "library": True,
+                             "aliases": source.get("aliases", [])}
+                if source.get("primaryClass") == "enemy":
+                    row["primaryClass"] = "enemy"
+                if source.get("motionPolicy") == "native-only":
+                    row["motionPolicy"] = "native-only"
+                meta = self.model_labels.get((path.parent, path.stem.casefold()), {})
+                idle_clip = meta.get("wanderIdleClip")
+                if row.get("motionPolicy") == "native-only" and isinstance(idle_clip, str) and idle_clip:
+                    row["wanderIdleClip"] = idle_clip
                 motion_text = self.motion_text(path)
                 if motion_text:
                     row["motionText"] = motion_text
@@ -901,6 +941,166 @@ class Handler(BASE["Handler"]):
     def layout_etag(data):
         return '"layout-empty"' if data is None else '"' + sha256(data).hexdigest() + '"'
 
+    @staticmethod
+    def named_scene_filename(name):
+        if not isinstance(name, str):
+            raise ValueError("请输入存档名称。")
+        name = name.strip()
+        if not name or len(name) > 60 or name.startswith(".") or name.endswith(".") or name.casefold().endswith(".json"):
+            raise ValueError("请输入 1–60 个字符的存档名称，省略 .json。")
+        if any(ch in '/\\\\:*?"<>|' or ord(ch) < 32 for ch in name):
+            raise ValueError("存档名称含有文件名不支持的字符。")
+        if name.split(".",1)[0].rstrip().upper() in WINDOWS_RESERVED_NAMES:
+            raise ValueError("这个名称是系统保留名。")
+        return name + ".json"
+
+    @staticmethod
+    def named_scene_link(path):
+        try:
+            stat = path.lstat()
+        except FileNotFoundError:
+            return False
+        return path.is_symlink() or bool(getattr(stat, "st_file_attributes", 0) & 0x400)
+
+    def named_scene_root(self, route, *, create=False):
+        local, english = NAMED_SCENES[route]
+        base = self.server.save_root
+        folder = base / (english if base.name == "saves" else local)
+        if self.named_scene_link(folder) or (folder.exists() and not folder.is_dir()):
+            raise ValueError("存档目录无效。")
+        if create:
+            folder.mkdir(exist_ok=True)
+        return folder
+
+    def named_scene_validate(self, route, data):
+        if route == "/api/r12-layouts":
+            return validate(data, self.server.kinds, self.server.seat_kinds)
+        if not isinstance(data, dict) or data.get("schema") != "ani002-free-stage" or data.get("version") != 1:
+            raise ValueError("请选择自由舞台的场景 JSON。")
+
+        def finite(number):
+            return type(number) in (int, float) and abs(number) <= 1e30 and math.isfinite(number)
+
+        def vector(value):
+            return isinstance(value,list) and len(value) == 3 and all(finite(x) for x in value)
+
+        camera, objects = data.get("camera"), data.get("objects")
+        if (not isinstance(camera,dict) or not vector(camera.get("position")) or not vector(camera.get("target"))
+                or not finite(camera.get("fov")) or not 10 <= camera["fov"] <= 120
+                or not isinstance(objects,list) or len(objects)>100):
+            raise ValueError("自由舞台的镜头或对象数量无效。")
+        ids = set()
+        for item in objects:
+            if not isinstance(item,dict) or not isinstance(item.get("name"),str):
+                raise ValueError("自由舞台的对象名称无效。")
+            ident, asset, pose = item.get("id"), item.get("asset"), item.get("pose")
+            if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",ident) or ident in ids:
+                raise ValueError("自由舞台的对象编号无效。")
+            ids.add(ident)
+            if (not isinstance(pose,dict) or not all(finite(pose.get(k)) for k in
+                    ("tx","ty","tz","pitch","yaw","roll","scale")) or pose["scale"] <= 0
+                    or type(item.get("clip")) is not int or item["clip"] < -1
+                    or not finite(item.get("time")) or item["time"] < 0):
+                raise ValueError("自由舞台的对象摆位或动作无效。")
+            if isinstance(asset,dict):
+                if asset.get("kind") == "catalog" and isinstance(asset.get("id"),str) and asset["id"]:
+                    continue
+                if (asset.get("kind") == "local" and isinstance(asset.get("sha256"),str)
+                        and re.fullmatch(r"[a-fA-F0-9]{64}",asset["sha256"])
+                        and finite(asset.get("size")) and asset["size"] > 0):
+                    continue
+            raise ValueError("自由舞台的对象缺少素材引用。")
+        return data
+
+    def named_scene_raw(self, path):
+        if self.named_scene_link(path) or (path.exists() and not path.is_file()):
+            raise ValueError("存档文件无效。")
+        try:
+            with path.open("rb") as file:
+                raw = file.read(NAMED_LAYOUT_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(raw)>NAMED_LAYOUT_MAX_BYTES:
+            raise ValueError("存档超过 256 KB。")
+        return raw
+
+    def serve_named_scenes(self, route, name, method):
+        host=self.headers.get("Host","")
+        origin="http://"+host
+        if origin!=self.server.workbench_origin and not self.local_asset_access():
+            return self.cafe_json(403,{"error":"请从工作台打开存档。"})
+        if method!="GET" and self.headers.get("Origin")!=origin:
+            return self.cafe_json(403,{"error":"请从工作台保存存档。"})
+        if method=="GET" and name is None:
+            try:
+                folder=self.named_scene_root(route)
+                paths=sorted(folder.iterdir(),key=lambda p:p.name.casefold()) if folder.is_dir() else ()
+                rows=[]
+                for path in paths:
+                    if path.suffix!=".json" or self.named_scene_link(path) or not path.is_file():
+                        continue
+                    try:
+                        if self.named_scene_filename(path.stem)==path.name:
+                            rows.append({"name":path.stem,"mtime":path.stat().st_mtime_ns})
+                    except (ValueError,OSError):
+                        continue
+                return self.cafe_json(200,{"layouts":rows})
+            except (ValueError,OSError) as error:
+                return self.cafe_json(422,{"error":str(error)})
+        if method!="GET" and self.headers.get_content_type()!="application/json":
+            return self.cafe_json(415,{"error":"请使用 JSON 保存存档。"})
+        try:
+            if method=="GET":
+                path=self.named_scene_root(route)/self.named_scene_filename(name)
+                raw=self.named_scene_raw(path)
+                if raw is None:
+                    return self.cafe_json(404,{"error":"存档不存在。"})
+                layout=self.named_scene_validate(route,json.loads(raw.decode("utf-8-sig")))
+                return self.cafe_json(200,layout,etag=self.layout_etag(raw))
+
+            length=int(self.headers.get("Content-Length",0))
+            if not 0<length<=NAMED_LAYOUT_MAX_BYTES:
+                raise ValueError("存档超过 256 KB 或内容为空。")
+            value=json.loads(self.rfile.read(length))
+            create=method=="POST"
+            if create and not isinstance(value,dict):
+                raise ValueError("存档格式无效。")
+            filename=self.named_scene_filename(value.get("name") if create else name)
+            layout=self.named_scene_validate(route,value.get("layout") if create else value)
+            raw=(json.dumps(layout,ensure_ascii=False,separators=(",",":"),allow_nan=False)+"\n").encode("utf-8")
+            with self.server.layout_lock:
+                path=self.named_scene_root(route,create=create)/filename
+                current=self.named_scene_raw(path)
+                if create and current is not None:
+                    return self.cafe_json(409,{"error":"已有同名存档，请换一个名称。"})
+                if not create and current is None:
+                    return self.cafe_json(404,{"error":"存档不存在。"})
+                if not create and self.layout_etag(current)!=self.headers.get("If-Match"):
+                    return self.cafe_json(412,{"error":"另一窗口已更新这份存档，请重新打开。"})
+                with NamedTemporaryFile(mode="wb",dir=path.parent,delete=False) as file:
+                    pending=Path(file.name)
+                    file.write(raw)
+                try:
+                    if not create:
+                        os.replace(pending,path)
+                    elif os.name=="nt":
+                        pending.rename(path)
+                    else:
+                        os.link(pending,path)
+                except FileExistsError:
+                    return self.cafe_json(409,{"error":"已有同名存档，请换一个名称。"})
+                finally:
+                    pending.unlink(missing_ok=True)
+            return self.cafe_json(201 if create else 200,{"ok":True,"name":path.stem},etag=self.layout_etag(raw))
+        except (ValueError,TypeError,KeyError,RecursionError,OSError) as error:
+            return self.cafe_json(422 if method=="GET" else 400,{"error":str(error)})
+
+    @staticmethod
+    def named_scene_route(path):
+        route, separator, escaped = path.partition("/api/")[2].partition("/")
+        endpoint="/api/"+route
+        return (endpoint,unquote(escaped) if separator else None) if endpoint in NAMED_SCENES else None
+
     def local_asset_access(self):
         host = self.headers.get("Host", "")
         allowed = {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")}
@@ -929,6 +1129,28 @@ class Handler(BASE["Handler"]):
             return self.cafe_json(403, {"error": "请在本机工作台管理素材来源"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
+            if route == "/api/local-assets/import":
+                kind, name = (parse_qs(urlsplit(self.path).query).get(key, [""])[0] for key in ("kind", "name"))
+                if kind not in {"role", "furniture", "scene"}:
+                    raise ValueError("请选择角色、家具或场景")
+                limit = 2 * ASSET_MAX_BYTES if name.casefold().endswith(".zip") else ASSET_MAX_BYTES
+                if not 0 < size <= limit:
+                    return self.cafe_json(413, {"error": "单个 GLB 上限 40 MiB，ZIP 上限 80 MiB"})
+                if self.headers.get_content_type() != "application/octet-stream":
+                    return self.cafe_json(415, {"error": "请选择本机 GLB 或 ZIP 文件"})
+                data = self.rfile.read(size)
+                if len(data) != size:
+                    raise ValueError("上传未读完，请重试")
+                import_models = runpy.run_path(str(APP / "asset_import.py"))["import_models"]
+                folder = PATHS["asset_category"](kind)
+                with ASSET_LOCK:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    if not folder.resolve().is_relative_to(ASSET_ROOT.resolve()):
+                        raise ValueError("素材目标位置无效")
+                    result = import_models(data, name, folder, _validate_asset_glb, max_model_bytes=ASSET_MAX_BYTES)
+                    ASSET_LIBRARY["scan"](force=True)
+                    self.refresh_asset_consumers()
+                return self.cafe_json(200, result)
             if not 0 <= size <= 512 * 1024:
                 return self.cafe_json(413, {"error": "请求内容过大"})
             if route.startswith("/api/local-assets/thumbnail/"):
@@ -936,9 +1158,11 @@ class Handler(BASE["Handler"]):
                     return self.cafe_json(415, {"error": "请提供 WebP 预览图"})
                 ident = route.rsplit("/", 1)[-1]
                 token = parse_qs(urlsplit(self.path).query).get("v", [""])[0]
-                preview_url = ASSET_PREVIEWS.save(ident, token, self.rfile.read(size))
-                return self.cafe_json(200, {"previewUrl": preview_url})
-            if route not in {"/api/local-assets/settings", "/api/local-assets/refresh"}:
+                generation = self.headers.get("X-Preview-Generation")
+                preview_url = ASSET_PREVIEWS.save(ident, token, self.rfile.read(size),
+                    int(generation) if generation is not None else None)
+                return self.cafe_json(200, {"previewUrl": preview_url, "skipped": preview_url is None})
+            if route not in {"/api/local-assets/settings", "/api/local-assets/refresh", "/api/asset-previews/clear"}:
                 return self.cafe_json(404, {"error": "未知的素材管理操作"})
             if self.headers.get_content_type() != "application/json":
                 return self.cafe_json(415, {"error": "请使用 JSON 请求"})
@@ -947,6 +1171,8 @@ class Handler(BASE["Handler"]):
                 key in payload and not isinstance(payload[key], str) for key in ("root", "source")
             ):
                 raise ValueError("素材目录或来源格式无效")
+            if route == "/api/asset-previews/clear":
+                return self.cafe_json(200, {"ok": True, "removed": ASSET_PREVIEWS.clear()})
             if route.endswith("/settings"):
                 ASSET_LIBRARY["configure"](payload.get("root"), payload.get("source"))
             refresh = route.endswith("/refresh") or "root" in payload
@@ -960,7 +1186,7 @@ class Handler(BASE["Handler"]):
     def do_POST(self):
         prefix = "/api/scene-control/"
         route = urlsplit(self.path).path
-        if route.startswith("/api/local-assets/"):
+        if route.startswith("/api/local-assets/") or route == "/api/asset-previews/clear":
             return self.handle_local_asset_post(route)
         if route in {"/api/assets/manifest", "/api/assets/download"}:
             if not _asset_origin_ok(self):
@@ -1057,6 +1283,8 @@ class Handler(BASE["Handler"]):
                         shutil.rmtree(temp_dir, ignore_errors=True)
             except (OSError, ValueError, TypeError, KeyError, RecursionError, json.JSONDecodeError) as error:
                 return self.cafe_json(400, {"error": str(error)})
+        if route in NAMED_SCENES:
+            return self.serve_named_scenes(route,None,"POST")
         if route == "/api/r12-layout/validate":
             if self.headers.get_content_type() != "application/json":
                 return self.send_error(415)
@@ -1129,7 +1357,7 @@ class Handler(BASE["Handler"]):
             self.end_headers()
             self.wfile.write(html)
             return
-        if route in ("/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js"):
+        if route in ("/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js", "/special-rig.js"):
             module = SHARED / route[1:]
             if module.is_file():
                 return self.reply(module.read_bytes(), "text/javascript; charset=utf-8")
@@ -1306,6 +1534,8 @@ class Handler(BASE["Handler"]):
                 self.reply(path.read_bytes(), mime)
             else:
                 self.send_error(404)
+        elif (named_scene:=self.named_scene_route(route)) is not None:
+            return self.serve_named_scenes(*named_scene,"GET")
         elif route == "/api/r12-layout":
             try:
                 with self.server.layout_lock:
@@ -1408,7 +1638,10 @@ class Handler(BASE["Handler"]):
         return self.reply((HERE / "stages.html").read_bytes(), "text/html; charset=utf-8")
 
     def do_PUT(self):
-        if urlsplit(self.path).path != "/api/r12-layout":
+        route = urlsplit(self.path).path
+        if (named_scene:=self.named_scene_route(route)) is not None and named_scene[1] is not None:
+            return self.serve_named_scenes(*named_scene,"PUT")
+        if route != "/api/r12-layout":
             return self.send_error(404)
         if self.headers.get_content_type() != "application/json":
             return self.send_error(415)
@@ -1471,6 +1704,7 @@ if __name__ == "__main__":
         server.workbench_origin=f"http://{host}:{server.server_port}"
         server.layout=layout
         server.layout_lock=threading.Lock()
+        server.save_root=PATHS["save_root"]().resolve()
         server.launcher_identity=identity
         server.legacy_layouts=[]
         server.library=CatalogLibrary(BASE["default_library_roots"](), use_asset_library=USE_SHARED_ASSETS)

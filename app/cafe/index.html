@@ -2,9 +2,9 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>咖啡厅排演 · BA 3D Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/room.css"><link rel="stylesheet" href="/gallery.css"><script type="module" src="/stage-appearance.js"></script>
 <script type="module" src="/vendor/model-viewer.js"></script><script type="module" src="/room.js"></script><script type="module" src="/room-viewport.js"></script></head><body>
-<header><div class="stage-heading"><a id="stage-switch" href="/stages" target="_blank" rel="noopener">演出工作台 ↗</a><h1>咖啡厅排演</h1></div><nav aria-label="房间工具"><button id="open-furniture" disabled>家具图鉴</button><button id="tools-open" aria-controls="room-tools" aria-expanded="false">场景设置</button><button id="visit" disabled>找空席</button><button id="save" disabled>保存布局</button></nav></header>
+<header><div class="stage-heading"><a id="stage-switch" href="/stages" target="_blank" rel="noopener">演出工作台 ↗</a><h1>咖啡厅排演</h1><p id="active-layout-name" class="hint cafe-layout-current" hidden></p></div><nav aria-label="房间工具"><button id="open-furniture" disabled>家具图鉴</button><button id="tools-open" aria-controls="room-tools" aria-expanded="false">场景设置</button><button id="visit" disabled>找空席</button><button id="open-layout-library" type="button" aria-haspopup="dialog" disabled>布局存档</button><button id="save" disabled>保存布局</button></nav></header>
 <main><section class="scene" aria-label="咖啡厅舞台">
-  <div class="stage-wrap"><model-viewer id="stage" tabindex="0" camera-controls disable-tap interaction-prompt="none" loading="eager" shadow-intensity="0" alt="咖啡厅，可点选演员或家具，拖动环绕"><span slot="progress-bar" hidden></span></model-viewer><span id="selection-marker" aria-hidden="true" hidden></span><span id="conflict-marker" aria-hidden="true" hidden></span><div id="move-mode" hidden><span>点地板放置，或拖动轴箭头摆位</span><button id="move-cancel">取消移动</button></div><button type="button" class="viewport-exit" hidden>退出全屏</button></div>
+  <div class="stage-wrap"><model-viewer id="stage" tabindex="0" camera-controls disable-tap interaction-prompt="none" loading="eager" shadow-intensity="0" alt="咖啡厅，可点选演员或家具，拖动环绕"><span slot="progress-bar" hidden></span></model-viewer><span id="selection-marker" aria-hidden="true" hidden></span><span id="conflict-marker" aria-hidden="true" hidden></span><div id="move-mode" hidden><span>点地板放置，或拖动轴箭头摆位</span><button id="move-cancel">取消移动</button></div><button type="button" class="viewport-exit" hidden>退出全屏</button><div class="camera-move-controls"><div id="camera-stick" class="camera-stick" hidden aria-label="镜头摇杆"><span id="camera-stick-knob" aria-hidden="true"></span></div><button id="camera-stick-toggle" type="button" aria-controls="camera-stick" aria-pressed="false">镜头摇杆</button></div></div>
   <div class="viewport-resizer" role="slider" tabindex="0" aria-orientation="vertical" aria-label="画面高度" aria-valuemin="190" aria-valuemax="760" aria-valuenow="360" title="拖动调整画面高度；方向键也可调整"><span aria-hidden="true">↕</span><span class="viewport-resizer-text" aria-hidden="true">拖动调整画面高度</span></div>
   <div class="transport"><button id="play" class="primary" disabled>暂停全场</button><output id="clock" aria-label="场景播放时间">0.0 s</output><button id="frame" disabled>全室取景</button>
     <label class="camera-speed">平移速度 <select id="camera-speed" disabled><option value="1.2">慢速</option><option value="2.4" selected>标准</option><option value="4.8">快速</option></select></label>
@@ -61,10 +61,15 @@
 </section>
 <section id="actor-context" hidden>
  <div id="cast-controls" hidden><select id="cast-list" aria-label="场上演员" hidden></select>
+ <label for="actor-wander-mode">空闲时怎么做</label>
+ <select id="actor-wander-mode" aria-describedby="actor-wander-hint">
+  <option value="inherit">跟随房间设置</option><option value="idle">原地待机</option><option value="wander">自动走动</option>
+ </select>
+ <p id="actor-wander-hint" class="hint"></p>
  <div class="tabs"><button id="motion-own" aria-pressed="true">本人动作</button><button id="motion-borrow" aria-pressed="false">借用他人动作</button></div>
  <p id="actor-capability" class="hint" hidden></p>
  <label for="cast-clip" id="own-clip-label">本人片段</label><select id="cast-clip"></select>
-<div id="motion-panel" hidden><label for="motion-source">动作来源</label><div class="cast-gallery-row"><select id="motion-source"></select><button id="motion-gallery-open" class="ba-gallery-open" type="button" aria-haspopup="dialog" disabled>选动作来源</button></div><label for="motion-clip">借用片段</label><select id="motion-clip"></select></div>
+<div id="motion-panel" hidden><label for="motion-source">动作来源</label><div class="cast-gallery-row"><select id="motion-source"></select><button id="motion-gallery-open" class="ba-gallery-open" type="button" aria-haspopup="dialog" disabled>打开角色图鉴</button></div><label for="motion-clip">借用片段</label><select id="motion-clip"></select></div>
  <p id="actor-state" class="play-state"></p><div class="actions"><button id="cast-toggle">暂停此人</button><button id="cast-focus">对准演员</button><button id="cast-hide" type="button">隐藏载具</button></div>
  <div class="actions"><button id="place-actor">点地面移位</button><button id="cast-rotate">旋转 90°</button><button id="ground-actor" hidden>落地摆正</button></div>
  <details id="actor-scenes"><summary>家具演出</summary><label for="actor-furniture">表演来源</label><select id="actor-furniture"></select>
@@ -90,4 +95,15 @@
 <p class="hint" id="scene-status" role="status">开启后，AI 可以在本窗口查库、添加演员和家具、切换动作、入席、定位时间和拍照。布局由你点击保存。</p></details>
 </div>
 <details id="placement"><summary>俯视摆位与镜头</summary><p class="hint">点格子移动当前对象，方向键挪一格。</p><canvas id="map" width="600" height="400" tabindex="0" aria-label="俯视摆位图"></canvas><p id="position"></p><div class="actions"><button id="cam-left" disabled>左移镜头</button><button id="cam-right" disabled>右移镜头</button></div></details>
-</aside></main><script type="module" src="/stage-export.js"></script></body></html>
+</aside></main>
+<dialog id="layout-library" class="ba-gallery cafe-layout-library" aria-labelledby="layout-library-title">
+  <div class="cafe-layout-heading"><h2 id="layout-library-title">咖啡厅布局存档</h2><button type="button" id="layout-library-close">关闭</button></div>
+  <p id="layout-library-status" class="hint" role="status"></p>
+  <ul id="layout-slot-list"></ul>
+  <form id="layout-slot-create">
+    <label for="layout-slot-name">另存为</label>
+    <div class="cafe-layout-create"><input id="layout-slot-name" required maxlength="60" autocomplete="off" placeholder="输入存档名称"><button type="submit">保存新存档</button></div>
+  </form>
+  <div class="cafe-layout-files"><button type="button" id="layout-library-import">打开布局 JSON</button><button type="button" id="layout-library-export">导出当前布局 JSON</button></div>
+</dialog>
+<script type="module" src="/stage-export.js"></script></body></html>

@@ -148,6 +148,14 @@ export function installStageTouch({ THREE, camera, orbit, canvas, refresh }) {
     event.preventDefault();
     event.stopPropagation();
   }
+  function zoomRoam(event) {
+    if (mode !== 'roam' || !event.deltaY) return;
+    const clicks=event.deltaY * (event.deltaMode===1 ? 16 : event.deltaMode===2 ? 480 : 1);
+    camera.fov=clamp(camera.fov*Math.exp(clamp(clicks,-320,320)*.0015),22,70);
+    camera.updateProjectionMatrix();
+    refresh?.();
+    event.preventDefault();
+  }
   function tick(dt) {
     if ((mode !== 'roam' && body.dataset.touchInput !== 'true') || joystick.amount === 0) return;
     const seconds = clamp(Number(dt) || 0, 0, .1);
@@ -181,6 +189,7 @@ export function installStageTouch({ THREE, camera, orbit, canvas, refresh }) {
   canvas.addEventListener('pointermove', moveLook, true);
   canvas.addEventListener('pointerup', endLook, true);
   canvas.addEventListener('pointercancel', endLook, true);
+  canvas.addEventListener('wheel', zoomRoam, {passive:false});
   canvas.addEventListener('lostpointercapture', event => {
     if (event.pointerId === look.pointerId) look.pointerId = null;
   });
