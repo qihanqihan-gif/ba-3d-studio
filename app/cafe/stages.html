@@ -19,7 +19,16 @@ html[data-ani-layout=compact] nav a{padding-inline:8px}
 @media(max-width:500px){header .shell-tools{gap:3px}.shell-tools a{padding-inline:4px;font-size:13px}html[data-ani-layout=compact] nav a{padding-inline:4px}}
 @media(max-width:375px){header strong,.shell-tools a{font-size:12px}html[data-ani-layout=compact] nav a{padding-inline:3px}}
 html[data-ani-touch=true] body{height:100dvh;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
-</style></head><body data-stage-appearance-page="shell"><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
+</style></head><body data-stage-appearance-page="shell"><script>
+try{new Function('return a?.b');new Function('return a ?? b');}
+catch(error){
+  var tooOld=document.createElement('div');
+  tooOld.setAttribute('role','alert');
+  tooOld.style.cssText='margin:16px;padding:14px 16px;border:1px solid #c9a24a;border-radius:8px;background:#fffbef;color:#4a3a12;font:15px/1.7 sans-serif';
+  tooOld.textContent='当前浏览器版本过旧，无法运行本页（需要支持可选链的现代浏览器）。请升级 Chrome（80 以上）、Edge、Firefox，或改用手机自带浏览器。';
+  document.body.insertBefore(tooOld,document.body.firstChild);
+}
+</script><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
 <a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="asset-launcher" aria-haspopup="dialog">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
 <div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
 <main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe><iframe id="frame-assets" data-src="/resources/" referrerpolicy="origin" title="素材库" hidden></iframe></main>
@@ -162,12 +171,18 @@ window.addEventListener('message',event=>{
   if (event.origin===location.origin && event.source===frames[1].contentWindow && event.data?.type==='ba-browse-victories')
     location.hash='studio-victory';
   if (studioAttempt && event.source===studioFrame.contentWindow && event.origin===studioFrame.dataset.appearanceOrigin &&
-      event.data?.type==='ba-studio-startup' && event.data.attempt===studioAttempt.id &&
-      ['ready','failed'].includes(event.data.state)) finishStudio(studioAttempt,event.data.state==='ready');
+      event.data?.type==='ba-studio-startup' && event.data.attempt===studioAttempt.id) {
+    if (event.data.state==='loading') {
+      studioFrame.dataset.loading='catalog';
+      updateOpening(studioFrame);
+    } else if (['ready','failed'].includes(event.data.state)) {
+      finishStudio(studioAttempt,event.data.state==='ready');
+    }
+  }
 });
 function updateOpening(frame) {
   if(frame.hidden)return;
-  openingPanel.hidden=frame.dataset.opened==='true';
+  openingPanel.hidden=frame.dataset.opened==='true' || frame.dataset.loading==='catalog';
   const failed=frame.dataset.loadFailed==='true';
   retryStudio.hidden=!failed;
   opening.textContent=failed?'动作室打开失败。':'正在打开'+frame.title+'…';

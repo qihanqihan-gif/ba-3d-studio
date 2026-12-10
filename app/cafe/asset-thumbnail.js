@@ -77,11 +77,11 @@ function posedView(model, role) {
   return { box: all, yaw };
 }
 
-function frameCamera(camera, box, yaw, role) {
+function frameCamera(camera, box, yaw, role, view) {
   const center = box.getCenter(new THREE.Vector3());
   const span = box.getSize(new THREE.Vector3()).length();
-  const angle = yaw + THREE.MathUtils.degToRad(role ? 12 : 34);
-  const pitch = THREE.MathUtils.degToRad(role ? 12 : 22);
+  const angle = yaw + THREE.MathUtils.degToRad(role ? 12 : (view?.azimuth ?? 34));
+  const pitch = THREE.MathUtils.degToRad(role ? 12 : (view?.elevation ?? 22));
   const direction = new THREE.Vector3(Math.sin(angle) * Math.cos(pitch), Math.sin(pitch),
     Math.cos(angle) * Math.cos(pitch));
   camera.position.copy(center).addScaledVector(direction, span * 2);
@@ -174,7 +174,7 @@ export function createThumbnailRenderer(canvas) {
   scene.add(key, key.target);
 
   return {
-    async capture(gltf, kind) {
+    async capture(gltf, kind, view) {
       stats.captures++;
       stats.active++;
       stats.maxActive=Math.max(stats.maxActive,stats.active);
@@ -202,7 +202,7 @@ export function createThumbnailRenderer(canvas) {
             mixer.stopAllAction();
           }
         }
-        const center = frameCamera(camera, frame.box, frame.yaw, role);
+        const center = frameCamera(camera, frame.box, frame.yaw, role, view);
         key.position.copy(camera.position);
         key.target.position.copy(center);
         renderer.render(scene, camera);

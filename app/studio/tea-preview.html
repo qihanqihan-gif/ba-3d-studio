@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>茶会桌 · 咖啡厅互动</title>
+<style>
+:root{color-scheme:dark;font:16px "Segoe UI","Microsoft YaHei",sans-serif;color:#f4eee5;background:#151e23}
+*{box-sizing:border-box}body{margin:0}main{max-width:1340px;padding:20px 26px;margin:auto}header,.controls,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:14px}h1{font-size:25px;margin:0;letter-spacing:.04em}a{color:#bcdde1}
+section{display:grid;grid-template-columns:minmax(0,1fr) 216px;gap:16px}aside{border:1px solid #425254;border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:16px;align-self:start}label{display:grid;gap:6px;color:#ded2bf;font-size:14px}select,button{background:#283940;color:#f4eee5;border:1px solid #536a70;border-radius:5px;padding:7px 10px;font:inherit}button{cursor:pointer}button:disabled,select:disabled{opacity:.55}aside button{font-size:14px}#stage{display:block;width:100%;height:clamp(320px,69vh,790px);border-radius:8px;background:linear-gradient(#243845,#40545c)}
+.controls{margin-top:13px}.controls input{flex:1;min-width:90px;accent-color:#ecd29e}output{font-variant-numeric:tabular-nums}#status{font-size:14px;color:#b3c7cc}.loader{width:1px;height:1px;position:fixed;left:-50px;opacity:0;pointer-events:none}
+@media(max-width:760px){main{padding:12px}section{display:flex;flex-direction:column}aside{width:100%;flex-direction:row;flex-wrap:wrap;gap:10px;padding:10px}aside label{flex:1;min-width:100px}.controls{gap:7px}#stage{height:55vh}}
+</style>
+<script type="module" src="/vendor/model-viewer.js"></script>
+</head>
+<body><main>
+<header><h1>茶会桌</h1><a href="/interaction/single">白子课桌与晴奈长椅</a></header>
+<section><div>
+<model-viewer id="stage" src="/stage.glb" camera-controls interaction-prompt="none" shadow-intensity="0" environment-image="neutral" field-of-view="29deg" min-camera-orbit="auto 1deg 0.15m" max-camera-orbit="auto 175deg 20m" alt="米卡、圣娅和渚的茶会桌，可拖动旋转"></model-viewer>
+<div class="controls"><button id="play" disabled>播放</button><button id="zero" disabled>回到开头</button><input id="time" type="range" aria-label="茶会进度" min="0" step="0.001" value="0" disabled><output id="clock">0.00 s</output></div>
+</div><aside><div><label>米卡的席位<select id="seat0" disabled></select></label><button data-close="0" disabled>单看本席表情</button></div><div><label>圣娅的席位<select id="seat1" disabled></select></label><button data-close="1" disabled>单看本席表情</button></div><div><label>渚的席位<select id="seat2" disabled></select></label><button data-close="2" disabled>单看本席表情</button></div><div class="actions"><button id="native" disabled>还原三位原演员</button><button id="frame" disabled>全景</button></div></aside></section>
+<p><button id="cup" disabled>近看渚席的茶杯</button></p><p id="status" role="status">正在读取本地茶会素材…</p>
+</main><script type="module" src="/tea-stage.js"></script></body></html>
+

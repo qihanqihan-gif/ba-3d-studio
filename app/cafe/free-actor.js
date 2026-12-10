@@ -1,12 +1,16 @@
 import {createSpecialRigPlayback,specialClipTime} from '/special-rig.js';
+import {createMotionEffects} from '/motion-effects.js';
 
 // Each actor loads a separate scene and mixer through the same loader as furniture.
 // Keep array indices: two clips on one GLB can share a display name.
-export async function createFreeActor(def, world, clipIndex, loadModel, roomConfig) {
+export async function createFreeActor(def, world, clipIndex, loadModel, roomConfig, redraw) {
   const {model:root, mixer, animations, releaseLoader} = await loadModel(def.url);
   const clips = animations.map((clip,index)=>{
     const name=clip.name || 'animation_'+index;
     return {index, name, duration:clip.duration, ...def.motionText?.[name]};
+  });
+  const effects=createMotionEffects({
+    model:root,sourceId:def.id,targetId:def.id,clips:clips.map(clip=>clip.name),redraw,
   });
   let action = null, selected = null;
   let nativeRig = null;
@@ -25,10 +29,11 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     const inActorFrame=value=>world.worldToLocal(bone.parent.localToWorld(value));
     const rest=inActorFrame(local.copy(bone.position)).clone();
     for(const clip of animations){
-      // BattleReady is the only known free-actor formation family.  Do not
-      // normalize cut-ins, phase changes, furniture clips, or ordinary walk /
-      // enter / exit clips: their root translation is part of the staging.
-      if(!/(?:^|_)BattleReady(?:_|$)/i.test(clip.name))continue;
+      const formation=/(?:^|_)BattleReady(?:_|$)/i.test(clip.name);
+      // These three EN0015 clips use a fixed battle mark when played on their own.
+      // Keep the Raid cut-ins and other rigs' phase changes on their native paths.
+      const malkuthPhase=def.sourceName==='Malkuth' && /^PhaseChange_0[1-3]$/.test(clip.name);
+      if(!formation && !malkuthPhase)continue;
       const track=clip.tracks.find(t=>t.name===bone.name+'.position' || t.name===bone.uuid+'.position');
       if(!track || track.getValueSize()!==3 || !track.times.length)continue;
       const start=inActorFrame(local.fromArray(track.values)).clone();
@@ -51,6 +56,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     if (selected === index) return;
     nativeRig?.wanderPose?.clear();
     if(appliedOffset)root.position.add(appliedOffset);
+    effects?.sample(null,0);
     action?.stop();
     selected=index;
     action=mixer.clipAction(animations[index],root);
@@ -60,6 +66,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     if(appliedOffset)root.position.sub(appliedOffset);
   }
   function dispose() {
+    effects?.dispose();
     mixer.stopAllAction();
     mixer.uncacheRoot(root);
     root.removeFromParent();
@@ -89,6 +96,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
         const duration=animations[selected].duration;
         action.time=specialClipTime(time,duration,nativeRig?.rule(selected));
         mixer.update(0);
+        effects?.sample(animations[selected].name,action.time);
         if(step && selected===nativeRig?.idleIndex)nativeRig.wanderPose?.apply(step,Math.abs(world.scale.z));
       },
       inspect:()=>({clipIndex:selected,clip:clips[selected]??null,formationOffset:appliedOffset?.toArray()??null,
@@ -99,3 +107,4 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     throw error;
   }
 }
+

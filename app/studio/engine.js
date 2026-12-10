@@ -10,11 +10,13 @@
 import {createAttachments, isWaistSkirtBone} from './attachments.js';
 import {createPropController} from './props.js';
 import {createToon} from './toon.js';
+import {applyBoneBorrow, normalizeBoneBorrowMode, normalizeBoneBorrowStrength} from '/bone-borrow.js';
 import {createFace} from './face.js';
 import {carriedSeatSkirt,createLimbConstraint,hasAuthoredFrontSkirt} from './seat-actor.js';
 import {createCarriedSeatContact,needsSeatedLegBasis} from './seat-contact.js';
 import {createGripContact} from './grip-contact.js';
 import {prepareWalkSkirt} from './seat-cloth.js';
+import {createMotionEffects} from '/motion-effects.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const EPSILON = 1e-6;
@@ -582,18 +584,20 @@ function makePairs(source, destination) {
         .multiply(sourceHead.worldMatrix.clone().invert()).multiply(sourceRecord.parentMatrix);
       positionBasis = targetRecord.node.normalMatrix.clone().setFromMatrix4(basis);
     }
-    pairs.push({
-      source: sourceRecord,
-      target: targetRecord,
-      positionBasis,
-      adjustment: sourceRecord.q.clone().invert().multiply(targetRecord.q),
-      scratchQ: targetRecord.q.clone(),
-      parentQ: targetRecord.q.clone(),
-      scratchP: targetRecord.p.clone(),
-    });
+    pairs.push(rotationPair(sourceRecord, targetRecord, positionBasis));
   }
   pairs.sort((a,b) => a.target.order-b.target.order);
   return {pairs, missing, ambiguous};
+}
+
+function rotationPair(source, target, positionBasis = null) {
+  return {
+    source, target, positionBasis,
+    adjustment: source.q.clone().invert().multiply(target.q),
+    scratchQ: target.q.clone(),
+    parentQ: target.q.clone(),
+    scratchP: target.p.clone(),
+  };
 }
 
 function cachedMakePairs(source, destination) {
@@ -629,6 +633,153 @@ function experimentalPairs(mapping, source, destination, clip) {
     return false;
   }).map(pair => ({...pair,positionBasis:null}));
   return {...mapping,pairs};
+}
+
+const JOINT_EFFECT = /(?:^|[_. -])(?:root\d*|dummy\d*|fx\d*)(?=$|[_. -])|^(?:armature|bip001)$/i;
+const JOINT_ACCESSORY = /(?:^|[_. -])(?:weapon\d*|railgun\w*|dron(?:e)?|bag\d*|prop\d*|halo\d*|emotion\d*|eye[a-z]*\d*|face\d*|mouth\d*|tongue\d*)(?=$|[_. -])/i;
+const BODY_MESH = /(?:^|[_. -])(?:body|torso)(?=$|[_. 0-9-])/i;
+
+function primarySkin({scene, records}) {
+  const graph = scene.currentGLTF?.correlatedSceneGraph;
+  const json = scene.currentGLTF?.parser?.json;
+  const associations = graph?.threeObjectMap;
+  const groups = new Map();
+  let unidentified = false;
+
+  // Room motion starts under a hidden staging frame. Visibility within the
+  // model is relevant, and the staging frame above the GLB is intentional.
+  scene.model.traverseVisible(mesh => {
+    if (!mesh.isSkinnedMesh || JOINT_EFFECT.test(mesh.name) || JOINT_ACCESSORY.test(mesh.name)) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    if (!materials.some(material => material && material.visible !== false)) return;
+    const indices = mesh.geometry.getAttribute('skinIndex');
+    const weights = mesh.geometry.getAttribute('skinWeight');
+    if (!indices || !weights) return;
+
+    let skin, body = false;
+    for (let n = mesh; n && n !== scene.model; n = n.parent) {
+      if (JOINT_EFFECT.test(n.name) || JOINT_ACCESSORY.test(n.name)) return;
+      const def = json?.nodes?.[associations?.get(n)?.nodes];
+      body ||= BODY_MESH.test(n.name) || BODY_MESH.test(def?.name ?? '');
+      if (def?.skin !== undefined) {
+        skin = json.skins?.[def.skin];
+        break;
+      }
+    }
+    if (!skin?.joints?.length || !mesh.skeleton) {
+      unidentified = true;
+      return;
+    }
+
+    const bones = mesh.skeleton.bones;
+    if (bones.length !== skin.joints.length ||
+        !skin.joints.every((node, slot) => associations.get(bones[slot])?.nodes === node)) {
+      unidentified = true;
+      return;
+    }
+
+    const used = new Set();
+    for (let i = 0; i < Math.min(indices.count, weights.count); i++) {
+      for (let j = 0; j < Math.min(indices.itemSize, weights.itemSize); j++) {
+        const index = indices.getComponent(i,j), weight = weights.getComponent(i,j);
+        if (Number.isInteger(index) && index >= 0 && index < bones.length &&
+            Number.isFinite(weight) && weight > EPSILON) used.add(index);
+      }
+    }
+    if (!used.size) return;
+
+    const key = skin.joints.join(',');
+    let group = groups.get(key);
+    if (!group) groups.set(key, group = {skin, bones, used:new Set(), body:false, roots:new Set()});
+    if (body && !group.body) group.used.clear();
+    if (body || !group.body) for (const index of used) group.used.add(index);
+    group.body ||= body;
+    group.roots.add(skin.skeleton);
+  });
+
+  if (unidentified) return {reason:'可见蒙皮无法核对 GLB 关节顺序'};
+  const bodies = [...groups.values()].filter(group => group.body);
+  const candidates = bodies.length ? bodies : [...groups.values()];
+  if (!candidates.length) return {reason:'没有可见的加权蒙皮'};
+  if (candidates.length !== 1) return {reason:'多套可见蒙皮，无法确定主体'};
+  const {skin, bones, used, roots} = candidates[0];
+  const recordsByNode = new Map(records.map(record => [record.node,record]));
+  return {slots:skin.joints.map((index,slot)=>{
+    const bone=bones[slot], record=recordsByNode.get(bone);
+    if (!record || !validRotation(record.localQ) || !validRotation(record.q)) return null;
+    let mimic=used.has(slot) && !roots.has(index) && !JOINT_EFFECT.test(bone.name);
+    for (let node=bone; mimic && node && node!==scene.model; node=node.parent) {
+      mimic=!JOINT_ACCESSORY.test(node.name);
+    }
+    return {index, record, mimic};
+  })};
+}
+
+function validRotation(q) {
+  const magnitude = Math.hypot(q.x,q.y,q.z,q.w);
+  return Number.isFinite(magnitude) && magnitude > EPSILON;
+}
+
+function hasRotationDelta(track, rest) {
+  if (!track?.times.length || !track.values.every(Number.isFinite)) return false;
+  const {times, values} = track;
+  if (!times.every((time,i) => Number.isFinite(time) && (i === 0 || time > times[i-1]))) return false;
+  const cubic = track.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline === true;
+  const stride = cubic ? 12 : 4;
+  if (values.length !== times.length * stride) return false;
+  const restLength = Math.hypot(rest.x,rest.y,rest.z,rest.w);
+  const differs = (x,y,z,w) => {
+    const length = Math.hypot(x,y,z,w);
+    if (!Number.isFinite(length) || length <= EPSILON) return false;
+    const dot = (x*rest.x + y*rest.y + z*rest.z + w*rest.w) / (length*restLength);
+    return Math.abs(dot) < 1 - EPSILON;
+  };
+  let changed = false;
+  for (let i = cubic ? 4 : 0; i < values.length; i += stride) {
+    const [x,y,z,w] = values.subarray(i,i+4);
+    if (Math.hypot(x,y,z,w) <= EPSILON) return false;
+    changed ||= differs(x,y,z,w);
+  }
+  if (changed || !cubic) return changed;
+  const sampler = track.createInterpolant();
+  return times.some((time,i) => i > 0 && [.25,.5,.75].some(fraction => {
+    const sample = sampler.evaluate(times[i-1] + (time-times[i-1])*fraction);
+    return differs(...sample);
+  }));
+}
+
+function matchJointOrder(source, destination, info) {
+  const from=primarySkin(source), to=from.slots?primarySkin(destination):null;
+  const jointOptions={mimic:[], 'raw-rotation':[], 'raw-trs':[]};
+  const reason=!from.slots?'供体：'+from.reason:!to.slots?'出镜角色：'+to.reason:null;
+  if (reason) return {jointOptions,reason};
+  const channels = source.scene.currentGLTF.parser.json.animations[info.index]?.channels ?? [];
+  const authored = new Map();
+  for (const channel of channels) {
+    const set = authored.get(channel.target.node) || new Set();
+    set.add(channel.target.path);
+    authored.set(channel.target.node, set);
+  }
+  const tracks = new Map(info.clip.tracks.map(track => [track.name,track]));
+  for (let slot=0; slot<Math.min(from.slots.length,to.slots.length); slot++) {
+    const a=from.slots[slot], b=to.slots[slot];
+    const paths=a && authored.get(a.index);
+    if (!b || !paths) continue;
+    const {node,localQ}=a.record;
+    const track=property=>tracks.get(node.name+'.'+property) ?? tracks.get(node.uuid+'.'+property);
+    const rotation=paths.has('rotation') && track('quaternion');
+    const position=paths.has('translation') && track('position');
+    const scale=paths.has('scale') && track('scale');
+    if (!rotation && !position && !scale) continue;
+    const pair={...rotationPair(a.record,b.record),jointSlot:slot,authored:{rotation:Boolean(rotation),position:Boolean(position),scale:Boolean(scale)}};
+    jointOptions['raw-trs'].push(pair);
+    if (rotation) {
+      jointOptions['raw-rotation'].push(pair);
+      if (a.mimic && b.mimic && hasRotationDelta(rotation,localQ)) jointOptions.mimic.push(pair);
+    }
+  }
+  for (const pairs of Object.values(jointOptions)) pairs.sort((a,b)=>a.target.order-b.target.order);
+  return {jointOptions,reason:null};
 }
 
 function findRecord(snapshot, names) {
@@ -1180,6 +1331,10 @@ function applyRetarget(session) {
     const {source: from, target: to} = pair;
     const parent = to.node.parent;
     if (!parent) continue;
+    if (pair.jointSlot !== undefined) {
+      applyBoneBorrow(pair,session.jointOrderBorrowMode,session.jointOrderBorrowStrength);
+      continue;
+    }
     parent.updateWorldMatrix?.(true, false);
     const desired = worldRotation(from.node,pair.scratchQ).premultiply(sourceFrameInverse);
     if (!session.seatedLegs?.legs.has(pair)) desired.multiply(pair.adjustment);
@@ -1276,6 +1431,7 @@ export class MotionPlayer {
     this.useDonorHalo = false;
     this.motionBagsHidden = false;
     this.toonEnabled = false;
+    this.lightDirection = undefined;
     // Extension players own their cloth pass (including the archived A/B
     // players). They may explicitly request the built-in pass as a base.
     this.carriedSkirtAvailable=options.carriedSeatSkirt ?? (new.target===MotionPlayer);
@@ -1428,12 +1584,12 @@ export class MotionPlayer {
     return true;
   }
 
-  async set(target, donor, clip, {playing = true, time = 0, onStage, onModelProgress, extremeBorrow = false, rootPosition = clip?.rootPosition ??
+  async set(target, donor, clip, {playing = true, time = 0, onStage, onModelProgress, extremeBorrow = false, jointOrderBorrow = false, jointOrderBorrowMode = 'mimic', jointOrderBorrowStrength = 1, rootPosition = clip?.rootPosition ??
     (['cafe','jointVictory'].includes(clip?.kind) ? 'source' : 'anatomical')} = {}) {
     if (!target) throw new Error('set() 缺少 target');
     const specialPair = Boolean(clip && donor && !sameDescriptor(donor,target) &&
       [target,donor].some(actor => actor?.motionPolicy === 'native-only'));
-    if (specialPair && !extremeBorrow) throw new Error('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容（试验）」。');
+    if (specialPair && !extremeBorrow) throw new Error('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容」。');
     if (!['anatomical','source'].includes(rootPosition)) throw new Error('根定位需要 anatomical 或 source');
     const token = ++this.generation;
     this._loading?.abort(new Error('已被更新的换人请求取代'));
@@ -1444,6 +1600,7 @@ export class MotionPlayer {
       wantsHiddenDonor && this.donorViewer && this.session?.mode === 'retarget' &&
       sameDescriptor(this.session.donor, donor),
     );
+    this.session?.effects?.dispose();
     this.session?.toon?.dispose();
     this.session?.face?.dispose();
     this.session?.props?.dispose();
@@ -1522,10 +1679,16 @@ export class MotionPlayer {
         }
       }
       if (experimental) mapping = experimentalPairs(mapping,source.snapshot,destination.snapshot,info.clip);
+      const mapped = mapping.pairs.length;
+      const ordinal=experimental && mapped===0 && extremeBorrow && jointOrderBorrow
+        ? matchJointOrder(source.snapshot,destination.snapshot,info) : null;
+      jointOrderBorrowMode=normalizeBoneBorrowMode(jointOrderBorrowMode);
+      jointOrderBorrowStrength=normalizeBoneBorrowStrength(jointOrderBorrowStrength);
+      if (ordinal) mapping={...mapping,pairs:ordinal.jointOptions[jointOrderBorrowMode]};
       const standard = mode === 'retarget' && !experimental;
       const sourceHeight = measureHeight(source.snapshot);
       const targetHeight = measureHeight(destination.snapshot);
-      if (experimental && !mapping.pairs.length) {
+      if (experimental && !mapping.pairs.length && !ordinal?.jointOptions['raw-trs'].length) {
         source.scene.stopAnimation();
         this._releaseDonor(pendingDonor.viewer);
         pendingDonor = null;
@@ -1534,7 +1697,7 @@ export class MotionPlayer {
       }
       const session = candidateSession = {
         target, donor: donor || target, info, action, clip: info?.name || null, duration: info?.duration || 0,
-        mode, experimental, playing: false, time: wrapTime(initialTime, info?.duration), loops: 0, previous: 0,
+        mode, experimental, mapped, ordinal, jointOrderBorrowMode, jointOrderBorrowStrength, playing: false, time: wrapTime(initialTime, info?.duration), loops: 0, previous: 0,
         source, destination, pairs: mapping.pairs, missing: mapping.missing,
         ambiguous: mapping.ambiguous, sourceHeight, targetHeight,
         heightRatio: targetHeight.value / Math.max(sourceHeight.value, EPSILON),
@@ -1547,7 +1710,8 @@ export class MotionPlayer {
       session.wearable = standard ? wearableTracks(destination, source, mapping.pairs, info) : null;
       session.attachments = standard ? createAttachments(session) : null;
       session.props = createPropController({
-        target:destination.scene, donor:source.scene, mode:experimental ? 'static' : mode, clip:info?.clip, pairs:mapping.pairs,
+        target:destination.scene, donor:source.scene, mode:experimental ? 'static' : mode,
+        clip:ordinal ? null : info?.clip, pairs:mapping.pairs,
       });
       session.walkGrounding = standard ? shieldWalkGrounding(session) : null;
       if (standard && session.clip === 'Cafe_Walk') {
@@ -1581,7 +1745,11 @@ export class MotionPlayer {
       if (mode === 'retarget' && mapping.pairs.length) applyRetarget(session);
       else updateScene(destination.scene);
       applyVisiblePose(session);
-      if(this.toonEnabled)session.toon=createToon(destination.scene);
+      if(this.toonEnabled)session.toon=createToon(destination.scene,this.lightDirection);
+      session.effects=createMotionEffects({
+        model:destination.scene.model,sourceId:session.donor?.id,targetId:session.target?.id,
+        clips:[session.clip],redraw:()=>destination.scene.queueRender?.(),
+      });
       if (pendingDonor?.viewer !== this.donorViewer) this._releaseDonor();
       this.donorViewer = pendingDonor?.viewer || null;
       this._donorDescriptor = pendingDonor ? donor : null;
@@ -1591,6 +1759,7 @@ export class MotionPlayer {
       else this._render();
       return this.inspect();
     } catch (error) {
+      candidateSession?.effects?.dispose();
       candidateSession?.toon?.dispose();
       candidateSession?.face?.dispose();
       candidateSession?.props?.dispose();
@@ -1624,9 +1793,49 @@ export class MotionPlayer {
     this.toonEnabled = Boolean(value);
     const session = this.session;
     if(!session || Boolean(session.toon)===this.toonEnabled)return;
-    if(this.toonEnabled)session.toon=createToon(session.destination.scene);
+    session.effects?.restore();
+    if(this.toonEnabled)session.toon=createToon(session.destination.scene,this.lightDirection);
     else {session.toon.dispose();session.toon=null;}
     this._render();
+  }
+
+  setLightDirection(direction) {
+    this.lightDirection = direction;
+    const session = this.session;
+    if (!session?.toon) return false;
+    session.toon.setLightDirection?.(this.lightDirection);
+    this._render();
+    return true;
+  }
+
+  setJointOrderBorrowOptions(mode, strength, time = this.session?.auxiliaryTime) {
+    const session=this.session;
+    if (!session?.ordinal) return false;
+    mode=normalizeBoneBorrowMode(mode);
+    strength=normalizeBoneBorrowStrength(strength);
+    if (session.jointOrderBorrowMode===mode && session.jointOrderBorrowStrength===strength) return false;
+    session.jointOrderBorrowMode=mode;
+    session.jointOrderBorrowStrength=strength;
+    session.pairs=session.ordinal.jointOptions[mode];
+    if (session.pairs.length) this._pose(time);
+    else {
+      restoreRest(session.destination.snapshot,false);
+      applyVisiblePose(session);
+      this._render();
+    }
+    return true;
+  }
+
+  jointOrderState() {
+    const session=this.session;
+    if (!session?.ordinal) return {jointOrderMapped:0,jointOrderReason:null,jointOrderPairs:[]};
+    const {pairs,ordinal,jointOrderBorrowMode,jointOrderBorrowStrength}=session;
+    return {
+      jointOrderBorrowMode,jointOrderBorrowStrength,
+      jointOrderMapped:pairs.length,
+      jointOrderReason:ordinal.reason??(pairs.length?null:'当前片段没有可用的同序号骨骼轨道'),
+      jointOrderPairs:pairs.map(pair=>({slot:pair.jointSlot,source:pair.source.name,target:pair.target.name})),
+    };
   }
 
   setCarriedSeatSkirt(value) {
@@ -1674,6 +1883,7 @@ export class MotionPlayer {
   _render() {
     const session = this.session;
     if (!session) return;
+    session.effects?.sample(session.clip,session.time);
     session.destination.scene.queueShadowRender?.();
     session.destination.scene.queueRender?.();
   }
@@ -1751,7 +1961,8 @@ export class MotionPlayer {
       playing: session.playing,
       time: session.time,
       duration: session.duration,
-      mapped: session.pairs.length,
+      mapped: session.mapped,
+      ...this.jointOrderState(),
       mode: session.mode,
       experimental: session.experimental,
       loops: session.loops,
@@ -1798,6 +2009,7 @@ export class MotionPlayer {
     ++this.generation;
     this._loading?.abort(new Error('播放器已关闭'));
     this.pause();
+    this.session?.effects?.dispose();
     this.session?.toon?.dispose();
     this.session?.face?.dispose();
     this.session?.props?.dispose();

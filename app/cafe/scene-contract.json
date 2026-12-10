@@ -1,6 +1,6 @@
 {
   "kind": "cafe",
-  "contractVersion": 2,
+  "contractVersion": 3,
   "tools": [
     {
       "name": "inspect_scene",
@@ -8,6 +8,21 @@
       "inputSchema": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "select_actor",
+      "description": "Select an existing cafe actor in the workbench by the exact instance id returned by inspect_scene. The camera and playback stay where they are.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["actorId"],
         "additionalProperties": false
       }
     },

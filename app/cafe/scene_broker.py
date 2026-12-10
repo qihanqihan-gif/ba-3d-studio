@@ -52,6 +52,9 @@ class SceneBroker:
 
     def exchange(self, route, body, auth, port):
         if route == "open":
+            bridge = Path(__file__).with_name("scene_mcp.py").resolve()
+            if not bridge.is_file():
+                return 503, {"error": "当前安装缺少 scene_mcp.py，请重新解压完整的工作台。"}
             if len(self.rooms) >= 32:
                 return 429, {"error": "已连接的窗口过多"}
             key, page, token = (secrets.token_urlsafe(n) for n in (16, 32, 32))
@@ -59,7 +62,7 @@ class SceneBroker:
             path = "/studio/ex/" if self.is_ex else "/"
             link = f"http://127.0.0.1:{port}{path}#{key}.{token}"
             config = {"command": sys.executable, "args": [
-                "-B", "-X", "utf8", str(Path(__file__).with_name("scene_mcp.py").resolve()), "--connect", link]}
+                "-B", "-X", "utf8", str(bridge), "--connect", link]}
             return 200, dict(session=key, page=page, link=link, config=config, workspace=self.workspace)
 
         key = body.get("session")

@@ -1,4 +1,4 @@
-import {bindDeviceInput, readGlobal, writeGlobal, applyGlobal, isGlobalStorage, roomFields, voiceFields, settingsGroup} from './global-settings.js';
+import {bindDeviceInput, readGlobal, writeGlobal, applyGlobal, isGlobalStorage, roomFields, motionExperimentFields, voiceFields, settingsGroup} from './global-settings.js';
 bindDeviceInput();
 const channel = 'ani002:stage-appearance:v1';
 const storageKey = 'ani002.stageAppearance.v1';
@@ -83,6 +83,16 @@ surface.textContent = `
 .stage-appearance-settings-section h3 { margin: 0 0 4px; font-size: 14px; color: #145c54; }
 .stage-appearance-settings-section:first-of-type { margin-top: 10px; }
 .stage-remote-settings { display: grid; gap: 8px; min-width: 0; }
+#motion-experiment-settings { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #d3e4dd; }
+#motion-experiment-settings h4 { margin: 0; font-size: 14px; }
+#motion-experiment-options[hidden] { display: none; }
+#motion-experiment-options > button {
+  justify-self: start; margin-top: 4px; min-height: 38px; padding: 6px 12px;
+  border: 1px solid #b7cec6; border-radius: 8px; background: #f3f8f5; color: #225b54;
+  cursor: pointer; font: inherit;
+}
+#motion-experiment-options input[type=range] { accent-color: #127b73; }
+html[data-ani-touch=true] #motion-experiment-options > button { min-height: 44px; }
 .stage-remote-settings .selector { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
 .stage-remote-settings select,.stage-remote-settings input[type=range] { box-sizing: border-box; width: 50%; min-width: 0; min-height: 38px; }
 .global-sections{display:flex;gap:4px;position:sticky;top:0;background:#f4f8f4;padding:6px 0;z-index:2}
@@ -466,7 +476,33 @@ function installSettings() {
   };
   window.ANI002Settings = api;
   window.dispatchEvent(new CustomEvent('ani002:settings-ready', {detail: api}));
-  api.appendSection('房间与演出',settingsGroup(roomFields,changeGlobal));
+  const roomSection=api.appendSection('房间与演出',settingsGroup(roomFields,changeGlobal));
+  const experiment=document.createElement('section');
+  experiment.id='motion-experiment-settings';
+  experiment.setAttribute('aria-labelledby','motion-experiment-title');
+  experiment.innerHTML='<h4 id="motion-experiment-title">动作兼容与实验</h4>';
+  const {extremeBorrow,...borrowOptions}=motionExperimentFields;
+  const experimentSwitch=settingsGroup({extremeBorrow},changeGlobal);
+  const experimentOptions=settingsGroup(borrowOptions,changeGlobal);
+  experimentOptions.id='motion-experiment-options';
+  experimentOptions.hidden=true;
+  experimentSwitch.querySelector('input').setAttribute('aria-controls',experimentOptions.id);
+  const experimentReset=document.createElement('button');
+  experimentReset.type='button';
+  experimentReset.id='motion-experiment-reset';
+  experimentReset.textContent='恢复默认';
+  experimentReset.addEventListener('click',()=>{
+    for (const [key,field] of Object.entries(borrowOptions)) changeGlobal(key,field.initial);
+  });
+  experimentOptions.append(experimentReset);
+  experiment.append(experimentSwitch,experimentOptions);
+  roomSection.append(experiment);
+  window.addEventListener('ani002:global-applied',({detail})=>{
+    if (typeof detail.extremeBorrow==='boolean') experimentOptions.hidden=!detail.extremeBorrow;
+    if (detail.jointOrderBorrowMode) {
+      experimentOptions.querySelector('input[type="range"]').disabled=detail.jointOrderBorrowMode!=='mimic';
+    }
+  });
   api.appendSection('语音与录制',settingsGroup(voiceFields,changeGlobal));
   const about = document.createElement('div');
   about.className = 'settings-about';
@@ -525,7 +561,7 @@ function installSettings() {
   setCurrent(sections[0]);
   dialog.addEventListener('close',()=>setCurrent(sections[0]));
   dialog.querySelector('#stage-settings-reset-defaults').addEventListener('click',()=>{
-    for(const [key,def] of Object.entries({...roomFields,...voiceFields})) changeGlobal(key,def.initial);
+    for(const [key,def] of Object.entries({...roomFields,...motionExperimentFields,...voiceFields})) changeGlobal(key,def.initial);
     persistPreference({...defaults});
     refreshGlobals();
     dialog.querySelector('#stage-settings-maintenance-feedback').textContent='工作台设置已恢复默认；模型、布局和存档未改动。';

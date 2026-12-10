@@ -1,7 +1,8 @@
 import { createLocalId } from '/shared/device-input.js';
 import {createFreeActor} from './free-actor.js';
-import {readGlobal} from './global-settings.js';
-import {loadExSkillLabels,motionClipText} from './motion-labels.js';
+import {motionBorrowOptions,jointOrderModeLabel} from './global-settings.js';
+import {exSkillLabel, loadExSkillLabels, motionClipIndex, motionClipSourceName, motionClipText, motionLabel} from './motion-labels.js';
+import {bindPickerButton, createOptionPicker} from '/shared/asset-picker.js';
 import {placeOnFloor,centerOf,measureFootprint,levelOnFloor} from './cafe-placement.js';
 import {prepareLocalModel, saveLocalModel, readLocalModel, listLocalModels, modelCapabilities} from './local-models.js';
 import {actorVehicleTargets, restoreNamedTargets, setTargetsVisible, visibilityExplanation} from './room-visibility.js';
@@ -19,7 +20,7 @@ function modelOption(def, text = def.name) {
   return option;
 }
 
-export function setupCast({stage, scene, models, config, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange}) {
+export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange}) {
   const live = new Map();
   const unavailable = new Map();
   const defs = new Map(models.filter(m => m.id.startsWith('r11:')).map(m => [m.id, m]));
@@ -31,6 +32,27 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
   let modelRevision=0, sourceChoices=null;
   let selected = null, locked = true;
   let exLabelsRequested = false;
+  let borrowOptions=motionBorrowOptions();
+  const motionPicker = createOptionPicker({id:'cafe-motion-picker'});
+  const actorName = () => live.get(selected)?.actor.name ?? '所选演员';
+  const sourceTrigger = bindPickerButton(sources,el('motion-gallery-open'),{
+    fallback:'选择动作来源',
+    open:trigger=>gallery.open(sources,{title:'为「'+actorName()+'」选择动作来源',trigger}),
+  });
+  const ownTrigger = bindPickerButton(clips,el('cast-clip-picker'),{
+    fallback:'选择本人片段',
+    available:()=>{
+      const it=live.get(selected);
+      return Boolean(it && !locked && it.row.seatId===null && (!it.waiting && !it.walking || canInterrupt?.(it.row.id)));
+    },
+    open:trigger=>motionPicker.open(clips,trigger,{title:'选择'+actorName()+'的本人动作',
+      empty:'这个模型没有内置动作，可以静态摆放。'}),
+  });
+  const borrowTrigger = bindPickerButton(sourceClips,el('motion-clip-picker'),{
+    fallback:'选择借用片段', available:()=>!sources.disabled && Boolean(sources.value),
+    open:trigger=>motionPicker.open(sourceClips,trigger,{title:'为「'+actorName()+'」选择借用动作 · '+sources.selectedOptions[0]?.text,
+      empty:'该动作来源没有可借播的片段。'}),
+  });
   const liveHasSeat = (seatId, exceptId) => [...live.values()].some(it => it.row.seatId===seatId && it.row.id!==exceptId);
   for (const def of defs.values()) modelList.add(modelOption(def));
   const initial = models.find(m => m.sourceName === 'Shiroko');
@@ -132,10 +154,11 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
   }
   async function createActor(def, world, clipIndex) {
     const loadActor=url=>loadModel(url,def.name);
-    if (!def?.summary) return createFreeActor(def, world, clipIndex, loadActor,config);
+    const redraw=()=>scene.queueRender();
+    if (!def?.summary) return createFreeActor(def, world, clipIndex, loadActor,config,redraw);
     const release=await retainLocal(def);
     try {
-      const actor=await createFreeActor(def,world,clipIndex,loadActor,config);
+      const actor=await createFreeActor(def,world,clipIndex,loadActor,config,redraw);
       return {...actor,dispose(){try{actor.dispose();}finally{release();}}};
     } catch (error) {
       release();
@@ -204,8 +227,12 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     try {
       const {createRoomMotion}=await import('./room-motion.js');
       candidate=await createRoomMotion({def:target,source,clip,world:it.world,
-        queueRender:()=>scene.queueRender(),time,extremeBorrow:readGlobal().extremeBorrow});
+        queueRender:()=>scene.queueRender(),time,borrowOptions});
+      if (candidate.experimental && !borrowOptions.extremeBorrow) {
+        throw Error('强制借播已关闭。');
+      }
       assertActive?.();
+      if (borrowOptions.extremeBorrow) candidate.updateBorrow(borrowOptions,time);
     } catch(error) {
       candidate?.dispose();
       release?.();
@@ -254,12 +281,13 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     controls();draw();scene.queueRender();requestTick();onNavigationChange?.();
   }
   function experimentalFeedback(it) {
-    const report=it?.motion?.inspect?.();
-    if (!report?.experimental) return '';
-    const mapped=Number(report.mapped);
-    return Number.isFinite(mapped) && mapped>0
-      ? '实验性重定向 · '+mapped+' 处骨骼匹配。'
-      : '实验性重定向 · 未匹配到骨骼，模型保持静姿。';
+    const motion=it?.motion;
+    if (!motion?.experimental) return '';
+    const trial=motion.jointOrderMapped
+      ? ' · 强制借播 · '+jointOrderModeLabel(motion.jointOrderBorrowMode)+' · '+motion.jointOrderMapped+' 对'
+      : motion.jointOrderReason ? ' · '+motion.jointOrderReason : '';
+    return '实验性重定向 · '+motion.mapped+' 处骨骼匹配'+trial+
+      (!motion.mapped && !motion.jointOrderMapped ? '，模型保持静姿。' : '。');
   }
   async function resetBorrowMenu(it) {
     if (!it.motion) return;
@@ -522,7 +550,16 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     let index=0;
     if(placeholder)writeOption(menu,index++,'',placeholder);
     for(const clip of entries){
-      const option=writeOption(menu,index++,clip.index,motionClipText(clip,model));
+      const raw=motionClipSourceName(clip), skill=exSkillLabel(clip,model);
+      const label=[skill?.name,clip.labelZh || motionLabel(raw)].filter(Boolean).join(' · ');
+      const option=writeOption(menu,index++,clip.index,label);
+      option.dataset.original=raw;
+      option.dataset.index=motionClipIndex(clip);
+      option.dataset.duration=Number.isFinite(clip.duration)?clip.duration.toFixed(2)+' s':'';
+      option.dataset.search=(skill?.aliases??[]).join(' ');
+      option.dataset.category=clip.kind==='cafe' || /(?:Cafe|Formation|NonWeapon)_/i.test(raw) ? '日常与咖啡厅'
+        : /(?:Victory|Win)/i.test(raw) ? '胜利'
+        : /(?:BattleReady|Attack|Reload|Tactical|EXS)/i.test(raw) ? '战斗与技能' : '其他动作';
       option.title=clip.descriptionZh || '';
     }
     if(menu.length!==index)menu.length=index;
@@ -618,13 +655,14 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       ? `当前已添加 ${live.size} 位演员；上限 ${configuredLimit} 位。只影响新添加的演员，已有布局照常恢复。`
       : `当前已添加 ${live.size} 位演员；不限制数量。已有布局照常恢复。`;
     modelList.disabled=busy || !defs.size;
-    el('cast-gallery-open').disabled=modelList.disabled;
     el('cast-file').disabled=busy;
     el('cast-relink').disabled=el('cast-missing').disabled=busy || !el('cast-missing').value;
     el('cast-add').disabled=modelList.disabled || atActorLimit;
     el('cast-add').textContent=atActorLimit ? '已满 '+configuredLimit+' 位' : '添加演员';
     const first=el('first-actor');
-    first.hidden=Boolean(live.size);
+    // Keep random entry discoverable after the first actor; only hide it when there is no candidate.
+    first.hidden=!randomActors.length;
+    el('first-random').textContent='随机添加一人';
     el('first-random').disabled=busy || atActorLimit || !randomActors.length;
     if (atActorLimit) {
       el('cast-add').title='已达到演员数量上限，请提高上限或移出演员。';
@@ -656,17 +694,18 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     borrow.setAttribute('aria-pressed',String(browsing));
     own.disabled=preventMotion;
     borrow.disabled=preventMotion;
-    clips.hidden=browsing;
-    el('own-clip-label').hidden=browsing;
-    sources.hidden=sourceClips.hidden=!browsing;
+    el('own-clip-row').hidden=browsing;
     if(browsing){
       updateSources(it);
       updateClips(sourceClips,borrowedClips,it.source,'选择供体片段');
       selectValue(sourceClips,it.motion && it.row.motionSource===it.source ? it.row.clipIndex : '');
     }
     sources.disabled=preventMotion;
-    el('motion-gallery-open').disabled=preventMotion;
     sourceClips.disabled=preventMotion || !it?.sourceMenu?.length;
+    sourceTrigger.refresh();
+    ownTrigger.refresh();
+    borrowTrigger.refresh();
+    motionPicker.refresh();
   }
   async function manualActor(it) {
     if (!it) return false;
@@ -704,9 +743,9 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
       const it=live.get(selected), value=sourceClips.value;
       if (!value || !it?.source || sourceClips.disabled) return;
       const source=it.source, wasRoaming=it.walking?.kind==='wander';
-      if (!readGlobal().extremeBorrow && [it.row.model,source].some(id=>defs.get(id)?.motionPolicy==='native-only')){
+      if (!borrowOptions.extremeBorrow && [it.row.model,source].some(id=>defs.get(id)?.motionPolicy==='native-only')){
         controls();
-        message('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容（试验）」。',true);
+        message('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容」。',true);
         return;
       }
       if (!(await manualActor(it))) return;
@@ -885,6 +924,16 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
     const orbit=stage.getCameraOrbit();
     stage.cameraOrbit=orbit.theta+'rad 73deg '+(3.2*h)+'m';stage.jumpCameraToGoal();
   };
+  window.addEventListener('ani002:global-applied',({detail})=>{
+    borrowOptions=motionBorrowOptions({...borrowOptions,...detail});
+    let changed=false;
+    for (const [id,it] of live) {
+      if (!it.motion?.experimental) continue;
+      if (borrowOptions.extremeBorrow) changed=it.motion.updateBorrow(borrowOptions,it.row.time)||changed;
+      else changed=stopBorrow(id)||changed;
+    }
+    if (changed) controls();
+  });
   controls(true);
   return {
     controls, move, select, stopBorrow, actorFootprint, replaceActor, addFromCatalog, toggleVehicleVisibility, vehicleVisibility,
@@ -910,6 +959,8 @@ export function setupCast({stage, scene, models, config, selectActor, action, ch
         source:!temporary && it.motion?defs.get(it.row.motionSource)?.name:null,
         walkKind:it.walking?.kind, waiting:Boolean(it.waiting),
         experimental:Boolean(!temporary && it.motion?.experimental), mapped:it.motion?.mapped,
+        jointOrderMapped:it.motion?.jointOrderMapped, jointOrderReason:it.motion?.jointOrderReason,
+        jointOrderBorrowMode:it.motion?.jointOrderBorrowMode,
 
         state:it.walking?(it.walking.kind==='seat'?'走向席位':'随机走动'):it.waiting?'等座待机':it.row.playing?'播放中':'个人已暂停'};
     },

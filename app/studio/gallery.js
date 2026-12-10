@@ -1,16 +1,5 @@
-// Share the picker between the two stages. The native selects still own the individual model IDs.
-function element(tag, cls, text) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text) node.textContent = text;
-  return node;
-}
-
-function button(cls, label) {
-  const node = element('button', cls, label);
-  node.type = 'button';
-  return node;
-}
+import {createPickerShell, hidePickerSelect, pickerButton as button, pickerElement as element,
+  renderPickerCategories} from '/shared/asset-picker.js';
 
 const normalize = text => String(text ?? '').normalize('NFKC').toLocaleLowerCase().replaceAll('乐队','乐团');
 const queryTokens = query => normalize(query).trim().split(/\s+/).filter(Boolean);
@@ -46,53 +35,39 @@ function portrait(label, url, onImage) {
 
 export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
   const catalog = new Map(), identities = new Map();
-  let active = null, groupId = '', opener = null, nextFocus = null, previousGroup = '';
-  const dialog = element('dialog', 'ba-gallery-dialog');
-  dialog.id = id;
-  const header = element('header', 'gallery-heading');
-  const heading = element('h2');
-  heading.id = id + '-heading';
-  dialog.setAttribute('aria-labelledby', heading.id);
-  const close = button('gallery-close', '关闭');
-  header.append(heading, close);
-
-  const search = element('input', 'gallery-search');
-  if (inputId) search.id = inputId;
-  search.type = 'search';
-  search.placeholder = '搜索学生、造型、别名或编号';
-  search.setAttribute('aria-label', search.placeholder);
+  let active = null, groupId = '', previousGroup = '', scope = 'all';
+  const {dialog, toolbar, search, status, results:grid, open:show} = createPickerShell({
+    id, inputId, resultsId:gridId, resultClass:'ba-gallery-grid',
+    placeholder:'搜索角色、造型、别名或编号',
+    columns:() => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+    onClose:() => {imageObserver?.disconnect(); grid.replaceChildren(); active = null;},
+  });
   const clear = button('gallery-clear', '清除');
   clear.setAttribute('aria-label', '清除搜索和筛选');
-  const scope = element('select', 'gallery-scope');
-  scope.setAttribute('aria-label', '角色类型');
-  scope.append(...[
-    ['all', '全部角色'], ...Object.entries(classLabels), ['local', '自备'], ['other', '其他'],
-  ].map(([value, name]) => new Option(name, value)));
-  const toolbar = element('div', 'gallery-toolbar');
-  toolbar.append(search, clear, scope);
-
-  const status = element('div', 'gallery-status');
+  const filters = element('div', 'picker-categories');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', '角色类型');
+  toolbar.append(clear);
+  toolbar.after(filters);
   const back = button('gallery-back', '返回角色列表');
   const groupTitle = element('strong', 'gallery-group-title');
   const count = element('span', 'gallery-count');
   count.setAttribute('role', 'status');
   status.append(back, groupTitle, count);
-  const grid = element('div', 'ba-gallery-grid');
-  if (gridId) grid.id = gridId;
   grid.setAttribute('role', 'group');
   grid.setAttribute('aria-label', '可选择的角色与造型');
   const empty = element('p', 'gallery-empty', '没有匹配的角色或造型。');
-  dialog.append(header, toolbar, status, grid, empty);
-  document.body.append(dialog);
+  dialog.append(empty);
 
-  const imageObserver = new IntersectionObserver(entries => {
+  const imageObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!isIntersecting) continue;
       target.src = target.dataset.galleryUrl;
       imageObserver.unobserve(target);
     }
-  }, {root:grid});
+  }, {root:grid}) : null;
   function observeImage(img, url) {
+    if (!imageObserver) { img.loading = 'lazy'; img.src = url; return; }
     img.dataset.galleryUrl = url;
     imageObserver.observe(img);
   }
@@ -114,7 +89,8 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
     const meta = identities.get(id);
     const label = option.dataset.label || r?.label || option.text;
     const sourceName = option.title || r?.sourceName;
-    const primaryClass = option.dataset.actorClass === 'enemy' ? 'enemy' : mainClass(id, meta);
+    const declaredClass = option.dataset.actorClass;
+    const primaryClass = Object.hasOwn(classLabels,declaredClass) ? declaredClass : mainClass(id,meta);
     const url = option.dataset.icon || (r?.image ? '/gallery/' + encodeURIComponent(r.image) : '');
     const terms = searchTerms(option.value,label,sourceName,option.text,option.dataset.aliases);
     return {id:option.value, primaryClass, meta, label, sourceName, url, terms, option};
@@ -123,9 +99,9 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
   function groupOptions() {
     const groups = new Map();
     for (const option of active.select.options) {
-      if (!option.value || option.disabled) continue;
+      if ((!option.value && option.dataset.pickEmpty === undefined) || option.disabled) continue;
       const row = info(option);
-      if (scope.value !== 'all' && row.primaryClass !== scope.value) continue;
+      if (scope !== 'all' && row.primaryClass !== scope) continue;
       const studentGroup = row.primaryClass !== 'local' && row.meta?.type === 'student' && row.meta.group;
       const key = studentGroup || row.id;
       if (!groups.has(key)) groups.set(key, {key, name:row.meta?.name || row.label, rows:[]});
@@ -142,7 +118,9 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
     const card = button('ba-gallery-item');
     if (expands) {
       card.dataset.group = group.key;
-      card.setAttribute('aria-label', label + '，' + group.rows.length + ' 个造型');
+      const selected = group.rows.find(candidate => candidate.id === active.selectedValue);
+      card.setAttribute('aria-label', label + '，' + group.rows.length + ' 个造型' + (selected ? '，当前 '+selected.label : ''));
+      if (selected) card.append(element('small','gallery-current-mark','当前'));
     } else {
       card.dataset.value = row.id;
       if (active.selectedValue !== null) card.setAttribute('aria-pressed', String(row.id === active.selectedValue));
@@ -158,7 +136,14 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
 
   function render(resetScroll = false) {
     if (!dialog.open || !active) return;
-    imageObserver.disconnect();
+    imageObserver?.disconnect();
+    const classes = new Set([...active.select.options].filter(o => o.value && !o.disabled).map(o => info(o).primaryClass));
+    if (!classes.has(scope)) scope = 'all';
+    const filtersList = [...Object.entries(classLabels), ['local','自备'], ['other','其他']]
+      .filter(([key]) => classes.has(key));
+    renderPickerCategories(filters,[['all','全部角色'], ...filtersList],scope,value => {
+      scope = value; groupId = ''; render(true);
+    });
     const q = normalize(search.value).trim();
     const tokens = queryTokens(q);
     const groups = groupOptions(), fragment = document.createDocumentFragment();
@@ -177,7 +162,7 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
       variants += rows.length;
       matches++;
       if (!groupId && rows.length > 1 && rows.length === group.rows.length) {
-        const representative = rows.find(row => row.url) ?? rows[0];
+        const representative = rows.find(row => row.id === active.selectedValue) ?? rows.find(row => row.url) ?? rows[0];
         fragment.append(tile(group,representative,true));
       } else {
         for (const row of rows) fragment.append(tile(group,row,false));
@@ -189,21 +174,17 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
     empty.hidden = Boolean(variants);
     back.hidden = groupTitle.hidden = !groupId;
     groupTitle.textContent = groups.get(groupId)?.name ?? '';
-    clear.disabled = !q && !groupId && scope.value === 'all';
+    clear.disabled = !q && !groupId && scope === 'all';
     count.textContent = groupId ? variants + ' 个造型' : matches + ' 个角色 · ' + variants + ' 个造型';
   }
 
-  function open(select, {title, trigger, focusAfterSelect, onChoose, selectedValue = select.value} = {}) {
-    if (select.disabled) return;
-    active = {select, focusAfterSelect, onChoose, selectedValue};
-    opener = trigger;
-    nextFocus = null;
+  function open(select, {title, trigger, onChoose, selectedValue = select.value} = {}) {
+    if (select.disabled || dialog.open) return;
+    active = {select, onChoose, selectedValue};
     previousGroup = groupId = search.value = '';
-    scope.value = 'all';
-    heading.textContent = title || '角色图鉴';
-    if (!dialog.open) dialog.showModal();
+    scope = 'all';
+    show(trigger,title || '角色图鉴');
     render(true);
-    search.focus();
   }
 
   function returnToGroups() {
@@ -213,7 +194,7 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
   }
   function clearAll() {
     previousGroup = groupId = search.value = '';
-    scope.value = 'all';
+    scope = 'all';
     render(true);
     search.focus();
   }
@@ -226,11 +207,10 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
       grid.firstElementChild?.focus();
       return;
     }
-    const {select, focusAfterSelect, onChoose} = active;
+    const {select, onChoose} = active;
     if (select.disabled) return;
     const option = Array.from(select.options).find(option => option.value === card.dataset.value);
     if (!option || option.disabled) return;
-    nextFocus = focusAfterSelect;
     dialog.close();
     if (onChoose) {
       onChoose(option.value);
@@ -241,43 +221,9 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
   });
   back.addEventListener('click', returnToGroups);
   clear.addEventListener('click', clearAll);
-  close.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', event => {
-    if (event.target !== dialog) return;
-    const rect = dialog.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-  });
-  dialog.addEventListener('close', () => {
-    if (dialog.open) return;
-    imageObserver.disconnect();
-    grid.replaceChildren();
-    active = null;
-    (nextFocus && !nextFocus.disabled ? nextFocus : opener)?.focus();
-  });
   search.addEventListener('input', () => {
     groupId = '';
     render(true);
-  });
-  scope.addEventListener('change', () => {
-    groupId = '';
-    render(true);
-  });
-  search.addEventListener('keydown', event => {
-    if (event.isComposing || !['ArrowDown','Enter'].includes(event.key)) return;
-    event.preventDefault();
-    const first = grid.firstElementChild;
-    if (event.key === 'Enter') first?.click();
-    else first?.focus();
-  });
-  grid.addEventListener('keydown', event => {
-    const direction = {ArrowRight:1, ArrowLeft:-1, ArrowDown:1, ArrowUp:-1}[event.key];
-    if (!direction) return;
-    event.preventDefault();
-    const tiles = [...grid.children];
-    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-    const delta = direction * (event.key === 'ArrowDown' || event.key === 'ArrowUp' ? columns : 1);
-    tiles[Math.max(0, Math.min(tiles.length - 1, tiles.indexOf(document.activeElement) + delta))]?.focus();
   });
 
   const ready = Promise.all([readRecords('/gallery/catalog.json'),readRecords('/gallery/character-groups.json')])
@@ -292,11 +238,20 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
 export function setupGallery(target, donor) {
   const picker = createGalleryPicker(), controls = [];
   function refresh() {
-    for (const {select, avatar, trigger} of controls) {
-      trigger.disabled = select.disabled;
+    for (const {select, avatar, name, trigger, shortcut} of controls) {
+      trigger.disabled = shortcut.disabled = select.disabled;
       const option = select.selectedOptions[0];
       const row = option?.value ? picker.info(option) : null;
-      avatar.replaceChildren(portrait(row?.label,row?.url,(img,url) => {img.src = url;}));
+      const label = row?.label ?? (select === target ? '选择出镜角色' : '与出镜角色相同');
+      name.textContent = label;
+      trigger.setAttribute('aria-label',(select===target?'出镜角色':'动作来源')+' · '+label);
+      shortcut.querySelector('strong').textContent = label;
+      for (const icon of [avatar, shortcut.querySelector('.gallery-current')]) {
+        const key = JSON.stringify([label,row?.url]);
+        if (icon.dataset.identity === key) continue;
+        icon.dataset.identity = key;
+        icon.replaceChildren(portrait(label,row?.url,(img,url) => {img.src = url;}));
+      }
     }
     picker.refresh();
   }
@@ -305,21 +260,26 @@ export function setupGallery(target, donor) {
   }
   for (const select of [target, donor]) {
     const label = select.closest('label'), field = element('div','selector');
-    const caption = element('label', null, select === target ? '出镜角色' : '动作来自');
-    caption.htmlFor = select.id;
+    const caption = element('label', null, select === target ? '出镜角色' : '动作来源');
     label.replaceWith(field);
-    const row = element('div','gallery-select-row'), avatar = element('span','gallery-current');
-    avatar.setAttribute('aria-hidden','true');
-    const trigger = button('ba-gallery-open','图鉴');
+    const avatar = element('span','gallery-current'), name = element('span');
+    const trigger = button('picker-trigger gallery-identity');
+    const shortcut = document.getElementById(select === target ? 'identity-target' : 'identity-donor');
+    for (const icon of [avatar,element('span','gallery-current')]) {
+      icon.setAttribute('aria-hidden','true');
+      if (icon !== avatar) shortcut.prepend(icon);
+    }
+    trigger.id = select.id + '-picker';
+    caption.htmlFor = trigger.id;
     trigger.setAttribute('aria-haspopup','dialog');
-    trigger.setAttribute('aria-label',select === target ? '打开出镜角色图鉴' : '打开动作来源图鉴');
-    row.append(avatar,select,trigger);
-    field.append(caption,row);
-    controls.push({select,avatar,trigger});
+    hidePickerSelect(select);
+    trigger.append(avatar,name);
+    field.append(caption,select,trigger);
+    controls.push({select,avatar,name,trigger,shortcut});
     trigger.addEventListener('click',() => open(select));
     select.addEventListener('change',refresh);
   }
   picker.ready.then(refresh);
   refresh();
-  return window.baGallery = {open,refresh,records:picker.records};
+  return window.baGallery = {open,refresh,records:picker.records,openFor:picker.open};
 }

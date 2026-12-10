@@ -71,17 +71,13 @@
         <button id="open-motion-picker" type="button" aria-haspopup="dialog" aria-controls="motion-picker" aria-expanded="false" disabled>
           <strong id="motionSummary">先选择角色</strong><span>换动作 ▾</span>
         </button>
-        <a id="vehicleLink" href="/interaction/vehicle" target="_blank" rel="noopener" hidden>打开伊吕波双乘对照 ↗</a>
+        <button id="studio-own-motion" type="button" hidden>本人动作</button>
         <details id="motionExtras" hidden><summary>此动作来源的其他演出</summary><div id="groupPreviews" hidden></div></details>
       </section>
-      <section class="interactions performance-entry" aria-labelledby="interactionLabel">
-        <div class="performance-heading"><h2 id="interactionLabel">家具与合演</h2>
-        <!--workbench-cafe-->
-        </div>
-        <div id="sceneChoices">
-          <button type="button" data-library="single" aria-haspopup="dialog">单人家具</button>
-          <button type="button" data-library="multi" aria-haspopup="dialog">多人家具</button>
-          <button type="button" data-library="victory" aria-haspopup="dialog">联合胜利</button>
+      <section class="interactions performance-entry" aria-labelledby="performance-open">
+        <div id="sceneChoices" class="performance-heading">
+          <button type="button" id="performance-open" data-library="single" aria-haspopup="dialog" aria-controls="otherScenes">家具与演出</button>
+          <!--workbench-cafe-->
         </div>
       </section>
       <details class="selection" open>
@@ -99,6 +95,19 @@
         <label class="scope" hidden><input id="showUnusedEquipment" type="checkbox">显示供体的未驱动装备</label>
           <label class="scope" hidden><input id="seatSkirt" type="checkbox" checked>坐姿裙摆修正</label>
         <label class="scope"><input id="toon" type="checkbox">原站风格着色与描边</label>
+      </details>
+      <details id="studio-lighting" class="interactions studio-lighting">
+        <summary>打光</summary>
+        <div class="stage-lighting-presets" role="group" aria-label="灯光预设"></div>
+        <label class="stage-lighting-slider">
+          <span>主光方向</span><output></output>
+          <input type="range" data-axis="azimuth" aria-label="主光方向" min="0" max="360" step="1">
+        </label>
+        <label class="stage-lighting-slider">
+          <span>主光抬高</span><output></output>
+          <input type="range" data-axis="elevation" aria-label="主光抬高" min="0" max="90" step="1">
+        </label>
+        <button type="button" class="stage-lighting-reset">复位</button>
       </details>
       <details id="studio-voices" class="interactions" hidden>
         <summary>出镜角色语音</summary>
@@ -120,13 +129,13 @@
   </header>
   <div class="motion-filters">
     <input type="search" id="query" placeholder="搜索中文名、原名或 #编号" aria-label="搜索中文名、原动作名或编号" autocomplete="off" aria-controls="clips">
-    <select id="motionCategory" aria-label="动作类别" aria-controls="clips" hidden></select>
   </div>
+  <div id="motionCategory" class="picker-categories" role="group" aria-label="动作类别" hidden></div>
   <div id="clips" class="clip-list" tabindex="0" role="region" aria-label="供体动作列表"></div>
 </dialog>
 <dialog id="otherScenes" class="performance-library" aria-labelledby="performance-title">
-  <header><h2 id="performance-title">家具与合演</h2><form method="dialog"><button>返回动作室</button></form></header>
-  <nav aria-label="演出类别"><button type="button" data-library="single">单人家具</button><button type="button" data-library="multi">多人家具</button><button type="button" data-library="victory">联合胜利</button></nav>
+  <header><h2 id="performance-title">家具与演出</h2><form method="dialog"><button>关闭</button></form></header>
+  <nav aria-label="演出类别"><button type="button" data-library="single">单人互动</button><button type="button" data-library="multi">多人互动</button><button type="button" data-library="victory">联合胜利</button></nav>
   <div class="performance-search"><input type="search" id="performance-query" aria-label="搜索演出或角色" placeholder="搜索家具、角色或演出组"><select id="performance-size" aria-label="演出人数"><option value="">全部人数</option><option value="2">双人</option><option value="3">三人</option><option value="4">四人及以上</option></select></div>
   <p id="performance-count" role="status"></p>
   <div id="registeredScenes" aria-label="可选演出"></div>
@@ -134,11 +143,11 @@
 <dialog id="interactionDialog" aria-labelledby="interactionTitle">
   <header><div><h2 id="interactionTitle"></h2><p id="sceneCast" role="status"></p></div>
     <div class="scene-actions"><button type="button" id="restoreSceneActor" hidden>恢复原演</button>
-    <button type="button" id="closeInteraction">返回动作室</button></div></header>
+    <button type="button" id="closeInteraction">关闭</button></div></header>
   <div id="sceneFrame"></div>
 </dialog>
 <dialog id="previewDialog" aria-labelledby="previewTitle">
-  <header><h2 id="previewTitle">EX 演出试行</h2><button type="button" id="closePreview">返回动作室</button></header>
+  <header><h2 id="previewTitle">EX 演出试行</h2><button type="button" id="closePreview">关闭</button></header>
   <div id="previewFrame"></div>
 </dialog>
 <script type="module" src="/ui.js"></script>

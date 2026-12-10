@@ -33,7 +33,30 @@
 .gallery-name,.gallery-code { margin:0 3px; overflow-wrap:anywhere; }
 .gallery-name {font-size:14px;font-weight:600;}
 .gallery-missing {position:absolute;top:9px;left:9px;border-radius:4px;background:#284339ed;color:#fff;padding:2px 4px;font-size:10px;}
+.gallery-current-mark { color:#07564b; padding-inline:3px; }
 .gallery-empty {text-align:center;color:#52685f;}
+.picker-state { display:none !important; }
+.picker-trigger { width:100%; text-align:left; min-width:0; overflow-wrap:anywhere; }
+.gallery-identity { display:flex; align-items:center; gap:8px; }
+.gallery-identity .gallery-current { flex:none; }
+.studio-identities .gallery-current { float:left; margin-inline-end:6px; }
+.studio-identities .gallery-current .gallery-portrait { width:25px; height:25px; }
+.picker-categories { display:flex; gap:6px; overflow:auto; padding:2px; margin-bottom:8px; }
+.picker-categories[hidden] { display:none; }
+.picker-categories button { flex:none; white-space:nowrap; }
+.picker-categories button[aria-pressed=true] { background:#e1efe8; color:#07564b; border-color:#438578; }
+.picker-list { display:grid; gap:4px; max-height:min(54dvh,480px); overflow:auto; padding:3px; }
+.picker-option { display:grid; gap:3px; min-height:40px; text-align:left; overflow-wrap:anywhere; }
+.picker-option[aria-pressed=true] { background:#d8eee7; color:#095b52; border-color:#438578; }
+.picker-card-image { width:100%; aspect-ratio:4/3; object-fit:contain; }
+.ba-gallery-dialog :is(button,a):focus-visible { outline:2px solid #9a6323; outline-offset:0; }
+#furniture-library.ba-gallery-dialog { padding:16px; }
+#furniture-library #found { max-height:min(50dvh,480px); }
+#inventory-more { margin-top:8px; width:100%; }
+#furniture-library .furniture-card--no-preview { display:flex; flex-wrap:wrap; }
+#furniture-library .furniture-card--no-preview :is(button,a) { max-width:100%; white-space:normal; }
+#furniture-library button[aria-pressed=true] { background:#d8eee7; color:#095b52; border-color:#438578; }
+@media(pointer:coarse){ .ba-gallery-dialog button,.picker-trigger { min-height:44px; } }
 @media(max-width:760px){ .selection { grid-template-columns:1fr; }.gallery-select-row {grid-template-columns:32px minmax(0,1fr) auto;} }
 @media(max-width:440px){
   .ba-gallery-dialog { padding:13px; }

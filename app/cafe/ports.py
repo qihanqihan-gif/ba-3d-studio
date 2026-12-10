@@ -10,6 +10,7 @@ import http.client
 import json
 import errno
 import os
+import socket
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +19,11 @@ from tempfile import NamedTemporaryFile
 class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = False
     allow_reuse_port = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def service_identity(source, mode, layout, dependencies=(), libraries=()):
@@ -87,3 +93,4 @@ def open_instance(handler, preferred, identity, host="127.0.0.1"):
             remember_port(memo, port)
         return server, port
     raise OSError("当前实例可选的本机端口都在使用中，请稍后再试。")
+

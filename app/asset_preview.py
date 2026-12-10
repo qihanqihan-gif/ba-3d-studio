@@ -68,6 +68,8 @@ class AssetPreview:
         self._stamps: dict[str, tuple[int, int] | None] = {}
         self._hashes: dict[str, tuple[tuple[int, int], str]] = {}
         self._cache_hits: dict[str, Path] = {}
+        self._directory_stamp: tuple[int, int] | None = None
+        self._previews_by_prefix: dict[str, list[Path]] = {}
         self._generation = 0
 
     def _source_items(self, force: bool = False) -> Iterable[dict[str, Any]]:
@@ -139,7 +141,22 @@ class AssetPreview:
 
     def _cached_for_hash(self, source_hash: str, kind: str) -> Path | None:
         prefix = self._cache_prefix(source_hash, kind)
-        for path in sorted(self.cache_root.glob(prefix + "*.webp")):
+        with self._lock:
+            try:
+                stat = self.cache_root.stat()
+                stamp = (stat.st_mtime_ns, stat.st_ino)
+                if stamp != self._directory_stamp:
+                    index: dict[str, list[Path]] = {}
+                    for path in sorted(self.cache_root.iterdir()):
+                        if _SAFE_TOKEN.fullmatch(path.name):
+                            key = path.name.rsplit("-", 1)[0].casefold() + "-"
+                            index.setdefault(key, []).append(path)
+                    self._previews_by_prefix = index
+                    self._directory_stamp = stamp
+                candidates = self._previews_by_prefix.get(prefix.casefold(), ())
+            except OSError:
+                return None
+        for path in candidates:
             try:
                 if path.is_file() and path.resolve().parent == self.cache_root and path.stat().st_size <= MAX_IMAGE_BYTES:
                     return path
@@ -223,6 +240,7 @@ class AssetPreview:
                 temporary = destination.with_suffix(".tmp")
                 temporary.write_bytes(bytes(data))
                 os.replace(temporary, destination)
+                self._directory_stamp = None
             self._cache_hits[_key(record["path"])] = destination
         return f"/api/local-assets/thumbnail/{destination.name}"
 
@@ -231,6 +249,8 @@ class AssetPreview:
         with self._lock:
             self._generation += 1
             self._cache_hits.clear()
+            self._directory_stamp = None
+            self._previews_by_prefix.clear()
             removed = 0
             for path in self.cache_root.glob("*.webp"):
                 if _SAFE_TOKEN.fullmatch(path.name) and not path.is_symlink() and path.is_file():

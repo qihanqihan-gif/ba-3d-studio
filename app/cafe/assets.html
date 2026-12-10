@@ -40,6 +40,7 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     <div class="panel-heading library-heading"><h2>本地素材清单</h2><div class="filter-row" role="group" aria-label="素材类别筛选"><button class="filter active" type="button" data-kind="all">全部 <span>0</span></button><button class="filter" type="button" data-kind="role">角色 <span>0</span></button><button class="filter" type="button" data-kind="furniture">家具 <span>0</span></button></div></div>
     <p class="hint">角色预览自动取本人走路或待机的一帧。没有合适动作时保留模型原始姿态。</p>
     <div class="toolbar"><div class="batch-actions"><label class="preview-parallel">并行数 <select id="preview-parallel"><option value="1">1 路</option><option value="2">2 路</option><option value="4">4 路</option></select></label><button id="trial-preview" type="button" disabled>试跑 20 个</button><button id="batch-preview" type="button" disabled>批量生成预览图</button><button id="cancel-batch" class="quiet" type="button" hidden>暂停批量</button></div><div id="batch-progress" class="progress" aria-live="polite">尚未开始</div></div><div class="track" aria-hidden="true"><span id="progress-bar"></span></div><div id="library-empty" class="empty"><strong>先读取一个素材库</strong><br><span>清单会显示角色、家具和已有预览状态。</span></div><div id="preview-grid" class="preview-grid" aria-live="polite"></div>
+    <p id="preview-summary" class="hint"></p>
     <button type="button" class="secondary" id="more-assets" hidden>显示更多</button><p id="asset-status" class="status" role="status" aria-live="polite">等待素材库</p>
   </section>
   <section id="online-assets" aria-label="在线素材库">

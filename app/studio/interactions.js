@@ -1,3 +1,4 @@
+import {wirePickerDialog} from "/shared/asset-picker.js";
 const actors = new Map([
   ["Shiroko","Shiroko_Original"], ["Hibiki (Cheerleader)","CH0181"], ["Haruna (Sportswear)","CH0193"],
   ["Mika","CH0069"], ["Seia","CH0070"], ["Nagisa","Nagisa"],
@@ -23,7 +24,19 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
   const size = document.getElementById("performance-size");
   const list = document.getElementById("registeredScenes");
   let category = "multi";
-  let resumeAfterCatalog=false;
+  const pageSize = 24;
+  let page = 0;
+  const pages = document.createElement("div");
+  pages.className = "actions";
+  const prev = document.createElement("button"), next = document.createElement("button");
+  prev.type = next.type = "button";
+  prev.textContent = "上一页"; next.textContent = "下一页";
+  pages.append(prev, next);
+  list.after(pages);
+  prev.onclick = () => { page--; renderCatalog(); if (prev.disabled) next.focus(); };
+  next.onclick = () => { page++; renderCatalog(); if (next.disabled) prev.focus(); };
+  const picker = wirePickerDialog({dialog: extra, heading: document.getElementById("performance-title"),
+    search: query, results: list});
   let catalog = {single:[], multi:[], victory:[]};
   const ownersText = row => row.owners.join("、");
 
@@ -39,13 +52,18 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
       const aliases = [cast.includes("爱理（乐团）") || cast.includes("好美（乐团）") || cast.includes("和纱（乐团）") || cast.includes("夏（乐团）") ? "放学后甜品部 放課後スイーツ部 Sugar Rush" : "",
         cast.includes("玛丽（偶像）") ? "偶像修女会 偶像舞台" : "",
         row.id==="tea" || (cast.includes("圣娅（泳装）") && cast.includes("渚（泳装）")) ? "茶话会 三人茶会" : ""];
-      const text = [row.name,cast,row.id,row.furnitureId,...aliases].join(" ").toLocaleLowerCase();
+      const text = [row.name,cast,row.id,row.sourceKey,row.prefab,row.furnitureId,...aliases].join(" ").toLocaleLowerCase();
       return words.every(word => text.includes(word));
     });
+    const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+    page = Math.max(0, Math.min(page, pageCount - 1));
+    pages.hidden = pageCount === 1;
+    prev.disabled = page === 0;
+    next.disabled = page === pageCount - 1;
     document.getElementById("performance-count").textContent = visible.length
-      ? visible.length + " 项演出" : catalog[category].length ? "没有匹配的演出，可以改搜角色名或调整人数。"
+      ? visible.length + " 项演出" + (pageCount > 1 ? " · 第 " + (page + 1) + " / " + pageCount + " 页" : "") : catalog[category].length ? "没有匹配的演出，可以改搜角色名或调整人数。"
         : (category === "victory" ? "当前没有可用的联合胜利。" : "当前没有可用的家具演出。");
-    list.replaceChildren(...visible.map(row => {
+    list.replaceChildren(...visible.slice(page * pageSize, (page + 1) * pageSize).map(row => {
       const button=document.createElement("button"), name=document.createElement("strong"), cast=document.createElement("small");
       button.type="button";button.dataset.performance=row.id;
       if (!row.href) button.dataset.scene=row.id;
@@ -55,36 +73,58 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
         ? people+" 人 · "+(row.id.startsWith("community-")?"社区编排 "+row.id.slice(10).toUpperCase():"演出组 "+row.id)
         : (people>1?people+" 人 · ":"")+ownersText(row);
       button.setAttribute("aria-haspopup","dialog");
+      const pictures = row.previewUrl ? [row.previewUrl] : (row.icons || [row.icon]).filter(Boolean).slice(0,4);
+      if (pictures.length) {
+        const strip = document.createElement("span");
+        strip.className = "performance-pictures";
+        for (const src of pictures) {
+          const image = document.createElement("img");
+          image.src = src; image.loading = "lazy"; image.alt = "";
+          image.width = row.previewUrl ? 192 : 44; image.height = row.previewUrl ? 108 : 44;
+          image.style.objectFit = "contain";
+          image.addEventListener("error", () => {
+            image.remove();
+            if (row.previewUrl) for (const icon of (row.icons || [row.icon]).filter(Boolean).slice(0,4)) {
+              const fallback=document.createElement("img"); fallback.src=icon; fallback.alt="";
+              fallback.loading="lazy"; fallback.width=fallback.height=44;
+              fallback.style.objectFit="contain";
+              fallback.addEventListener("error",()=>fallback.remove(),{once:true}); strip.append(fallback);
+            }
+          }, {once:true});
+          strip.append(image);
+        }
+        button.append(strip);
+      }
       button.append(name,cast);
+      const action = document.createElement("small");
+      action.textContent = category==="victory" && playVictory ? "加入当前舞台" : "预览原班演出";
+      button.append(action);
+      const type = category;
       button.onclick=()=>{
-        if (category==="victory" && playVictory?.(row.id)) { extra.close(); return; }
+        extra.close();
+        if (type==="victory" && playVictory?.(row.id)) return;
         if (row.href) window.baOpenPreview(row.href,row.name);
-        else open({...row,originalCast:row.id==="tea"});
+        else open({...row,originalCast:true});
       };
       return button;
     }));
     list.scrollTop=0;
   }
-  function selectCategory(next) {
-    category=next;size.value="";query.value="";renderCatalog();
+  function openLibrary(type, trigger) {
+    category = type; size.value = ""; query.value = ""; page = 0;
+    renderCatalog();
+    if (!extra.open) picker.open(trigger, "家具与演出");
   }
-  for(const button of document.querySelectorAll("[data-library]")){
-    button.addEventListener("click",()=>{
-      selectCategory(button.dataset.library);
-      if(!extra.open){resumeAfterCatalog=pauseMain();extra.showModal();query.focus({preventScroll:true});}
-    });
-  }
-  query.addEventListener("input",renderCatalog);
+  document.querySelectorAll("[data-library]").forEach(button=>button.addEventListener("click",()=>
+    openLibrary(button.dataset.library, button)));
+  const filter = () => {page=0;renderCatalog();};
+  query.addEventListener("input",filter);
   window.addEventListener("message",event=>{
     if (parent===window || event.source!==parent || !document.referrer ||
         event.origin!==new URL(document.referrer).origin || event.data?.type!=="ba-open-victory-catalog") return;
-    document.querySelector('#sceneChoices [data-library="victory"]').click();
+    openLibrary("victory",document.getElementById("performance-open"));
   });
-  size.addEventListener("change",renderCatalog);
-  extra.addEventListener("close",()=>{
-    if(resumeAfterCatalog)restoreMain();
-    resumeAfterCatalog=false;
-  });
+  size.addEventListener("change",filter);
 
   function register(rows, bindings, groups=[], victories=[], fixedSingleSeats=["desk", "bench"]) {
     registered.clear();
@@ -94,9 +134,9 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
     const fixedOwners = {desk:"白子", bench:"晴奈（体操服）"};
     const singles = new Map(fixedSingleSeats.map(id => [id, {id, name:names[id], owners:[fixedOwners[id]]}]));
     for(const row of rows)singles.set(row.id,{...row,owners:[row.owner]});
-    for(const row of groups)if(row.owners.length===1)singles.set(row.id,row);
-    catalog={single:[...singles.values()],multi:groups.filter(g=>g.owners.length>1).sort((a,b)=>b.owners.length-a.owners.length),
-      victory:victories.map(g=>({id:g.key,name:g.label,owners:g.owners||g.actors,href:g.url})).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}))};
+    for(const row of groups)if(row.owners.length===1 && !row.groupCategory)singles.set(row.id,row);
+    catalog={single:[...singles.values()],multi:groups.filter(g=>g.groupCategory || g.owners.length>1).sort((a,b)=>b.owners.length-a.owners.length),
+      victory:victories.map(g=>({id:g.key,name:g.label,owners:g.owners||g.actors,href:g.url,icons:g.icons,previewUrl:g.previewUrl??g.previewImage})).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}))};
     renderCatalog();
   }
 
@@ -224,7 +264,7 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
     if (opener?.isConnected) opener.focus({preventScroll:true});
     opener = null;
   });
-  return {open, register, setVisible(visible) {
+  return {open, openLibrary, register, setVisible(visible) {
     if (dialog.open) cachedFrame?.frame.contentWindow?.postMessage({type:"r12-scene-visibility", visible}, location.origin);
   }, discardHidden() {
     if (!dialog.open && cachedFrame) { cachedFrame.frame.remove(); cachedFrame = null; }

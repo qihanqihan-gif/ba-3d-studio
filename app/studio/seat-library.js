@@ -94,7 +94,7 @@ export function bindLibrarySeat(target,donor,group,clip,support,clips,originalAc
         inspect(){return {native:true,mappedBones:0};},dispose:player.stop};
       face={apply(){},inspect(){return {mode:"native-clip"};},dispose(){}};
     } else {
-      body=createSeatBinding({target,donor,group,clip,support,clips,originalActor,fieldPelvis:playback.embedded});
+      body=createSeatBinding({target,donor,group,clip,support,clips,originalActor,fieldPelvis:playback.followPelvis??playback.embedded});
       face=playback.embedded ? embeddedSeatFace(target,donor,group) : createSeatFace({target,donor});
       if (playback.contact) grounding=createSeatGrounding({root:target.root,frame:group.parent,plan:playback.contact});
       handSupport=playback.handSupport?.(target,donor,group.parent,playback.furniture);

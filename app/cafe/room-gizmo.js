@@ -9,7 +9,9 @@ const INSTANCE_SCALE_MAX = 5;
 const gizmoClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const gizmoNum = (row, key, fallback=0) => Number.isFinite(Number(row[key])) ? Number(row[key]) : fallback;
 
-export function bindPlacementHandles(stage, selection, move, step) {
+export function bindPlacementHandles(stage, selection, move, step, {
+  rotationOrder='YXZ', minScale=INSTANCE_SCALE_MIN, maxScale=INSTANCE_SCALE_MAX,
+}={}) {
   const root = document.createElement('div');
   root.className = 'placement-handles';
   root.setAttribute('aria-label', '三维变换手柄');
@@ -62,8 +64,7 @@ export function bindPlacementHandles(stage, selection, move, step) {
   function cancelDragOnEscape(event){
     if(event.key!=='Escape'||!drag)return false;
     event.preventDefault();event.stopPropagation();
-    const active=drag;endDrag({pointerId:active.id},true);
-    try{if(active.target.hasPointerCapture(active.id))active.target.releasePointerCapture(active.id);}catch{}
+    cancelDrag();
     return true;
   }
   root.addEventListener('keydown',cancelDragOnEscape);
@@ -99,7 +100,7 @@ export function bindPlacementHandles(stage, selection, move, step) {
   const project = (point,scene,w,h) => { const p=point.clone().project(scene.camera); return {x:(p.x+1)*w/2,y:(1-p.y)*h/2,z:p.z}; };
   const setPath = (group,selector,d) => group.querySelector(selector).setAttribute('d',d);
   function rowEuler(scene,row) {
-    return scene.model.rotation.clone().set(gizmoNum(row,'pitch')*Math.PI/180,gizmoNum(row,'yaw')*Math.PI/180,gizmoNum(row,'roll')*Math.PI/180,'YXZ');
+    return scene.model.rotation.clone().set(gizmoNum(row,'pitch')*Math.PI/180,gizmoNum(row,'yaw')*Math.PI/180,gizmoNum(row,'roll')*Math.PI/180,rotationOrder);
   }
   function localAxes(scene,row) {
     const e=rowEuler(scene,row);
@@ -162,7 +163,7 @@ export function bindPlacementHandles(stage, selection, move, step) {
     frame={...next,center:centerLocal,centerWorld,screenCenter:center,worldAxes,rotatedAxes,screenAxes,pxPerUnit,rowQuaternion};
   }
   function beginDrag(event,group) {
-    if(!event.isPrimary||event.button!==0||!frame||(mode==='scale'&&!frame.canScale))return;
+    if(drag||!event.isPrimary||event.button!==0||!frame||(mode==='scale'&&!frame.canScale))return;
     event.preventDefault();event.stopPropagation();const row=selection();if(!row)return;
     const groupMode=group.dataset.mode,key=group.dataset.handle,box=svg.getBoundingClientRect(),px=event.clientX-box.left,py=event.clientY-box.top,c=frame.screenCenter;let spec={};
     if(groupMode==='translate') {
@@ -200,20 +201,30 @@ export function bindPlacementHandles(stage, selection, move, step) {
       const box=svg.getBoundingClientRect(),screenAngle=Math.atan2(event.clientY-box.top-frame.screenCenter.y,event.clientX-box.left-frame.screenCenter.x),planeAngle=rotationAngleAt(event.clientX,event.clientY,drag.normal,drag.a,drag.b,frame);
       let delta;if(planeAngle!==null){if(drag.planeActive){delta=planeAngle-drag.lastAngle;}else{delta=0;drag.planeActive=true;}drag.lastAngle=planeAngle;}else{if(drag.planeActive){delta=0;drag.planeActive=false;}else{delta=screenAngle-drag.lastScreenAngle;}drag.lastScreenAngle=screenAngle;}
       if(delta>Math.PI)delta-=2*Math.PI;if(delta< -Math.PI)delta+=2*Math.PI;drag.accumulated+=delta;
-      const dq=frame.scene.model.quaternion.clone().setFromAxisAngle(vec(frame.scene,...GIZMO_AXES[drag.axis]),drag.accumulated),q=drag.quaternion.clone().multiply(dq),e=frame.scene.model.rotation.clone().setFromQuaternion(q,'YXZ');
+      const dq=frame.scene.model.quaternion.clone().setFromAxisAngle(vec(frame.scene,...GIZMO_AXES[drag.axis]),drag.accumulated),q=drag.quaternion.clone().multiply(dq),e=frame.scene.model.rotation.clone().setFromQuaternion(q,rotationOrder);
       move({pitch:e.x*180/Math.PI,yaw:e.y*180/Math.PI,roll:e.z*180/Math.PI});
     }
-    else if(drag.kind==='scale'){const n=projectedAmount(dx,dy,drag.v);if(n!==null)move({[drag.field]:gizmoClamp(drag.start+n*Math.hypot(drag.v.x,drag.v.y)/80,INSTANCE_SCALE_MIN/drag.base,INSTANCE_SCALE_MAX/drag.base)});}
-    else {const row=selection(),s=['sx','sy','sz'].map(k=>gizmoNum(row,k,1));move({scale:gizmoClamp(drag.start+dx/80,Math.max(INSTANCE_SCALE_MIN,INSTANCE_SCALE_MIN/s[0],INSTANCE_SCALE_MIN/s[1],INSTANCE_SCALE_MIN/s[2]),Math.min(INSTANCE_SCALE_MAX,INSTANCE_SCALE_MAX/s[0],INSTANCE_SCALE_MAX/s[1],INSTANCE_SCALE_MAX/s[2]))});}
+    else if(drag.kind==='scale'){const n=projectedAmount(dx,dy,drag.v);if(n!==null)move({[drag.field]:gizmoClamp(drag.start+n*Math.hypot(drag.v.x,drag.v.y)/80,minScale/drag.base,maxScale/drag.base)});}
+    else move({scale:boundedUniformScale(selection(),drag.start+dx/80)});
   }
   function endDrag(event,cancelled){if(!drag||event.pointerId!==undefined&&drag.id!==event.pointerId)return;const id=drag.row;drag=null;root.dispatchEvent(new CustomEvent('placement-drag-end',{bubbles:true,detail:{id,cancelled}}));}
+  function cancelDrag(){
+    if(!drag)return;
+    const active=drag;endDrag({pointerId:active.id},true);
+    if(active.target.hasPointerCapture(active.id))active.target.releasePointerCapture(active.id);
+  }
+  function boundedUniformScale(row,value){
+    const axes=['sx','sy','sz'].map(key=>gizmoNum(row,key,1));
+    return gizmoClamp(value,Math.max(minScale,...axes.map(axis=>minScale/axis)),Math.min(maxScale,...axes.map(axis=>maxScale/axis)));
+  }
   svg.addEventListener('pointermove',onPointerMove);svg.addEventListener('pointerup',e=>endDrag(e,false));svg.addEventListener('pointercancel',e=>endDrag(e,true));svg.addEventListener('lostpointercapture',e=>endDrag(e,true));
   function onKey(event,groupMode,key){if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;const row=selection();if(!row)return;event.preventDefault();const dir=event.key==='ArrowLeft'||event.key==='ArrowDown'?-1:1;
     if(groupMode==='translate'){if(GIZMO_PLANES[key]){const[a,b]=GIZMO_PLANES[key];move({[a]:gizmoNum(row,a)+dir*step,[b]:gizmoNum(row,b)+dir*step});}else move({[key]:gizmoNum(row,key)+dir*step});}
     else if(groupMode==='rotate')move({[GIZMO_ANGLE[key]]:gizmoNum(row,GIZMO_ANGLE[key])+dir*5});
-    else if(key==='uniform'){const base=gizmoNum(row,'scale',1),sx=gizmoNum(row,'sx',1),sy=gizmoNum(row,'sy',1),sz=gizmoNum(row,'sz',1);move({scale:gizmoClamp(base+dir*.05,Math.max(INSTANCE_SCALE_MIN,INSTANCE_SCALE_MIN/sx,INSTANCE_SCALE_MIN/sy,INSTANCE_SCALE_MIN/sz),Math.min(INSTANCE_SCALE_MAX,INSTANCE_SCALE_MAX/sx,INSTANCE_SCALE_MAX/sy,INSTANCE_SCALE_MAX/sz))});}
-    else move({['s'+key]:gizmoClamp(gizmoNum(row,'s'+key,1)+dir*.05,INSTANCE_SCALE_MIN/gizmoNum(row,'scale',1),INSTANCE_SCALE_MAX/gizmoNum(row,'scale',1))});
+    else if(key==='uniform')move({scale:boundedUniformScale(row,gizmoNum(row,'scale',1)+dir*.05)});
+    else move({['s'+key]:gizmoClamp(gizmoNum(row,'s'+key,1)+dir*.05,minScale/gizmoNum(row,'scale',1),maxScale/gizmoNum(row,'scale',1))});
   }
-  return (row,scene,height,active,canScale=false,pivot=null)=>{if(!active||!row){root.hidden=true;frame=null;drag=null;return;}draw({row,scene,height,canScale,pivot});};
+  const update=(row,scene,height,active,canScale=false,pivot=null)=>{if(!active||!row){root.hidden=true;frame=null;drag=null;return;}draw({row,scene,height,canScale,pivot});};
+  return Object.assign(update,{cancel:cancelDrag});
 }
 

@@ -130,7 +130,15 @@ function showThumbnail(art, asset) {
   if (old) old.replaceWith(image);
   else art.append(image);
 }
+function updatePreviewSummary() {
+  const assets = visible();
+  const saved = assets.filter(asset=>asset.previewUrl).length;
+  const remaining = assets.length-saved;
+  $('#preview-summary').textContent = assets.length ? `当前范围已保存 ${saved} 张 · 待补 ${remaining} 张` : '';
+  return remaining;
+}
 function render() {
+  updatePreviewSummary();
   const grid = $('#preview-grid');
   grid.replaceChildren();
   const all = visible(), rows = all.slice(0,state.shown);
@@ -195,7 +203,8 @@ async function one(a){
   const d=await request(url,{method:'POST',headers:{...headers,'Content-Type':'image/webp',
     'X-Preview-Generation':String(a.previewGeneration)},body:blob});
   if(d.skipped)return false;
-  a.previewUrl=d.previewUrl||a.previewUrl;
+  if(!d.previewUrl)throw Error('服务器未确认缩略图已保存。');
+  a.previewUrl=d.previewUrl;
   return true;
 }
 function startBatch(limit){
@@ -220,13 +229,19 @@ async function batch(limit=Infinity){
     try{
       if(!await one(a)){state.cancel=true;return;}
       good++;
-      if(badge){badge.textContent='已有预览';badge.className='badge ready';showThumbnail(badge.parentElement,a);}
+      updatePreviewSummary();
+      const currentBadge=document.querySelector(`[data-id="${CSS.escape(a.id)}"] .badge`);
+      if(currentBadge){
+        currentBadge.textContent='已有预览';
+        currentBadge.className='badge ready';
+        showThumbnail(currentBadge.parentElement,a);
+      }
     }catch(e){
       failed++;if(badge){badge.textContent='失败';badge.className='badge fail';}
       console.warn('预览失败',a.id,e);
     }
     done++;progress.dataset.generated=String(good);progress.dataset.failed=String(failed);
-    progress.textContent=done+' / '+candidates.length+' · 成功 '+good+' · 失败 '+failed+' · '+mode+' · '+elapsed();
+    progress.textContent=done+' / '+candidates.length+' · 已保存 '+good+' 张 · 失败 '+failed+' · '+mode+' · '+elapsed();
     $('#progress-bar').style.width=`${Math.round(done/candidates.length*100)}%`;
   }
   try {
@@ -242,9 +257,14 @@ async function batch(limit=Infinity){
     state.pending=0;
     controls(false);
     disposeSharedRenderer();
+    if(good)notifyCatalogChanged();
   }
   progress.dataset.state=state.cancel?'paused':'done';
-  progress.textContent=state.cancel?`已暂停：成功 ${good}，失败 ${failed}`:`批量完成：成功 ${good}，失败 ${failed}`;
+  const remaining=updatePreviewSummary();
+  progress.textContent=state.cancel
+    ? `已暂停 · 本次已保存 ${good} 张 · 当前待补 ${remaining} 张`
+    : `批量完成 · 本次已保存 ${good} 张 · 当前待补 ${remaining} 张`;
+  if(failed)progress.textContent+=` · 失败 ${failed}`;
   progress.textContent += ' · ' + mode + ' · ' + elapsed();
   setStatus(state.cancel?'批量已暂停':`批量完成：成功 ${good}，失败 ${failed}`,failed?'warn':'ready');
   render();

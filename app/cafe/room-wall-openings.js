@@ -66,7 +66,8 @@ function maskMeshes(nodes,portals,mode){
 export function createRoomWallOpenings(room){
   const walls=new Set(), chambers=new WeakMap();
   for(const node of room.children){
-    if(/^(back|side)_\d+$/.test(node.name)||node.name==='corner')node.userData.cafeWallSurface=true;
+    if(/^(back|side)_\d+$/.test(node.name) || /^wall_shell_(back|side)$/.test(node.name) ||
+       node.name==='corner') node.userData.cafeWallSurface=true;
   }
   let active=[],unmaskWalls;
   function refresh(items){

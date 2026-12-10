@@ -246,3 +246,8 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
   .cafe-layout-files{display:grid;grid-template-columns:minmax(0,1fr)}
   .cafe-layout-files button{width:100%}
 }
+
+/* Shared furniture and performance filters. */
+.furniture-picker-tabs{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.furniture-picker-tabs button{flex:1 1 92px;min-height:34px;padding:6px 7px}
+.furniture-picker-tabs button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}

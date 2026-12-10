@@ -2,7 +2,7 @@
 import argparse
 from collections import Counter, defaultdict
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 import math
 import os
@@ -21,6 +21,8 @@ APP_ROOT = HERE.parent
 PROJECT = APP_ROOT
 
 _PATHS = runpy.run_path(str(APP_ROOT / "paths.py"))
+_PORTS = runpy.run_path(str(APP_ROOT / "cafe/ports.py"))
+ThreadingHTTPServer = _PORTS["LocalServer"]
 _asset_category = _PATHS["asset_category"]
 ASSET_LIBRARY_PATH = APP_ROOT / "asset_library.py"
 ASSET_PREVIEW_PATH = APP_ROOT / "asset_preview.py"
@@ -28,6 +30,32 @@ ASSET_LIBRARY = runpy.run_path(str(ASSET_LIBRARY_PATH))
 ASSET_PREVIEWS = runpy.run_path(str(ASSET_PREVIEW_PATH))["AssetPreview"](
     ASSET_LIBRARY, _PATHS["user_root"]() / "thumbnails")
 
+
+PERFORMANCES = runpy.run_path(str(APP_ROOT / "shared/performances.py"))["Performances"](ASSET_LIBRARY, APP_ROOT)
+CatalogCache = runpy.run_path(str(APP_ROOT / "shared/catalog_cache.py"))["CatalogCache"]
+
+
+def catalog_dependencies(directories=(), *, use_assets=True):
+    user = _PATHS["user_root"]()
+    files = [user / "asset-sources.json", user / "performance-sources.json", user / "thumbnails",
+             APP_ROOT / "cafe/furniture-catalog.json", APP_ROOT / "cafe/furniture-labels.json"]
+    trees = [*directories, APP_ROOT / "cafe/performances", APP_ROOT / "cafe/victory",
+             *PERFORMANCES.seat_roots(_asset_category("furniture"))]
+    if use_assets:
+        for root in ASSET_LIBRARY["roots"]():
+            files.append(root)
+            trees.extend(root / name for name in (
+                "角色", "角色库", "characters", "roles", "家具", "家具库", "furniture",
+                "场景", "场景库", "scenes", "索引", "演出库"))
+        config = ASSET_LIBRARY["read_json"](user / "performance-sources.json", {})
+        if isinstance(config, dict):
+            for key in ("teaRoot", "furniturePreviewRoot", "furniturePreviewOverrideRoot"):
+                raw = config.get(key)
+                if isinstance(raw, str) and (path := Path(raw)).is_absolute() and path.parent != path:
+                    trees.append(path)
+    return files, trees
+
+SHARED_UI = ("asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js")
 
 ARCHIVE = APP_ROOT / "archive"
 MOTION_PACK_FILE = HERE / "motion_pack" / "motion_pack.py"
@@ -49,11 +77,13 @@ STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" 
           "/stage-export.js": APP_ROOT / "shared" / "stage-export.js",
           "/stage-appearance.js": APP_ROOT / "shared" / "stage-appearance.js",
           "/global-settings.js": APP_ROOT / "shared" / "global-settings.js",
+          "/bone-borrow.js": APP_ROOT / "shared" / "bone-borrow.js",
+          "/stage-lighting.js": APP_ROOT / "shared" / "stage-lighting.js",
           "/cafe": HERE / "cafe.html", "/cafe/": HERE / "cafe.html",
           "/cafe.css": HERE / "cafe.css", "/cafe-room.js": HERE / "cafe-room.js",
           "/cafe-controls.js": HERE / "cafe-controls.js", "/cafe-group.js": HERE / "cafe-group.js",
           "/cafe-placement.js": HERE / "cafe-placement.js", "/cafe-floor-map.js": HERE / "cafe-floor-map.js",
-          "/seat-model.js": HERE / "seat-model.js",
+          "/seat-model.js": HERE / "seat-model.js", "/effects.js": HERE / "effects.js",
           "/seat-contact.js": HERE / "seat-contact.js",
           "/seat-pose-skirt.js": HERE / "seat_rig" / "skirt" / "pose-skirt.js",
           "/cafe-interior.glb": APP_ROOT / "cafe" / "rooms" / "room.glb",
@@ -74,6 +104,9 @@ REHEARSAL_ASSETS = APP_ROOT / "cafe"
 VICTORY_ASSETS = REHEARSAL_ASSETS / "victory"
 VICTORY_CLIP_PREFIX = "/interaction/victory/clips/"
 STATIC["/studio-ensemble.js"] = HERE / "studio-ensemble.js"
+STATIC.update({"/shared/" + name: (HERE if name == "motion-labels.js" else APP_ROOT / "shared") / name
+               for name in SHARED_UI})
+STATIC["/motion-effects.js"] = APP_ROOT / "shared/motion-effects.js"
 STATIC["/interaction/victory/groups.json"] = VICTORY_ASSETS / "groups.json"
 EX_SAMPLE = REHEARSAL_ASSETS / "performances" / "ex"
 EX_BROKER_LOCK = threading.Lock()
@@ -120,34 +153,33 @@ def capped_model_viewer(content):
 
 
 def victory_clip_path(route):
-    name = unquote(route.removeprefix(VICTORY_CLIP_PREFIX))
-    if re.fullmatch(r"[\w .()~-]+\.glb", name):
-        return VICTORY_ASSETS / "clips" / name
-    return None
+    return PERFORMANCES.victory_clip(route)
 
 
 def single_seats():
-    folder = _asset_category("furniture")
-    result = {"scenes": [], "drivers": [], "seatActors": []}
-    corrections = {}
-    for manifest in (folder / "目录.json", folder / "社区互动01/目录.json", folder / "日服互动01/目录.json",
-                     folder / "日服桥区04/目录.json", folder / "日服桥区04/场景.json",
-                     folder / "日服桥区04/场景补组.json", folder / "日服桥区04/共享布景.json"):
-        if manifest.is_file():
-            data = read_json(manifest)
-            for key in result:
-                result[key].extend(data.get(key, []))
-            for ident, patch in data.get("sceneCorrections", {}).items():
-                corrections.setdefault(ident, {}).update(patch)
-    result["scenes"] = [{**row, **corrections.get(row["id"], {})} for row in result["scenes"]]
-    return result
+    return PERFORMANCES.seats(_asset_category("furniture"))
+
+
+def seat_background():
+    binary = struct.pack("<9f", -0.6, 0, -0.4, 0.6, 0, -0.4, 0, 1.25, 0.4)
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+           "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+           "materials": [{"alphaMode": "BLEND", "pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 0]}}],
+           "buffers": [{"byteLength": len(binary)}], "bufferViews": [{"buffer": 0, "byteLength": len(binary)}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                          "min": [-0.6, 0, -0.4], "max": [0.6, 1.25, 0.4]}]}
+    header = json.dumps(doc, separators=(",", ":")).encode()
+    header += b" " * (-len(header) % 4)
+    return (struct.pack("<4sII", b"glTF", 2, 28 + len(header) + len(binary))
+            + struct.pack("<I4s", len(header), b"JSON") + header
+            + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
 
 
 def studio_furniture(catalog, archived, origin):
     installed = {a["id"]: a for a in catalog["actors"] if a.get("available", a.get("ready"))}
     registered = single_seats()
-    seat_actors = {a["id"]: a for a in registered["seatActors"]
-                   if studio_seat_file(a.get("url"))}
+    seat_file = PERFORMANCES.seat_resolver(_asset_category("furniture"))
+    seat_actors = {a["id"]: a for a in registered["seatActors"] if seat_file(a.get("url"))}
     drivers = {d["id"]: d["model"] for d in registered["drivers"]}
     furniture_labels = studio_furniture_names()
     matches = defaultdict(list)
@@ -156,7 +188,7 @@ def studio_furniture(catalog, archived, origin):
         owner_key = scene["defaultActor"]
         owner_id = owner_key.removeprefix("r11:")
         owner = installed.get(owner_id) or seat_actors.get(owner_key)
-        timeline = studio_seat_file(scene.get("timeline"))
+        timeline = seat_file(scene.get("timeline"))
         files = [scene["furniture"], drivers.get(scene["donor"]), scene.get("timeline")]
         files.extend(scene[key] for key in ("idleTimeline", "handSupport", "exitContact") if scene.get(key))
         if scene.get("sidecar"):
@@ -164,12 +196,16 @@ def studio_furniture(catalog, archived, origin):
         if scene.get("particles"):
             files.extend(scene["particles"][key] for key in ("sprites", "emitters", "idleWindows", "interactionWindows")
                          if scene["particles"].get(key))
-        if not owner or not timeline or not all(map(studio_seat_file, files)):
+        if not owner or not timeline or not all(map(seat_file, files)):
             continue
         prefab = scene.get("communityFurniture", Path(scene["furniture"]).stem).casefold()
         label = furniture_labels.get(prefab) or scene["name"]
         owner_name = owner.get("label") or owner.get("name") or scene.get("studentLabel")
-        entry = {"id": scene["id"], "name": label, "defaultActor": owner_key, "owner": owner_name}
+        entry = {"id": scene["id"], "name": label, "defaultActor": owner_key, "owner": owner_name,
+                 "memberId": owner_id, "sourceKey": scene.get("communityInteraction", scene["id"]),
+                 "prefab": prefab}
+        if owner.get("icon"):
+            entry["icon"] = owner["icon"]
         choices.append(entry)
         declared = {clip["name"]: clip for clip in scene["archiveClips"]}
         for segment in read_json(timeline).get("actor", []):
@@ -213,21 +249,19 @@ def studio_furniture(catalog, archived, origin):
 
 
 def studio_seat_file(url):
-    if not url or not url.startswith("/seat-assets/"):
-        return None
-    folder = _asset_category("furniture").resolve()
-    file = (folder / url.removeprefix("/seat-assets/")).resolve()
-    return file if file.is_relative_to(folder) and file.is_file() else None
+    return PERFORMANCES.seat_file(_asset_category("furniture"), url)
 
 
 def studio_furniture_names():
+    mounted = PERFORMANCES.furniture_labels()
     table = REHEARSAL_ASSETS / "furniture-catalog.json"
     translated = REHEARSAL_ASSETS / "furniture-labels.json"
     if not table.is_file() or not translated.is_file():
-        return {}
+        return mounted
     locale = read_json(translated)
-    return {Path(row["prefab"]).name.casefold(): (locale["names"].get(str(row["id"])) or row["name"])
-            for row in read_json(table) + locale.get("supplementRows", []) if row.get("prefab")}
+    translated_names = {Path(row["prefab"]).name.casefold(): (locale["names"].get(str(row["id"])) or row["name"])
+                        for row in read_json(table) + locale.get("supplementRows", []) if row.get("prefab")}
+    return {**mounted, **translated_names}
 
 
 def native_furniture_groups():
@@ -507,7 +541,10 @@ class Library:
         self.cache = {}
         self.material_cache = {}
         self.motion_files = {}
+        self.library_motion_entries = {}
+        self.library_motion_error = None
         self.studio_paths = None
+        self.studio_catalog = CatalogCache()
         self.lock = threading.RLock()
 
     def material_variant(self, ident, path):
@@ -554,6 +591,13 @@ class Library:
                     ident = self.known.get(key) or local_id or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
                     found[ident].append(path)
         if self.use_asset_library:
+            if MOTION_PACK:
+                try:
+                    self.library_motion_entries = MOTION_PACK["library_entries"](ASSET_LIBRARY["roots"]())
+                    self.library_motion_error = None
+                except (OSError, ValueError, TypeError, KeyError) as error:
+                    self.library_motion_entries = {}
+                    self.library_motion_error = str(error)
             path_ids = {path: ident for ident, paths in found.items() for path in paths}
             for record in ASSET_LIBRARY["scan"]():
                 if record["kind"] != "role":
@@ -603,8 +647,8 @@ class Library:
             actor = dict(self.archived[ident])
             if paths:
                 meta = self.model_labels.get((paths[0].parent, paths[0].stem.casefold()), {})
-                if meta.get("kind") == "enemy":
-                    actor["primaryClass"] = "enemy"
+                if meta.get("kind") in {"student", "npc", "enemy", "other"}:
+                    actor["primaryClass"] = meta["kind"]
                 if meta.get("motionPolicy") == "native-only":
                     actor["motionPolicy"] = "native-only"
             return actor
@@ -615,8 +659,8 @@ class Library:
         actor = {"id": ident, "label": label if isinstance(label, str) and label else name, "sourceName": name,
                  "aliases": [s for s in aliases if isinstance(s, str)] if isinstance(aliases, list) else [],
                  "archived": False, "clips": []}
-        if meta.get("kind") == "enemy":
-            actor["primaryClass"] = "enemy"
+        if meta.get("kind") in {"student", "npc", "enemy", "other"}:
+            actor["primaryClass"] = meta["kind"]
         if meta.get("motionPolicy") == "native-only":
             actor["motionPolicy"] = "native-only"
         return self.display_identity(actor)
@@ -661,6 +705,17 @@ class Library:
             motion_text = self.motion_text(path)
             if motion_text:
                 local = [{**clip, **motion_text.get(clip["name"], {})} for clip in local]
+            external_rows = ()
+            external_profile = None
+            if self.library_motion_error:
+                actor["motionPackError"] = self.library_motion_error
+            if registration := self.library_motion_entries.get(ident):
+                try:
+                    library_labels, external_rows, external_profile = MOTION_PACK["library_profile"](
+                        path, registration, {clip["name"] for clip in local if clip.get("ready")})
+                    local = [{**clip, **library_labels.get(clip["name"], {})} for clip in local]
+                except (OSError, ValueError, TypeError, KeyError, IndexError, struct.error) as error:
+                    actor["motionPackError"] = str(error)
             actor["clips"] = join_catalogue(local, actor["clips"])
             actor.update(ready=True, bytes=stat.st_size,
                          url=f"/models/{ident}?v={stamp[0]:x}-{stamp[1]:x}")
@@ -675,30 +730,34 @@ class Library:
                 except (OSError, MOTION_PACK["MotionPackError"]) as error:
                     actor["motionPackError"] = str(error)
                     extra = []
-                if extra:
-                    route = f"/motion-models/{ident}/{extra[0]['revision']}"
+                clip_index = len(local)
+                for rows, profile in ((extra, None), (external_rows, external_profile)):
+                    if not rows:
+                        continue
+                    route = f"/motion-models/{ident}/{rows[0]['revision']}"
                     previous = self.motion_files.get(route)
-                    motion_files[route] = (previous if previous and previous[:2] == (path, stamp)
-                                           else (path, stamp, None))
-                for offset, entry in enumerate(extra):
-                    source_key = entry["id"].split(":", 1)[0]
-                    actor["clips"].insert(len(local) + offset, {"name": entry["name"], "kind": "supplemental",
-                        "index": len(local) + offset, "sourceIndex": entry["source_index"],
-                        "sourceKey": source_key, "sourceName": entry["sourceName"],
-                        "sourceLabel": entry["origin"], "duration": entry["duration"],
-                        **({"framing": entry["framing"]} if "framing" in entry else {}),
-                        **({"equivalentMainIndex": entry["equivalentMainIndex"]}
-                           if "equivalentMainIndex" in entry else {}),
-                        **({"playbackIndex": entry["playbackIndex"], "playbackName": entry["playbackName"]}
-                           if "playbackIndex" in entry else {}),
-                        **({key: entry[key] for key in ("labelZh", "descriptionZh") if key in entry}),
-                        "ready": True, "playbackUrl": route})
+                    source = (path, stamp, profile)
+                    motion_files[route] = previous if previous and previous[:3] == source else (*source, None)
+                    for entry in rows:
+                        self.append_motion_clip(actor, entry, route, clip_index)
+                        clip_index += 1
+
             files[ident] = path
             self.add_sidecar_icon(actor, path, icons)
         except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, struct.error) as error:
             message = error.strerror if isinstance(error, OSError) else str(error)
             actor.update(ready=False, url=None, error=f"模型未就绪：{message}")
         return actor
+
+    @staticmethod
+    def append_motion_clip(actor, entry, route, index):
+        actor["clips"].insert(index, {"name": entry["name"], "kind": "supplemental",
+            "index": index, "sourceIndex": entry["source_index"],
+            "sourceKey": entry["id"].split(":", 1)[0], "sourceName": entry["sourceName"],
+            "sourceLabel": entry["origin"], "duration": entry["duration"],
+            **({key: entry[key] for key in ("framing", "equivalentMainIndex", "playbackIndex",
+                                           "playbackName", "labelZh", "descriptionZh") if key in entry}),
+            "ready": True, "playbackUrl": route})
 
     def refresh(self):
         with self.lock:
@@ -724,8 +783,8 @@ class Library:
                 row = {key: actor[key] for key in ("id", "label", "sourceName", "archived")}
                 if actor.get("motionPolicy") == "native-only":
                     row["motionPolicy"] = "native-only"
-                if actor.get("primaryClass") == "enemy":
-                    row["primaryClass"] = "enemy"
+                if actor.get("primaryClass"):
+                    row["primaryClass"] = actor["primaryClass"]
                 row["aliases"] = actor.get("aliases", [])
                 row["available"] = len(paths) == 1
                 if row["available"]:
@@ -758,13 +817,16 @@ class Library:
             item = self.motion_files.get(route)
             if not item:
                 return None
-            path, stamp, data = item
+            path, stamp, profile, data = item
             stat = path.stat()
             if stamp != (stat.st_mtime_ns, stat.st_size):
                 return None
             if data is None:
-                data = MOTION_PACK["compose"](path)
-                self.motion_files[route] = (path, stamp, data)
+                if profile is None:
+                    data = MOTION_PACK["compose"](path)
+                else:
+                    data = MOTION_PACK["compose_library_native"](path, profile)
+                self.motion_files[route] = (path, stamp, profile, data)
             return data
 
 
@@ -834,14 +896,78 @@ class Handler(R09_HANDLER):
     def log_message(self, *args):
         pass
 
+    def studio_catalog_payload(self, *, full=False):
+        library = self.server.library
+        if library.use_asset_library:
+            ASSET_LIBRARY["scan"](force=True)
+        catalog = library.refresh() if full else {"actors": library.studio_choices()}
+        origin = getattr(self.server, "workbench_origin", None)
+        catalog["singleSeats"], catalog["furnitureClips"] = studio_furniture(
+            catalog, self.server.library.archived, origin)
+        installed = {a["id"] for a in catalog["actors"] if a.get("available", a.get("ready"))}
+        catalog["groupSeats"] = []
+        catalog["fixedSingleSeats"] = ["desk", "bench"] if R09_PREVIEW else [
+            row["id"] for row in (PERFORMANCES.legacy_catalog() or {}).get("scenes", ())
+        ]
+        catalog["exAvailable"] = STATIC["/studio/ex/"].is_file()
+        if R09_PREVIEW or PERFORMANCES.tea_assets():
+            catalog["groupSeats"].append({"id":"tea", "name":"茶会桌", "furnitureId":207312,
+                "members":["gJF9iWrGv571hLWp","BWeY6QDqG8wxk--F","YjkxVwxBu56-wdnN"],
+                "owners":["未花","圣娅","渚"],"groupCategory":True,
+                "prefab":"my_event15_teapartytable"})
+        group_furniture = getattr(self.server, "studio_group_furniture", None)
+        if origin and group_furniture:
+            catalog["groupSeats"].extend(group_furniture(installed, origin))
+        icons = {actor["id"]: actor.get("icon") for actor in catalog["actors"]}
+        for row in catalog["singleSeats"] + catalog["groupSeats"]:
+            if row.get("members"):
+                row["icons"] = [icons.get(member) for member in row["members"]]
+            if not row.get("previewUrl") and row.get("prefab") and PERFORMANCES.furniture_preview(row["prefab"]):
+                row["previewUrl"] = "/seat-furniture-preview/" + row["prefab"]
+        if origin:
+            groups = PERFORMANCES.victory()["groups"]
+            catalog["victoryGroups"] = []
+            for key, group in groups.items():
+                members = [a.get("stableId") or a["model"].removeprefix("/models/") for a in group["actors"]]
+                clip_paths = [a.get("performanceModel") for a in group["actors"] if a.get("performanceModel")]
+                if members and installed.issuperset(members) and all(map(victory_clip_path, clip_paths)):
+                    clips = {actor: row["menuClips"] for actor, row in zip(members, group["actors"])
+                             if row.get("menuClips")}
+                    catalog["victoryGroups"].append({"key": key, "actors": members, "clips": clips, "label": group["label"],
+                        "owners":[row["label"] for row in group["actors"]],
+                        "icons":[actor.get("icon") for actor in catalog["actors"] if actor["id"] in members],
+                        "url": f"{origin}/interaction/victory/?group={key}",
+                        **({"previewUrl": group["previewUrl"]} if group.get("previewUrl") else {})})
+        for category in ("singleSeats", "groupSeats"):
+            catalog[category] = PERFORMANCES.decorate_previews(catalog[category])
+        return catalog
+
     def do_GET(self):
-        route = urlsplit(self.path).path
+        request = urlsplit(self.path)
+        route = request.path
         if route.startswith("/voice-pack/") and hasattr(self.server, "serve_workbench_voice"):
             return self.server.serve_workbench_voice(self, route.removeprefix("/voice-pack/"))
         try:
+            if route.startswith("/material-previews/"):
+                path = PERFORMANCES.preview_file(route)
+                return self.serve_static_file(path, "image/webp") if path else self.send_error(404)
+            if route.startswith("/material-assets/"):
+                path = PERFORMANCES.material_asset(route)
+                return self.serve_static_file(path) if path else self.send_error(404)
+            if route.startswith("/interaction/native-group/") and route.endswith(".glb"):
+                _, assets = PERFORMANCES.native_previews()
+                if path := assets.get(route):
+                    return self.serve_static_file(path)
             if route == "/api/launcher":
                 identity = getattr(self.server, "launcher_identity", None)
                 return self.cafe_json(200, identity) if identity else self.send_error(404)
+            if route in ("/cafe", "/cafe/") and getattr(self.server, "workbench_origin", None):
+                if not self.server.cafe_layout_file.is_file():
+                    self.send_response(302)
+                    self.send_header("Location", self.server.workbench_origin + "/stages#cafe")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
             if route in ("/", "/cafe", "/cafe/"):
                 page = STATIC[route].read_text(encoding="utf-8")
                 origin = getattr(self.server, "workbench_origin", None)
@@ -865,7 +991,7 @@ class Handler(R09_HANDLER):
                 return self.cafe_json(200, {"layout": layout})
             if route == "/catalog.json":
                 catalog = (read_json(R09_PREVIEW["single"]["FILES"]["/catalog.json"][0])
-                           if R09_PREVIEW else {"actors": [], "scenes": []})
+                           if R09_PREVIEW else PERFORMANCES.legacy_catalog() or {"actors": [], "scenes": []})
                 extension = single_seats()
                 catalog["scenes"].extend(extension["scenes"])
                 catalog["actors"].extend(extension.get("seatActors", []))
@@ -873,24 +999,39 @@ class Handler(R09_HANDLER):
                 catalog["seatHandSupportVersion"] = 1
                 catalog["roomSeats"] = [s["id"] for s in extension["scenes"] if not s.get("previewOnly")]
                 return self.reply(json.dumps(catalog, ensure_ascii=False).encode(), MIME[".json"])
+            if route == "/interaction/victory/groups.json":
+                return self.cafe_json(200, PERFORMANCES.victory())
             if route.startswith("/seat-assets/"):
-                directory = _asset_category("furniture").resolve()
-                path = (directory / unquote(route[len("/seat-assets/"):])).resolve()
-                if not path.is_relative_to(directory) or path.suffix not in {".glb", ".json", ".png"} or not path.is_file():
-                    return self.send_error(404)
-                return self.serve_static_file(path)
+                path = studio_seat_file(route)
+                return self.serve_static_file(path) if path else self.send_error(404)
+            if route == "/studio/ensemble-stage.glb" or (route == "/stage.glb" and not R09_PREVIEW):
+                return self.reply(seat_background(), MIME[".glb"])
             if route in ("/interaction/tea", "/interaction/tea/"):
                 if not R09_PREVIEW:
-                    return self.send_error(503, "Missing local interaction project")
+                    return (self.serve_static_file(HERE / "tea-preview.html") if PERFORMANCES.tea_assets()
+                            else self.send_error(404, "Tea performance data not installed"))
                 source = (R09_PREVIEW["HERE"] / "index.html").read_text(encoding="utf-8")
                 source = source.replace('href="/single"', 'href="/interaction/single"')
                 return self.reply(source.replace('src="/tea/stage.js"', 'src="/tea-stage.js"').encode("utf-8"),
                                   "text/html; charset=utf-8")
             if route in ("/interaction/single", "/interaction/single/", "/single", "/single/"):
                 if not R09_PREVIEW:
-                    return self.send_error(503, "Missing local interaction project")
+                    return self.serve_static_file(HERE / "seat-preview.html")
                 source = R09_PREVIEW["single"]["FILES"]["/"][0].read_text(encoding="utf-8")
                 return self.reply(source.replace('src="/stage.js"', 'src="/desk-stage.js"').encode("utf-8"), "text/html; charset=utf-8")
+            if route.startswith("/seat-furniture-preview/"):
+                path = PERFORMANCES.furniture_preview(route.rsplit("/", 1)[-1])
+                return self.serve_static_file(path) if path else self.send_error(404)
+            if route.startswith("/tea/") and not R09_PREVIEW:
+                linked = PERFORMANCES.tea_assets().get(route)
+                return self.serve_static_file(linked) if linked else self.send_error(404)
+            if PERFORMANCES.tea_assets() and route in {
+                    "/CH0181.glb", "/CH0193.glb", "/CH0181_halo.glb", "/CH0193_halo.glb",
+                    "/shiroko.glb", "/shiroko-halo.glb", "/shiroko-halo-source.json"}:
+                for root in PERFORMANCES.roots():
+                    path = PERFORMANCES.file(root, "演出库/旧单席样本" + route)
+                    if path:
+                        return self.serve_static_file(path)
             if R09_PREVIEW and route.startswith("/interaction/tea/"):
                 self.path = "/tea/" + route[len("/interaction/tea/"):]
                 return R09_HANDLER.do_GET(self)
@@ -907,36 +1048,14 @@ class Handler(R09_HANDLER):
                     {key: actor[key] for key in ("id", "label", "sourceName")}
                     for actor in choices if actor["available"]
                 ]})
-            if route in {"/api/catalog", "/api/studio-actors"}:
-                catalog = (self.server.library.refresh() if route == "/api/catalog" else
-                           {"actors": self.server.library.studio_choices()})
-                origin = getattr(self.server, "workbench_origin", None)
-                catalog["singleSeats"], catalog["furnitureClips"] = studio_furniture(
-                    catalog, self.server.library.archived, origin)
-                groups_file = REHEARSAL_ASSETS / "victory/groups.json"
-                installed = {a["id"] for a in catalog["actors"] if a.get("available", a.get("ready"))}
-                catalog["groupSeats"] = []
-                catalog["fixedSingleSeats"] = ["desk", "bench"] if R09_PREVIEW else []
-                catalog["exAvailable"] = STATIC["/studio/ex/"].is_file()
-                if R09_PREVIEW:
-                    catalog["groupSeats"].append({"id":"tea", "name":"茶会桌", "furnitureId":207312,
-                        "members":["gJF9iWrGv571hLWp","BWeY6QDqG8wxk--F","YjkxVwxBu56-wdnN"],
-                        "owners":["未花","圣娅","渚"]})
-                group_furniture = getattr(self.server, "studio_group_furniture", None)
-                if origin and group_furniture:
-                    catalog["groupSeats"].extend(group_furniture(installed, origin))
-                if origin and groups_file.is_file():
-                    groups = read_json(groups_file)["groups"]
-                    catalog["victoryGroups"] = []
-                    for key, group in groups.items():
-                        members = [a.get("stableId") or a["model"].removeprefix("/models/") for a in group["actors"]]
-                        if members and installed.issuperset(members):
-                            clips = {actor: row["menuClips"] for actor, row in zip(members, group["actors"])
-                                     if row.get("menuClips")}
-                            catalog["victoryGroups"].append({"key": key, "actors": members, "clips": clips, "label": group["label"],
-                                "owners":[row["label"] for row in group["actors"]],
-                                "url": f"{origin}/interaction/victory/?group={key}"})
-                return self.cafe_json(200, catalog)
+            if route == "/api/catalog":
+                self.server.library.studio_catalog.clear()
+                return self.cafe_json(200, self.studio_catalog_payload(full=True))
+            if route == "/api/studio-actors":
+                library = self.server.library
+                return self.cafe_json(200, library.studio_catalog.get(
+                    lambda: catalog_dependencies(library.directories, use_assets=library.use_asset_library),
+                    self.studio_catalog_payload, force=request.query == "refresh=1"))
             if re.fullmatch(r"/api/studio-actor/[\w~-]{1,100}", route):
                 actor = self.server.library.studio_actor(route.rsplit("/", 1)[-1])
                 if actor is None:
@@ -984,6 +1103,8 @@ class Handler(R09_HANDLER):
                 with self.server.library.lock:
                     path = self.server.library.icons.get(route[7:])
             if path is None:
+                path = PERFORMANCES.material_asset(route)
+            if path is None:
                 self.send_error(404)
                 return
             self.serve_static_file(path)
@@ -1026,9 +1147,8 @@ if __name__ == "__main__":
     parser.add_argument("--library", action="append", type=Path, help="替代默认角色库，可重复指定目录")
     args = parser.parse_args()
     directories = args.library or default_library_roots()
-    launch = runpy.run_path(str(APP_ROOT / "cafe" / "ports.py"))
-    identity = launch["service_identity"](Path(__file__), "studio", args.cafe_layout_file, libraries=args.library or [])
-    httpd, port = launch["open_instance"](Handler, args.port, identity)
+    identity = _PORTS["service_identity"](Path(__file__), "studio", args.cafe_layout_file, libraries=args.library or [])
+    httpd, port = _PORTS["open_instance"](Handler, args.port, identity)
     if httpd is None:
         url = f"http://127.0.0.1:{port}/"
         print(url, flush=True)

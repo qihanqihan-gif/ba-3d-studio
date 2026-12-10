@@ -4,7 +4,7 @@ const el=id=>document.getElementById(id);
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 
 // All scene reads and camera writes run in the tab which the player connected.
-export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCamera,applyTransform,rehearsal,cast,items,kinds,roomSpec,selection,clock,ready}){
+export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCamera,applyTransform,rehearsal,cast,items,kinds,roomSpec,selection,pick,clock,ready}){
   const button=el('scene-connect'),status=el('scene-status');
   let connection=null;
   function inspect(){
@@ -83,6 +83,14 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
       return result;
     }
     let placed;
+    if(tool==='select_actor'){
+      const {actorId}=args;
+      if(typeof actorId!=='string'||!cast.row(actorId))throw Error('场景中找不到指定的演员实例');
+      pick({type:'actor',id:actorId});
+      const selected=selection();
+      if(selected?.kind!=='actor'||selected.id!==actorId)throw Error('当前无法选中指定演员，请稍后重试');
+      return {session:active.session,selected,camera:readCamera(),...clock()};
+    }
     if(tool==='frame_subject')frame(args);
     else if(tool==='set_transform'){
       if(connection!==active)throw Error('窗口已断开');

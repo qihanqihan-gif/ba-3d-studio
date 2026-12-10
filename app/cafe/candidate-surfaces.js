@@ -59,7 +59,9 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
     .filter(kind => savedAppearance?.[kind])
     .map(kind => [kind, savedAppearance[kind]]));
   const originals = {wall: [], floor: [], background: []};
+  const wallShell = [];
   model.traverse(node => {
+    if (/^wall_shell_(back|side)$/.test(node.name)) wallShell.push(node);
     if (/^tile_\d+_\d+$/.test(node.name)) originals.floor.push(node);
     if (/^(back|side)_\d+$/.test(node.name) || node.name === 'corner') originals.wall.push(node);
   });
@@ -201,7 +203,10 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
       for (const kind of changes) {
         discard(installed[kind]);
         const palette = settings[kind].get(next[kind]).palette;
-        for (const node of originals[kind]) node.visible = next[kind] === 'default' || Boolean(palette);
+        const useBuiltIn = next[kind] === 'default' || Boolean(palette);
+        for (const node of originals[kind]) node.visible = useBuiltIn;
+        // Installed wallpapers with parts replace the original wall modules including their thickness.
+        if (kind === 'wall') for (const node of wallShell) node.visible = useBuiltIn;
         for (const [material, color] of originalColors[kind] ?? []) {
           const tint = palette?.[material.name];
           if (tint) material.color.set(tint);
@@ -259,6 +264,7 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
     const modules = Object.fromEntries(kinds.flatMap(kind => installed[kind].map(row => [row.part, row.nodes.length])));
     return {
       floorMeshes: originals.floor.length, wallMeshes: originals.wall.length,
+      wallShell: wallShell.filter(node => node.visible).length,
       appliedFloorMeshes: modules.tile ?? 0,
       appliedWallMeshes: (modules.left ?? 0) + (modules.right ?? 0) + (modules.corner ?? 0),
       modules, applied: {...active}, desired: {...desired}, pending, backgroundApplied

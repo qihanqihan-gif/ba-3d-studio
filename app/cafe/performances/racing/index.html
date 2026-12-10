@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双人赛车机 · 家具演出预览</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#151c29;color:#f2f5fb}
+body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh}
+header,footer{display:flex;align-items:center;gap:.7rem;padding:.75rem 1rem;background:#202a3a}
+button,select{font:inherit;padding:.38rem .55rem;border:1px solid #576783;border-radius:.4rem;color:inherit;background:#29364c}
+#viewport{position:relative;overflow:hidden}canvas{display:block;width:100%;height:100%}
+#timestamp{font-variant-numeric:tabular-nums;min-width:10rem}
+#seek{flex:1} output{font-size:.9rem;color:#c2d1e5}
+</style>
+<script type="importmap">{"imports":{"three":"/interaction/racing/vendor/three.module.js"}}</script>
+</head>
+<body>
+<header><a href="/" style="color:#c2d1e5">返回咖啡厅</a><label for="scene">场景</label><select id="scene"></select><output id="status" aria-live="polite">读取中</output><output id="preview-note">独立家具演出 · 机台屏幕特效与原音待接</output></header>
+<main id="viewport"></main>
+<footer><button id="play">播放</button><button id="reset">回到开头</button><button id="angle">换机位</button>
+<label for="seek">时间</label><input type="range" id="seek" min="0" max="0" step=".001" value="0"><output id="timestamp">0.000 s</output></footer>
+<script type="module" src="/interaction/racing/player.js"></script>
+</body></html>
+
+

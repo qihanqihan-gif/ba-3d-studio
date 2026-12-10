@@ -1,7 +1,8 @@
 import { createLocalId } from '/shared/device-input.js';
+import {bindPickerButton} from '/shared/asset-picker.js';
 
 // Both entry points describe a performance by furniture instance and actor instance.
-export function setupPerformances({items,kinds,actors,cast,selected,selectItem,install,castSeat,
+export function setupPerformances({items,kinds,actors,cast,furniturePicker,selected,selectItem,install,castSeat,
   leave,setSeatPlaying,action,manual,rollbackActor,releaseManual,refresh,message,stage,scene}) {
   const el=id=>document.getElementById(id);
   const legacyDonors={Shiroko_Original:'Shiroko',CH0193:'Haruna (Sportswear)'};
@@ -30,15 +31,46 @@ export function setupPerformances({items,kinds,actors,cast,selected,selectItem,i
     if(select.value!==value && rows.some(([key])=>key===value))select.value=value;
   }
   const furniture=el('actor-furniture');
-  options(furniture,[...kinds.values()].filter(k=>k.donor).map(k=>[k.id,k.name]));
+  const chosenPerformance=new Map();
+  const permitted = actor => new Set(actor && cast.seatCandidate(actor.id)
+    ? [...kinds.values()].filter(kind=>kind.donor).map(kind=>kind.id) : []);
+  const selection = bindPickerButton(furniture,el('actor-furniture-picker'),{
+    fallback:'选择家具演出',
+    open:trigger=>{
+      const actor=cast.current();
+      if(!actor)return;
+      furniturePicker.open(trigger,{
+        title:'为「'+modelName(actor.id)+'」选择家具演出',
+        selected:furniture.value,
+        available:()=>permitted(actor),
+        onChoose:id=>{
+          if(cast.current()?.id!==actor.id || !permitted(actor).has(id))return;
+          chosenPerformance.set(actor.id,id);
+          furniture.value=id;
+          actorOptions();
+        },
+      });
+    },
+  });
+  function setUpActorPerformance(actor){
+    const own=[...kinds.values()].filter(cfg=>cfg.donor && original(cfg)?.id===actor.model);
+    const placed=own.find(cfg=>[...items.values()].some(item=>item.row.kind===cfg.id));
+    const available=permitted(actor);
+    const preferred=chosenPerformance.get(actor.id)??(placed??own[0])?.id??'';
+    options(furniture,[['','选择家具演出'],...[...available].map(id=>[id,kinds.get(id).name])],
+      available.has(preferred)?preferred:'');
+  }
   function actorOptions(){
     const matching=[...items.values()].filter(it=>it.row.kind===furniture.value);
     const list=el('actor-seat'), prior=list.value;
     options(list,matching.map(it=>[it.row.id,seatName(it)+(hasActor(it)?' · '+who(it):' · 空席')]),
       matching.some(it=>it.row.id===prior)?prior:(matching.find(it=>!hasActor(it))??matching[0])?.row.id);
     list.hidden=!matching.length;el('actor-place-label').hidden=!matching.length;
-    el('actor-seat-state').textContent=matching.length?'':'房内暂无「'+kinds.get(furniture.value)?.name+'」。';
+    const recipe=kinds.get(furniture.value);
+    el('actor-seat-state').textContent=recipe && !matching.length?'房内暂无「'+recipe.name+'」。':'';
     el('actor-perform').textContent=matching.length?'在此试演':'摆入并试演';
+    el('actor-perform').disabled=furniture.disabled || !recipe;
+    selection.refresh();
     return matching;
   }
   function drawMarker(){
@@ -59,15 +91,9 @@ export function setupPerformances({items,kinds,actors,cast,selected,selectItem,i
     if(selection!==lastSelection){
       pending=null;
       lastSelection=selection;
-      if(actor){
-        const own=[...kinds.values()].filter(cfg=>cfg.donor && original(cfg)?.id===actor.model);
-        const placed=own.find(cfg=>[...items.values()].some(item=>item.row.kind===cfg.id));
-        const preferred=placed??own[0];
-        if(preferred)furniture.value=preferred.id;
-      }
     }
     if(pending && (!it || pending.item!==it.row.id || pending.old!==token(it)))pending=null;
-    el('decor-note').hidden=!it||Boolean(cfg.donor);
+    el('decor-note').hidden=!it||Boolean(cfg.donor||cfg.pairedRoles||cfg.racing);
     el('seat-controls').hidden=!cfg?.donor;
     if(cfg?.donor){
       const owner=original(cfg);
@@ -90,7 +116,8 @@ export function setupPerformances({items,kinds,actors,cast,selected,selectItem,i
       el('replace-seat').disabled=el('use-other-seat').disabled=busy;
     }
     drawMarker();
-    if(actor){actorOptions();el('actor-perform').disabled=busy || actor.seatId!=null;}
+    furniture.disabled=busy || !actor || actor.seatId!=null;
+    if(actor){setUpActorPerformance(actor);actorOptions();}
     const shows=[];
     for(const v of items.values())if(hasActor(v)){
       shows.push({key:'item:'+v.row.id,title:seatName(v)+' · 原角色 '+(original(config(v))?.name??'未知')+' · 出演 '+(who(v)??'演员')});

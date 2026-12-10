@@ -134,7 +134,7 @@ def portable_rows(root):
         if not isinstance(row, dict):
             continue
         meta = dict(row.get("sourceIndexEntry") or {})
-        meta.update({key: row[key] for key in ("id", "label", "aliases") if key in row})
+        meta.update({key: row[key] for key in ("id", "label", "aliases", "kind") if key in row})
         rows.append((row.get("relativePath"), "role", meta))
     furniture = read_json(root / "家具库" / "索引" / "家具目录.json", {})
     for row in furniture.get("items", []) if isinstance(furniture, dict) else []:

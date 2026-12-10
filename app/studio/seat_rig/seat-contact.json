@@ -1,0 +1,24 @@
+{
+  "placeable": [
+    "native-group-party-sofa",
+    "native-group-idol-show",
+    "native-group-diving-pool"
+  ],
+  "retarget": [
+    "native-group-party-sofa",
+    "native-group-idol-show",
+    "native-group-diving-pool"
+  ],
+  "wallMounts": {
+    "native-group-diving-pool": {
+      "footprint": {
+        "minX": -0.245,
+        "maxX": 0.005,
+        "minY": -2.1,
+        "maxY": 2.1,
+        "minZ": -2.1,
+        "maxZ": 2.1
+      }
+    }
+  }
+}

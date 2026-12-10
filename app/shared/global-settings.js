@@ -56,12 +56,53 @@ export function bindDeviceInput() {
 
 const group = (label, options) => ({label, options});
 export const roomFields = {
+  motionEffects: {
+    label:'动作特效', initial:false, storage:'baStudio.motion.effects',
+    hint:'显示已接入的动作特效与特殊贴图。关闭时播放基础模型和动作。'
+  },
   wander: {label:'学生随机走动与寻路', initial:false, storage:'r13.cafe.wanderEnabled'},
-  extremeBorrow: {label:'动作互换 · 极限兼容（试验）', initial:false, storage:'baStudio.motion.extremeBorrow'},
   castLimit: {...group('手动添加的演员上限',[['2','2 位'],['4','4 位'],['8','8 位'],['0','不限']]), initial:'4', storage:'ba-room-manual-actor-limit', selector:'#cast-limit'},
   cameraSpeed: {...group('镜头平移速度',[['1.2','慢速'],['2.4','标准'],['4.8','快速']]), initial:'2.4', storage:'r13.cafe.camera.panSpeed', selector:'#camera-speed'},
   keepCamera: {label:'重开房间时保持保存的视角', initial:true, storage:'r13.cafe.keepCamera'}
 };
+export const motionExperimentFields = {
+  extremeBorrow: {
+    label:'动作互换 · 极限兼容（允许异形/敌方骨架试播）',
+    initial:false, storage:'baStudio.motion.extremeBorrow'
+  },
+  jointOrderBorrowMode: {
+    ...group('强制借播模式', [
+      ['mimic','仅模仿动作'],
+      ['raw-rotation','硬套朝向'],
+      ['raw-trs','全数据硬灌（易崩）'],
+    ]),
+    initial:'mimic', storage:'baStudio.motion.jointOrderBorrowMode',
+    hint:'只有找不到可匹配的骨骼时，才按骨骼序号借播。切回「本人动作」可恢复。',
+    descriptions:{
+      mimic:'保住体型和五官，只借转动幅度。',
+      'raw-rotation':'连初始朝向一起硬套，异形骨架会拧歪。',
+      'raw-trs':'连骨距和拉伸一起硬灌，角色可能被拉长或拧歪。',
+    },
+  },
+  jointOrderBorrowStrength: {
+    label:'动作夸张度', initial:1, storage:'baStudio.motion.jointOrderBorrowStrength',
+    range:{min:0.5,max:3,step:0.1,unit:'×'},
+    hint:'仅在「仅模仿动作」下放大或减小转动幅度。'
+  },
+};
+export function motionBorrowOptions(settings=readGlobal()) {
+  const extremeBorrow=settings.extremeBorrow===true;
+  const options={extremeBorrow,jointOrderBorrow:extremeBorrow};
+  for (const key of ['jointOrderBorrowMode','jointOrderBorrowStrength']) {
+    options[key]=valid(key,settings[key])?settings[key]:motionExperimentFields[key].initial;
+  }
+  return options;
+}
+
+export function jointOrderModeLabel(mode) {
+  return motionExperimentFields.jointOrderBorrowMode.options.find(([value])=>value===mode)?.[1] ?? '';
+}
+
 export const voiceFields = {
   masterEnabled:{label:'允许角色互动和入席时自动发声', initial:true, selector:'.voice-master-enabled'},
   language:{...group('演出语音语言',[['auto','角色默认语种'],['zh-CN','中文'],['ja-JP','日语'],['all','全部语种']]),initial:'auto',selector:'.voice-language'},
@@ -71,11 +112,12 @@ export const voiceFields = {
   lineMode:{...group('台词选择',[['random','随机，尽量避开上一句'],['first','固定第一句']]),initial:'random',selector:'.voice-line-mode'},
   videoAudio:{label:'短片包含演出声', initial:true, selector:'.voice-video-audio'}
 };
-const fields = {...roomFields,...voiceFields};
+const fields = {...roomFields,...motionExperimentFields,...voiceFields};
 function valid(key, value) {
   if (!Object.hasOwn(fields,key)) return false;
   const def=fields[key];
   if (def.options) return def.options.some(([choice])=>choice===value);
+  if (def.range) return Number.isFinite(value) && value>=def.range.min && value<=def.range.max;
   if (key==='volume') return Number.isFinite(value) && value>=0 && value<=1;
   return typeof value==='boolean';
 }
@@ -89,6 +131,7 @@ export function readGlobal() {
     if (def.storage) {
       try {value=localStorage.getItem(def.storage);} catch {value=null;}
       if (typeof def.initial==='boolean' && value!==null) value=value==='true';
+      if (def.range && value!==null) value=Number(value);
     }
     result[key]=valid(key,value)?value:def.initial;
   }
@@ -107,7 +150,7 @@ export function writeGlobal(key,value) {
   return true;
 }
 export function isGlobalStorage(key) {
-  return key===null || key===voiceKey || Object.values(roomFields).some(def=>def.storage===key);
+  return key===null || key===voiceKey || Object.values(fields).some(def=>def.storage===key);
 }
 export function applyGlobal(values) {
   for (const [key,value] of Object.entries(values)) {
@@ -119,6 +162,8 @@ export function applyGlobal(values) {
       if (mirror.type==='checkbox') mirror.checked=value;
       else mirror.value=String(converted);
       if (key==='volume') mirror.parentElement.querySelector('output').value=converted+'%';
+      if (def.range) mirror.parentElement.querySelector('output').value=value.toFixed(1)+def.range.unit;
+      if (def.descriptions) mirror.parentElement.querySelector('[data-setting-description]').textContent=def.descriptions[value];
     }
     const input=def.selector && document.querySelector(def.selector);
     if (!input) continue;
@@ -137,15 +182,36 @@ export function settingsGroup(definitions,send) {
     const label=document.createElement('label'), caption=document.createElement('span');
     label.className='stage-appearance-toggle';
     caption.textContent=def.label;
+    if (def.hint) {
+      const hint=document.createElement('small');
+      hint.id='stage-setting-'+key+'-hint';
+      hint.textContent=def.hint;
+      caption.append(hint);
+    }
+    if (def.descriptions) {
+      const description=document.createElement('small');
+      description.dataset.settingDescription='';
+      description.id='stage-setting-'+key+'-description';
+      caption.append(description);
+    }
     const input=document.createElement(def.options?'select':'input');
     if (def.options) {
       input.append(...def.options.map(([v,text])=>new Option(text,String(v))));
     } else if (key==='volume') {
       input.type='range'; input.min='0';input.max='100';input.step='1';
       caption.append(' ',document.createElement('output'));
+    } else if (def.range) {
+      input.type='range';
+      Object.assign(input,{min:def.range.min,max:def.range.max,step:def.range.step,value:def.initial});
+      const output=document.createElement('output');
+      caption.firstChild.after(' ',output);
     } else input.type='checkbox';
     input.dataset.remoteKey=key;
-    input.addEventListener(key==='volume'?'input':'change',()=>{
+    if (def.hint) {
+      input.setAttribute('aria-label',def.label);
+      input.setAttribute('aria-describedby','stage-setting-'+key+'-hint'+(def.descriptions?' stage-setting-'+key+'-description':''));
+    }
+    input.addEventListener(key==='volume'||def.range?'input':'change',()=>{
       const v=input.type==='checkbox'?input.checked:key==='volume'?Number(input.value)/100:
         typeof def.initial==='number'?Number(input.value):input.value;
       send(key,v);

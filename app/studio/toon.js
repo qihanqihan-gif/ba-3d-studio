@@ -1,4 +1,5 @@
 import {presets, shadeGLSL} from './toon-presets.js';
+import {DEFAULT_LIGHT_DIRECTION} from '/stage-lighting.js';
 
 const kinds = ['body','hair','face','eyemouth','eyebrow','halo'];
 const common = '#include <common>';
@@ -22,8 +23,9 @@ function profile(material) {
   const family=preset?.family ?? (/eyebrow/.test(name)?'eyebrow':/mouth|eye/.test(name)?'eyemouth':
     /halo/.test(name)?'halo':/hair/.test(name)?'hair':/face/.test(name)?'face':'body');
   const branch=family==='eyebrow' && material.map ? 6 : kinds.indexOf(family);
-  const floats={...scalarDefaults,_OutlineWidth:family==='face'?.03:.05,...preset?.floats};
-  const colors={...colorDefaults,_OutlineColor:family==='face'?[.6603774,.3576152,0]:[0,0,0],...preset?.colors};
+  const sourceProfile=material.userData?.ani002SourceProfile;
+  const floats={...scalarDefaults,_OutlineWidth:family==='face'?.03:.05,...preset?.floats,...sourceProfile?.floats};
+  const colors={...colorDefaults,_OutlineColor:family==='face'?[.6603774,.3576152,0]:[0,0,0],...preset?.colors,...sourceProfile?.colors};
   // Wakamo's mask eyes use an untextured HDR effect material in the source.
   // The ordinary eye shader bypasses tone mapping and clips this tint to white.
   const preserveSource = name==='wakamo_original_eye' && !material.map && material.color
@@ -31,7 +33,7 @@ function profile(material) {
   return {family, branch, floats, colors, preset:Boolean(preset), preserveSource};
 }
 
-function createSurface(source, p, mesh) {
+function createSurface(source, p, mesh, lightDirection, redraw) {
   const mat=source.clone(), f=p.floats, c=p.colors;
   mat.toneMapped=false;
   if(p.family==='halo')mat.side=2; // Three.DoubleSide
@@ -41,12 +43,37 @@ function createSurface(source, p, mesh) {
     mxRimColor:vector(c._RimLight_Color),mxMultiply:vector(c._CodeMultiplyColor),
     mxAdd:vector(c._CodeAddColor),mxAddRim:vector(c._CodeAddRimColor),
     mxSpecDirection:vector(c._SpecDirMultiplier,true),mxFaceLight:vector(c._ShadowLightDir,true),
-    mxLight:vector([-.60039747,.79968466,.00523961]).normalize(),mxThreshold:f._ShadowThreshold,
+    mxLight:lightDirection,mxThreshold:f._ShadowThreshold,
     mxSharpness:f._LightSharpness,mxRimPower:f._RimAreaMultiplier,mxRimStrength:f._RimStrength,
-    mxGray:1.18*f._GrayBrightness,mxSpecPower:f._SpecPow,mxSpecArea:f._SpecTopArea,
+    mxGray:(source.userData?.ani002SourceProfile ? 1 : 1.18)*f._GrayBrightness,mxSpecPower:f._SpecPow,mxSpecArea:f._SpecTopArea,
     mxSpecTop:f._SpecTopMultiplier,mxSpecBottom:f._SpecBotMultiplier,mxSpecCap:f._SpecTopLeveler,
     mxFaceIntensity:f._ShadowLightIntensity,
   };
+
+  const uniforms = [];
+  const retained = [];
+  for (const [key, slot] of [['mask','mxSourceMask'],['spec','mxSourceHairSpec']]) {
+    const uri = source.userData?.ani002SourceMaps?.[key];
+    if (!source.map || !uri?.startsWith('data:image/png;base64,')) continue;
+    const image = new Image();
+    const texture = source.map.clone();
+    texture.source = new source.map.source.constructor(source.map.image);
+    image.onload = () => {
+      texture.image = image;
+      texture.colorSpace = '';
+      texture.needsUpdate = true;
+      redraw();
+    };
+    image.src = uri;
+    uniforms.push(slot);
+    baseUniforms[slot] = texture;
+    retained.push(texture);
+  }
+  if (retained.length) mat.addEventListener('dispose', () => {
+    for (const tex of retained) tex.dispose();
+  });
+  const samplers = uniforms.map(id => 'uniform sampler2D ' + id + ';').join(' ');
+  const lookup = id => uniforms.includes(id) ? 'texture2D(' + id + ',vMapUv)' : 'vec4(0.0)';
   mat.onBeforeCompile=(s,renderer)=>{
     source.onBeforeCompile.call(source,s,renderer);
     for(const [k,value] of Object.entries(baseUniforms))s.uniforms[k]={value};
@@ -55,10 +82,10 @@ function createSurface(source, p, mesh) {
       .replace(normal,normal+'\nvMXNormal=inverseTransformDirection(transformedNormal,viewMatrix);')
       .replace(project,project+'\nvMXPosition=(modelMatrix*vec4(transformed,1.0)).xyz; vMXView=cameraPosition-vMXPosition;');
     // With just a self-contained GLB the archive supplies a zero mask and zero hair-spec sample.
-    s.fragmentShader=s.fragmentShader.replace(common,common+'\n'+varyings+'\n'+shadeGLSL)
-      .replace(opaque,'outgoingLight=mxShade(diffuseColor.rgb,vec4(0.0),vec4(0.0),vMXNormal,vMXView,vMXPosition,'+p.branch+');\n'+opaque);
+    s.fragmentShader=s.fragmentShader.replace(common,common+'\n'+varyings+'\n'+samplers+'\n'+shadeGLSL)
+      .replace(opaque,'outgoingLight=mxShade(diffuseColor.rgb,'+lookup('mxSourceMask')+','+lookup('mxSourceHairSpec')+',vMXNormal,vMXView,vMXPosition,'+p.branch+');\n'+opaque);
   };
-  mat.customProgramCacheKey=()=>source.customProgramCacheKey()+'|ba-toon-v1|'+p.branch;
+  mat.customProgramCacheKey=()=>source.customProgramCacheKey()+'|ba-toon-v1|'+p.branch+'|'+samplers;
   return mat;
 }
 
@@ -100,7 +127,8 @@ function makeOutline(mesh, sources, profiles) {
   return {line,materials};
 }
 
-export function createToon(scene) {
+export function createToon(scene, direction=DEFAULT_LIGHT_DIRECTION) {
+  const lightDirection=scene.model.position.clone().fromArray(direction).normalize();
   const meshes=[];
   const collect=n=>{if(n.isMesh && n.name!=='viewer-outline')meshes.push(n);};
   scene.model.traverse(collect);
@@ -120,7 +148,7 @@ export function createToon(scene) {
       const next=sources.map((m,i)=>{
         const p=profiles[i];families[p.branch]++;if(p.preset)namedPresets.add(m.name);
         if(p.preserveSource)return m;
-        if(!newMaterials.has(m))newMaterials.set(m,createSurface(m,p,mesh));
+        if(!newMaterials.has(m))newMaterials.set(m,createSurface(m,p,mesh,lightDirection,()=>scene.queueRender?.()));
         return newMaterials.get(m);
       });
       const line=makeOutline(mesh,sources,profiles);
@@ -129,5 +157,9 @@ export function createToon(scene) {
     }
   }catch(e){dispose();throw e;}
   const stats={meshCount:saved.length,outlineMeshes:lines.length,families,matchedPresets:[...namedPresets]};
-  return {inspect:()=>stats,dispose};
+  return {
+    inspect:()=>({...stats,lightDirection:lightDirection.toArray()}),
+    setLightDirection:direction=>lightDirection.fromArray(direction).normalize(),
+    dispose,
+  };
 }

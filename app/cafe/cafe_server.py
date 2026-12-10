@@ -57,7 +57,7 @@ BASE_ROOM_CONTENT = {
     "defaults": {"wall": "default", "floor": "default"},
     "styles": {
         "wall": [
-            {"id": "my_defaultroom_wall_right", "catalogId": 1, "label": "暖白墙面"},
+            {"id": "my_defaultroom_wall_right", "catalogId": 1, "label": "灰白混凝土 · 蓝护墙板"},
             {"id": "original-wall-sage", "catalogId": "original-wall-sage", "label": "浅松绿墙面",
              "palette": {"wall_plaster": "#c0d2c2"}},
         ],
@@ -76,7 +76,18 @@ LOCAL_VOICE_PACK = PATHS["asset_category"]("voice")
 LOCAL_VOICE_PACKS = (LOCAL_VOICE_PACK,)
 LOCAL_VOICE_TYPES = {".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
                      ".mp3": "audio/mpeg", ".m4a": "audio/mp4"}
-SINGLE_FILES = BASE.get("R09_PREVIEW", {}).get("single", {}).get("FILES", {})
+SINGLE_FILES = dict(BASE.get("R09_PREVIEW", {}).get("single", {}).get("FILES", {}))
+RECORDING_SEATS = HERE / "performances" / "recording-seats"
+RECORDING_SEAT_CATALOG = RECORDING_SEATS / "catalog.json"
+if RECORDING_SEAT_CATALOG.is_file():
+    for filename in ("desk.glb", "bench.glb", "shiroko.glb", "shiroko-halo.glb",
+                     "CH0181.glb", "CH0181_halo.glb", "CH0193.glb", "CH0193_halo.glb",
+                     "effects-sprites.glb", "effects-emitters.json", "desk-events.json",
+                     "timeline.json", "bench-motion.json", "shiroko-halo-source.json", "effects.js"):
+        path = RECORDING_SEATS / filename
+        if path.is_file():
+            mime = {".glb": GLB_MIME, ".json": "application/json", ".js": "text/javascript; charset=utf-8"}
+            SINGLE_FILES.setdefault("/" + filename, (path, mime[path.suffix]))
 
 RACING_ROLES = {"hifumi": "local-ac08c279bd107daaa64c2e96", "azusa": "local-8a58995c6be5a6b9b9e6484e"}
 RACING_KIND = {"id": "racing-211321", "name": "双人赛车机", "racing": True,
@@ -88,6 +99,8 @@ RACING_PREVIEW = {
     "aliases": ["赛车梓", "梓（赛车）", "赛车日富美", "日富美（赛车）", "CH0379", "CH0380"],
 }
 FILES = {
+    "/motion-effects.js": (str(SHARED / "motion-effects.js"), "text/javascript; charset=utf-8"),
+    "/room-victory.js": ("room-victory.js", "text/javascript; charset=utf-8"),
     "/room-scene-control.js": ("room-scene-control.js", "text/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/room.js": ("room.js", "text/javascript; charset=utf-8"),
@@ -131,8 +144,40 @@ RACING_FILES.update({url: (("vendor/" if url.startswith("vendor/") else "") + ur
 )})
 FILES.update({"/interaction/racing/" + url: ("performances/racing/" + file, mime)
               for url, (file, mime) in RACING_FILES.items()})
+def racing_asset(name):
+    bundled = HERE / "performances/racing" / name
+    if bundled.is_file():
+        return bundled
+    if USE_SHARED_ASSETS and name in {"manifest.json", "my_event097_racinggame.glb"}:
+        for root in PERFORMANCES.roots():
+            if path := PERFORMANCES.file(root, f"演出库/赛车机/{name}"):
+                return path
+    return None
+
+
+def racing_files_ready():
+    required = ("index.html", "player.js", "manifest.json", "my_event097_racinggame.glb")
+    return all(map(racing_asset, required))
+
+
 NATIVE_GROUP_URL = "/interaction/native-group/"
 NATIVE_PREVIEWS = {}
+PERFORMANCES = BASE["PERFORMANCES"]
+
+
+def native_preview_definitions():
+    external, _ = PERFORMANCES.native_previews() if USE_SHARED_ASSETS else ({}, {})
+    entries = {**external, **NATIVE_PREVIEWS}
+    for ident in room_placeable:
+        if ident in entries:
+            entries[ident] = {**entries[ident], "previewOnly": False, "allowRetarget": ident in room_retarget}
+            if mount := room_seat_plan.get("wallMounts", {}).get(ident):
+                entries[ident].update(placementLayer="wall", wallMount=mount)
+            if unnamed := room_seat_plan.get("unboundAccessoryNames", {}).get(ident):
+                entries[ident]["pairedRoles"] = {role: {**value, "unboundAccessoryNames": unnamed[role]} if role in unnamed else value
+                                                  for role,value in entries[ident]["pairedRoles"].items()}
+    return entries
+
 room_seat_file = APP / "studio" / "seat_rig" / "seat-contact.json"
 room_seat_plan = BASE["read_json"](room_seat_file) if room_seat_file.is_file() else {}
 room_placeable = set(room_seat_plan.get("placeable", []))
@@ -151,6 +196,78 @@ for folder, entry, assets in BASE["native_furniture_groups"]():
     FILES.update({NATIVE_GROUP_URL + file: ((folder / file).relative_to(HERE).as_posix(), GLB_MIME) for file in assets})
 NATIVE_GROUPS = {ident: entry for ident, entry in NATIVE_PREVIEWS.items() if not entry.get("previewOnly")}
 FILES[NATIVE_GROUP_URL + "manifest.json"] = ("performances/native/manifest.json", "application/json")
+_APP_CAFE_CONTENT = CAFE_CONTENT
+_APP_NATIVE_GROUPS = dict(NATIVE_GROUPS)
+
+# Requests arrive on several threads. The rebuilt material state is shared, so the
+# rebuild runs under one lock and only touches the shared containers when the
+# underlying content really changed; otherwise concurrent readers would see it empty.
+_MATERIAL_REFRESH_LOCK = threading.Lock()
+
+def refresh_material_content(server=None):
+    global CAFE_CONTENT, CONTENT_STYLES, CONTENT_ASSETS
+    with _MATERIAL_REFRESH_LOCK:
+        external, _ = PERFORMANCES.appearance() if USE_SHARED_ASSETS else ({}, {})
+        base = _APP_CAFE_CONTENT or BASE_ROOM_CONTENT
+        if external:
+            styles = {}
+            for kind in set(base.get("styles", {})) | set(external.get("styles", {})):
+                current = list(base.get("styles", {}).get(kind, []))
+                ids = {row["id"] for row in current}
+                styles[kind] = current + [row for row in external.get("styles", {}).get(kind, []) if row["id"] not in ids]
+            CAFE_CONTENT = {**base, **external, "styles": styles}
+        else:
+            CAFE_CONTENT = _APP_CAFE_CONTENT
+        effective = CAFE_CONTENT or BASE_ROOM_CONTENT
+        CONTENT_STYLES = {kind: {row["id"] for row in rows} for kind, rows in effective["styles"].items()}
+        CONTENT_ASSETS = frozenset(CAFE_CONTENT.get("assets", ()))
+        groups = {**_APP_NATIVE_GROUPS, **{key: row for key,row in native_preview_definitions().items() if not row.get("previewOnly")}}
+        if NATIVE_GROUPS.keys() != groups.keys() or any(NATIVE_GROUPS[key] != row for key, row in groups.items()):
+            NATIVE_GROUPS.clear()
+            NATIVE_GROUPS.update(groups)
+        if server is not None:
+            previous = getattr(server, "material_kinds", set())
+            extra = {row["id"] for row in CAFE_CONTENT.get("decor", ())}
+            legacy_seats = {row["id"] for row in PERFORMANCES.legacy_catalog().get("scenes", [])}
+            material = set(groups) | extra | legacy_seats
+            # material_kinds keeps the external part only, so compare like with like.
+            external_kinds = material - set(_APP_NATIVE_GROUPS)
+            if previous != external_kinds:
+                server.kinds.difference_update(previous)
+                server.kinds.update(material)
+                server.material_kinds = external_kinds
+            previous_seats = getattr(server, "material_legacy_seats", set())
+            if previous_seats != legacy_seats:
+                server.seat_kinds.difference_update(previous_seats)
+                server.seat_kinds.update(legacy_seats)
+                server.material_legacy_seats = legacy_seats
+            server.original_kinds = frozenset(server.kinds)
+            server.expanded_catalog = bool(CAFE_CONTENT)
+
+
+# Front-end files never read the rebuilt material state, so those requests skip the
+# disk walk; only data routes and mounted material paths need it. Candidate assets
+# stay in because /candidate-assets/ is filtered through CONTENT_ASSETS.
+_MATERIAL_INDEPENDENT_SUFFIXES = (".js", ".css", ".html", ".png", ".webp", ".svg", ".ico", ".woff2", ".gif")
+
+def _needs_material_refresh(route):
+    if route.startswith("/candidate-assets/"):
+        return True
+    return not route.lower().endswith(_MATERIAL_INDEPENDENT_SUFFIXES)
+
+_MATERIAL_ASSET_SCOPES = ("/material-assets/", "/material-previews/", "/interaction/")
+
+def _is_material_asset_route(route):
+    """Mirror PERFORMANCES.material_asset's own scopes so unrelated requests skip it.
+
+    Its legacy single-seat samples are one-segment .glb/.json names, hence the coarse
+    suffix test: it stays a superset of that allow-list, so no resolvable route is lost.
+    """
+    if route.startswith(_MATERIAL_ASSET_SCOPES):
+        return True
+    return route.count("/") == 1 and route.endswith((".glb", ".json"))
+
+
 SURFACE_ASSETS = HERE / "surfaces" / "assets"
 for surface_id in (17107, 17209, 17210):
     asset = SURFACE_ASSETS / f"{surface_id}.glb"
@@ -212,6 +329,8 @@ def room_config(route="/room-config.json"):
         row for row in layout.get("decor", [])
         if (HERE / "rooms" / Path(row["furniture"]).name).is_file()
     ]
+    known = {row["id"] for row in layout["decor"]}
+    layout["decor"].extend(row for row in PERFORMANCES.legacy_catalog().get("scenes", []) if row["id"] not in known)
     return layout
 
 
@@ -478,7 +597,13 @@ FILES.update({
     "/interaction/victory/groups.json": ("victory/groups.json", "application/json"),
 })
 
-def validate(data, kinds, seat_kinds=None):
+class MissingLayoutFurniture(ValueError):
+    def __init__(self, kinds):
+        self.kinds = sorted(kinds)
+        super().__init__("当前工作台缺少存档所需家具：" + "、".join(self.kinds))
+
+
+def _validate_layout(data, kinds, seat_kinds=None):
     if not isinstance(data, dict) or data.get("version") != 12 or not isinstance(data.get("items"), list):
         raise ValueError("无法识别 R12 布局")
     room_spec = data.get("roomSpec", "local-12x10")
@@ -486,6 +611,11 @@ def validate(data, kinds, seat_kinds=None):
         raise ValueError("房间规格无效")
     if "scenePaused" in data and type(data["scenePaused"]) is not bool:
         raise ValueError("场景暂停状态无效")
+    missing = {row["kind"] for row in data["items"] if isinstance(row, dict)
+               and isinstance(row.get("kind"), str) and re.fullmatch(r"[\w~-]{1,100}", row["kind"])
+               and row["kind"] not in kinds}
+    if missing:
+        raise MissingLayoutFurniture(missing)
     items = []
     seen = set()
     occupants = set()
@@ -637,6 +767,45 @@ def validate(data, kinds, seat_kinds=None):
         result["camera"] = {k:cam[k] for k in keys}
     return result
 
+def validate(data, kinds, seat_kinds=None):
+    refresh_material_content()
+    definitions = {"victory--" + key: group for key, group in PERFORMANCES.victory()["groups"].items()
+                   if re.fullmatch(r"[\w~-]{1,90}", key)}
+    allowed = set(definitions)
+    rows = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return _validate_layout(data, set(kinds) | set(NATIVE_GROUPS) | allowed, seat_kinds)
+    state = {}
+    prepared = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") not in allowed:
+            prepared.append(row)
+            continue
+        if any(row.get(field) is not None for field in ("actor", "occupant", "groupSeats", "racingSeats")):
+            raise ValueError("联合胜利实例使用节目原班。")
+        elapsed = row.get("seatTime", 0)
+        if not finite(elapsed) or not 0 <= elapsed <= 1e30:
+            raise ValueError("联合胜利节目时间无效。")
+        group = definitions[row["kind"]]
+        options = row.get("victoryCast", {})
+        seats = {str(index) for index, _ in enumerate(group["actors"], 1)}
+        if (not isinstance(options, dict) or not options.keys() <= seats or
+                any(not isinstance(model, str) or not re.fullmatch(r"r11:[\w~-]{1,100}", model) for model in options.values())):
+            raise ValueError("联合胜利席位的造型编号无效。")
+        stopped = row.get("victoryStopped", False)
+        if type(stopped) is not bool or stopped and (elapsed != 0 or row.get("seatPaused") is not True):
+            raise ValueError("联合胜利停止状态无效。")
+        if isinstance(row.get("id"), str):
+            state[row["id"]] = {"seatTime": elapsed, **({"victoryCast": options} if options else {}),
+                                **({"victoryStopped": True} if stopped else {})}
+        prepared.append({key: value for key,value in row.items() if key != "seatTime"})
+    result = _validate_layout({**data, "items": prepared}, set(kinds) | set(NATIVE_GROUPS) | allowed, seat_kinds)
+    for row in result["items"]:
+        if row["kind"] in allowed:
+            row.update(state[row["id"]])
+    return result
+
+
 def finite(value):
     return type(value) in (int, float) and -1e308 <= value <= 1e308
 
@@ -712,8 +881,8 @@ class CatalogLibrary(BASE["Library"]):
                 row = {"id": "r11:" + ident, "name": source.get("label") or name,
                              "sourceName": name, "url": url, "library": True,
                              "aliases": source.get("aliases", [])}
-                if source.get("primaryClass") == "enemy":
-                    row["primaryClass"] = "enemy"
+                if source.get("primaryClass"):
+                    row["primaryClass"] = source["primaryClass"]
                 if source.get("motionPolicy") == "native-only":
                     row["motionPolicy"] = "native-only"
                 meta = self.model_labels.get((path.parent, path.stem.casefold()), {})
@@ -912,19 +1081,20 @@ def ensure_r11_server(owner):
 
 def studio_group_furniture(installed, origin):
     scenes = []
-    for entry in NATIVE_PREVIEWS.values():
+    for entry in native_preview_definitions().values():
         roles = list(entry["pairedRoles"].values())
         members = [role["model"].removeprefix("r11:") for role in roles]
         if not installed.issuperset(members):
             continue
         scenes.append({"id":entry["id"], "name":entry["name"], "furnitureId":entry["sourceId"],
                        "members":members, "owners":[role["label"] for role in roles],
+                       "groupCategory":len(roles) > 1, "previewUrl":entry.get("previewUrl"), "sourceKey":entry.get("scene"),
+                       "prefab":str(entry.get("scene", "")).split("__", 1)[0],
                        "href":f'{origin}/interaction/furniture-group/?group={entry["id"]}'})
-    if installed.issuperset(RACING_ROLES.values()) and all(
-        (HERE / "performances/racing" / file).is_file() for file, _ in RACING_FILES.values()
-    ):
+    if installed.issuperset(RACING_ROLES.values()) and racing_files_ready():
         scenes.append({"id":RACING_KIND["id"], "name":RACING_KIND["name"], "furnitureId":211321,
                        "members":list(RACING_ROLES.values()), "owners":["日富美（赛车）","梓（赛车）"],
+                       "prefab":"my_event097_racinggame",
                        "href":origin + RACING_PREVIEW["href"]+"?scene=race"})
     return scenes
 
@@ -969,7 +1139,7 @@ class Handler(BASE["Handler"]):
         if self.named_scene_link(folder) or (folder.exists() and not folder.is_dir()):
             raise ValueError("存档目录无效。")
         if create:
-            folder.mkdir(exist_ok=True)
+            folder.mkdir(parents=True, exist_ok=True)
         return folder
 
     def named_scene_validate(self, route, data):
@@ -999,6 +1169,9 @@ class Handler(BASE["Handler"]):
             ids.add(ident)
             if (not isinstance(pose,dict) or not all(finite(pose.get(k)) for k in
                     ("tx","ty","tz","pitch","yaw","roll","scale")) or pose["scale"] <= 0
+                    or (any(k in pose for k in ("scaleX","scaleY","scaleZ"))
+                        and not all(finite(pose.get(k)) and pose[k] > 0
+                                    for k in ("scaleX","scaleY","scaleZ")))
                     or type(item.get("clip")) is not int or item["clip"] < -1
                     or not finite(item.get("time")) or item["time"] < 0):
                 raise ValueError("自由舞台的对象摆位或动作无效。")
@@ -1116,11 +1289,13 @@ class Handler(BASE["Handler"]):
         }
 
     def refresh_asset_consumers(self):
+        self.server.furniture_index_cache.clear()
         self.server.preview_furniture = preview_furniture()
         # Preserve previously known furniture IDs for layout validation during source changes.
         self.server.kinds.update(row["id"] for _, row, _ in self.server.preview_furniture.values())
         studio = getattr(self.server, "studio_server", None)
         if studio:
+            studio.library.studio_catalog.clear()
             with studio.library.lock:
                 studio.library.studio_paths = None
 
@@ -1172,7 +1347,12 @@ class Handler(BASE["Handler"]):
             ):
                 raise ValueError("素材目录或来源格式无效")
             if route == "/api/asset-previews/clear":
-                return self.cafe_json(200, {"ok": True, "removed": ASSET_PREVIEWS.clear()})
+                removed = ASSET_PREVIEWS.clear()
+                self.server.furniture_index_cache.clear()
+                studio = getattr(self.server, "studio_server", None)
+                if studio:
+                    studio.library.studio_catalog.clear()
+                return self.cafe_json(200, {"ok": True, "removed": removed})
             if route.endswith("/settings"):
                 ASSET_LIBRARY["configure"](payload.get("root"), payload.get("source"))
             refresh = route.endswith("/refresh") or "root" in payload
@@ -1184,6 +1364,7 @@ class Handler(BASE["Handler"]):
             return self.cafe_json(400, {"error": str(error)})
 
     def do_POST(self):
+        refresh_material_content(self.server)
         prefix = "/api/scene-control/"
         route = urlsplit(self.path).path
         if route.startswith("/api/local-assets/") or route == "/api/asset-previews/clear":
@@ -1272,10 +1453,9 @@ class Handler(BASE["Handler"]):
                                 else:
                                     os.link(item["temp"], item["target"])
                                 item["status"] = "downloaded"
-                        if any(item["kind"] == "furniture" and item["status"] == "downloaded" for item in targets):
-                            furniture = preview_furniture()
-                            self.server.kinds.update(row["id"] for _, row, _ in furniture.values())
-                            self.server.preview_furniture = furniture
+                        if any(item["status"] == "downloaded" for item in targets):
+                            ASSET_LIBRARY["scan"](force=True)
+                            self.refresh_asset_consumers()
                         return self.cafe_json(200, {"ok": True, "assets": [
                             {key: item[key] for key in ("name", "kind", "status", "digest") if key in item}
                             for item in targets]})
@@ -1293,17 +1473,118 @@ class Handler(BASE["Handler"]):
                 if not 0 < length <= 262144:
                     raise ValueError("布局大小无效")
                 data = validate(json.loads(self.rfile.read(length)), self.server.kinds, self.server.seat_kinds)
+            except MissingLayoutFurniture as error:
+                return self.cafe_json(400, {"error": str(error), "missingFurniture": error.kinds})
             except (ValueError, TypeError, RecursionError):
-                return self.cafe_json(400, {"error": "咖啡厅布局不完整，或所需家具未安装。"})
+                return self.cafe_json(400, {"error": "咖啡厅布局格式或席位数据无效。"})
             return self.cafe_json(200, data)
         if route.startswith(prefix):
             return self.server.scene_broker.handle(self, route[len(prefix):])
         parent = getattr(super(), "do_POST", None)
         return parent() if parent else self.send_error(404)
 
+    def furniture_index_payload(self):
+        if USE_SHARED_ASSETS:
+            ASSET_LIBRARY["scan"](force=True)
+        self.server.preview_furniture = preview_furniture()
+        self.server.kinds.update(row["id"] for _, row, _ in self.server.preview_furniture.values())
+        catalog_file = HERE / "furniture-catalog.json"
+        localized_file = HERE / "furniture-labels.json"
+        rows = BASE["read_json"](catalog_file) if catalog_file.is_file() else []
+        local_rows = {}
+        for path, row, catalog_id in self.server.preview_furniture.values():
+            exported = {"id": catalog_id, "name": row["name"], "prefab": row["id"],
+                        "type": "Decoration", "ready": row["id"]}
+            if USE_SHARED_ASSETS and ASSET_PREVIEWS.cached(path, "furniture"):
+                exported["previewImage"] = "/generated-furniture-preview/" + row["id"] + ".webp"
+            rows.append(exported)
+            local_rows[path.stem.casefold()] = exported
+        localized = BASE["read_json"](localized_file) if localized_file.is_file() else {}
+        ids = {row["id"] for row in rows}
+        prefabs = {row["prefab"].casefold() for row in rows}
+        rows.extend(row for row in localized.get("supplementRows", [])
+                    if row["id"] not in ids and row["prefab"].casefold() not in prefabs)
+        names = localized.get("names", {})
+        unavailable = localized.get("roomUnavailableNotes", {})
+        previews_by_furniture = {}
+        rows_by_id = {row["id"]: row for row in rows}
+
+        def register_program_furniture(source_id, prefab, name):
+            if source_id in rows_by_id:
+                return
+            row = local_rows.get(prefab.casefold())
+            if row is None:
+                row = {"ready": None}
+                rows.append(row)
+            row.update(id=source_id, name=name, prefab=prefab, type="Furniture")
+            if not row.get("previewImage") and USE_SHARED_ASSETS and PERFORMANCES.furniture_preview(prefab):
+                row["previewImage"] = f"/furniture-previews/{prefab}.webp"
+            rows_by_id[source_id] = row
+
+        for entry in self.available_native_groups(include_previews=True):
+            source_id = entry["sourceId"]
+            previews_by_furniture.setdefault(source_id, []).append(entry)
+            prefab = str(entry.get("scene") or entry["id"]).rsplit("/", 1)[-1].split("__", 1)[0]
+            register_program_furniture(source_id, prefab, entry["name"])
+        if USE_SHARED_ASSETS and (BASE["R09_PREVIEW"] or PERFORMANCES.tea_assets()):
+            register_program_furniture(207312, "my_event15_teapartytable", "茶会桌")
+            rows_by_id[207312]["independentPreview"] = {
+                "href": "/interaction/tea", "label": "三人茶会",
+                "detail": "原班预览 · 未花、圣娅、渚", "aliases": ["未花", "圣娅", "渚"],
+            }
+        racing_preview = self.racing_preview_available()
+        if racing_preview:
+            register_program_furniture(211321, "my_event097_racinggame", RACING_KIND["name"])
+        for row in rows:
+            translated = names.get(str(row["id"]))
+            if translated:
+                row["originalName"], row["name"] = row["name"], translated
+            if row["id"] == 211321 and racing_preview:
+                row.update(independentPreview=RACING_PREVIEW, ready=RACING_KIND["id"])
+            for entry in previews_by_furniture.get(row["id"], []):
+                actors = [role["label"] for role in entry["pairedRoles"].values()]
+                if not entry.get("previewOnly"):
+                    row.setdefault("roomGroups", []).append({"id":entry["id"], "name":entry["name"]})
+                    if not row.get("ready") or row["ready"].startswith("preview-"):
+                        row.update(ready=entry["id"], roomGroupActors=actors)
+                row.setdefault("independentPreviews", []).append({
+                    "href": f'/interaction/furniture-group/?group={entry["id"]}',
+                    "label": ("预览 " + entry["name"]) if entry.get("previewOnly") else "预览原班互动",
+                    "detail": "独立预览 · " + "、".join(actors),
+                    "aliases": [entry["name"], *actors],
+                })
+            if not row.get("ready") and str(row["id"]) in unavailable:
+                row["roomUnavailableNote"] = unavailable[str(row["id"])]
+        if getattr(self.server, "expanded_catalog", False):
+            add_content_to_inventory(rows, self.server.original_kinds)
+        if USE_SHARED_ASSETS and (root := PERFORMANCES.furniture_override_root()):
+            refreshed = {path.stem for path in root.glob("*.webp") if path.is_file()}
+            for row in rows:
+                prefab = row["prefab"].rsplit("/", 1)[-1].casefold()
+                if prefab in refreshed:
+                    row["previewImage"] = f"/furniture-previews/{prefab}.webp"
+        return rows
+
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        if _needs_material_refresh(route):
+            refresh_material_content(self.server)
+        if route == "/catalog.json" and (catalog := PERFORMANCES.legacy_catalog()).get("scenes"):
+            extension = BASE["single_seats"]()
+            catalog["scenes"].extend(extension["scenes"])
+            catalog["actors"].extend(extension.get("seatActors", []))
+            catalog["drivers"] = extension["drivers"]
+            catalog["seatHandSupportVersion"] = 1
+            catalog["roomSeats"] = list(self.server.seat_kinds)
+            return self.cafe_json(200, PERFORMANCES.decorate_previews(catalog))
+        if _is_material_asset_route(route):
+            if path := PERFORMANCES.material_asset(route):
+                mime = {".glb": GLB_MIME, ".png": "image/png", ".webp": "image/webp", ".json": "application/json"}.get(path.suffix.lower())
+                if mime:
+                    return self.serve_static_file(path, mime)
+        if route.startswith(("/material-assets/", "/material-previews/")):
+            return self.send_error(404)
         if route == "/api/local-assets":
             return self.cafe_json(200, self.local_asset_payload())
         if route.startswith("/api/local-assets/"):
@@ -1340,8 +1621,17 @@ class Handler(BASE["Handler"]):
             if path.suffix.lower() == ".png":
                 return self.reply(path.read_bytes(), "image/png")
             return self.send_error(404)
+        if route == "/interaction/victory/groups.json" and USE_SHARED_ASSETS:
+            return self.cafe_json(200, PERFORMANCES.victory())
         if route.startswith(BASE["VICTORY_CLIP_PREFIX"]):
-            return self.serve_glb(BASE["victory_clip_path"](route))
+            return self.serve_glb(BASE["victory_clip_path"](route) if USE_SHARED_ASSETS else None)
+        if route.startswith(NATIVE_GROUP_URL) and route.endswith(".glb") and USE_SHARED_ASSETS:
+            _, assets = PERFORMANCES.native_previews()
+            if path := assets.get(route):
+                return self.serve_glb(path)
+        if route.startswith("/shared/") and route.removeprefix("/shared/") in BASE["SHARED_UI"]:
+            path = BASE["STATIC"][route]
+            return self.serve_static_file(path, "text/javascript; charset=utf-8") if path.is_file() else self.send_error(404)
         if route == "/appearance-bridge":
             studio = getattr(self.server, "studio_server", None)
             if studio is None:
@@ -1357,7 +1647,7 @@ class Handler(BASE["Handler"]):
             self.end_headers()
             self.wfile.write(html)
             return
-        if route in ("/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js", "/special-rig.js"):
+        if route in ("/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js", "/special-rig.js", "/bone-borrow.js", "/stage-lighting.js"):
             module = SHARED / route[1:]
             if module.is_file():
                 return self.reply(module.read_bytes(), "text/javascript; charset=utf-8")
@@ -1368,6 +1658,12 @@ class Handler(BASE["Handler"]):
             return self.send_error(404)
         if route == "/stages":
             return self.stage_hub()
+        if route in ("/studio", "/studio/"):
+            self.send_response(302)
+            self.send_header("Location", "/stages#studio")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if route == "/open-studio":
             port = ensure_r11_server(self.server)
             query = parse_qs(request.query)
@@ -1400,6 +1696,13 @@ class Handler(BASE["Handler"]):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if route == "/interaction/racing/device.glb":
+            return self.serve_glb(racing_asset("my_event097_racinggame.glb"))
+        if route == "/interaction/racing/manifest.json":
+            path = racing_asset("manifest.json")
+            return self.serve_static_file(path, "application/json") if path else self.send_error(404)
+        if route == "/interaction/racing/vendor/LICENSE":
+            return self.serve_static_file(APP / "vendor" / "THREE-LICENSE.txt", "text/plain; charset=utf-8")
         if route in ("/interaction/racing", "/interaction/racing/"):
             if not self.racing_preview_available():
                 return self.cafe_json(404, {"error": "赛车机预览需要已安装的赛车梓和赛车日富美造型。"})
@@ -1423,7 +1726,8 @@ class Handler(BASE["Handler"]):
             return self.reply((SHARED / "global-settings.js").read_bytes(), "text/javascript; charset=utf-8")
         if route == "/api/stage-actors":
             return self.cafe_json(200, {"actors": [
-                {"id": row["id"].removeprefix("r11:"), "label": row["name"], "sourceName": row["sourceName"]}
+                {"id": row["id"].removeprefix("r11:"), "label": row["name"], "sourceName": row["sourceName"],
+                 **{key: row[key] for key in ("primaryClass", "aliases", "icon") if key in row}}
                 for row in self.server.library.actor_choices()
             ]})
         if re.fullmatch(r"/stage-models/[\w~-]{1,100}", route):
@@ -1444,49 +1748,9 @@ class Handler(BASE["Handler"]):
                 layout["decor"].extend(CAFE_CONTENT.get("decor", ()))
             return self.cafe_json(200, layout)
         if route == "/furniture-index.json":
-            catalog_file = HERE / "furniture-catalog.json"
-            localized_file = HERE / "furniture-labels.json"
-            rows = BASE["read_json"](catalog_file) if catalog_file.is_file() else []
-            for path, row, catalog_id in self.server.preview_furniture.values():
-                exported = {"id": catalog_id, "name": row["name"], "prefab": row["id"],
-                            "type": "Decoration", "ready": row["id"]}
-                if USE_SHARED_ASSETS and ASSET_PREVIEWS.cached(path, "furniture"):
-                    exported["previewImage"] = "/generated-furniture-preview/" + row["id"] + ".webp"
-                rows.append(exported)
-            localized = BASE["read_json"](localized_file) if localized_file.is_file() else {}
-            ids = {row["id"] for row in rows}
-            prefabs = {row["prefab"].casefold() for row in rows}
-            rows.extend(row for row in localized.get("supplementRows", [])
-                        if row["id"] not in ids and row["prefab"].casefold() not in prefabs)
-            names = localized.get("names", {})
-            unavailable = localized.get("roomUnavailableNotes", {})
-            racing_preview = self.racing_preview_available() if any(row["id"] == 211321 for row in rows) else False
-            previews_by_furniture = {}
-            for entry in self.available_native_groups(include_previews=True):
-                previews_by_furniture.setdefault(entry["sourceId"], []).append(entry)
-            for row in rows:
-                translated = names.get(str(row["id"]))
-                if translated:
-                    row["originalName"], row["name"] = row["name"], translated
-                if row["id"] == 211321 and racing_preview:
-                    row.update(independentPreview=RACING_PREVIEW, ready=RACING_KIND["id"])
-                for entry in previews_by_furniture.get(row["id"], []):
-                    actors = [role["label"] for role in entry["pairedRoles"].values()]
-                    if not entry.get("previewOnly"):
-                        row.setdefault("roomGroups", []).append({"id":entry["id"], "name":entry["name"]})
-                        if not row.get("ready"):
-                            row.update(ready=entry["id"], roomGroupActors=actors)
-                    row.setdefault("independentPreviews", []).append({
-                        "href": f'/interaction/furniture-group/?group={entry["id"]}',
-                        "label": ("预览 " + entry["name"]) if entry.get("previewOnly") else "预览原班互动",
-                        "detail": "独立预览 · " + "、".join(actors),
-                        "aliases": [entry["name"], *actors],
-                    })
-                if not row.get("ready") and str(row["id"]) in unavailable:
-                    row["roomUnavailableNote"] = unavailable[str(row["id"])]
-            if getattr(self.server, "expanded_catalog", False):
-                add_content_to_inventory(rows, self.server.original_kinds)
-            return self.cafe_json(200, rows)
+            return self.cafe_json(200, PERFORMANCES.decorate_previews(self.server.furniture_index_cache.get(
+                lambda: BASE["catalog_dependencies"](use_assets=USE_SHARED_ASSETS),
+                self.furniture_index_payload)))
         if re.fullmatch(r"/api/r12-motion/[\w~-]{1,100}", route):
             clips = self.server.library.motion_clips(route.rsplit("/", 1)[-1])
             if clips is None:
@@ -1507,6 +1771,10 @@ class Handler(BASE["Handler"]):
             path=HERE / "rooms" / (name+'.glb') if route in self.server.decor else None
             return self.serve_glb(path)
         if route.startswith("/seat-assets/"):
+            if USE_SHARED_ASSETS and (mounted := BASE["studio_seat_file"](route)):
+                if mounted.suffix.lower() == ".glb":
+                    return self.serve_glb(mounted)
+                return self.serve_static_file(mounted, BASE["MIME"][mounted.suffix.lower()])
             name = unquote(route[len("/seat-assets/"):])
             if name.endswith(".glb"):
                 path = (SEAT_ASSETS / name).resolve()
@@ -1518,13 +1786,31 @@ class Handler(BASE["Handler"]):
             return self.serve_static_file(image, "image/webp") if image else self.send_error(404)
         if re.fullmatch(r"/furniture-previews/[A-Za-z0-9_-]+\.webp", route):
             name = route.rsplit('/', 1)[1]
+            if USE_SHARED_ASSETS and (root := PERFORMANCES.furniture_override_root()):
+                if image := PERFORMANCES.file(root, name):
+                    return self.serve_static_file(image, "image/webp")
             path = (HERE / "rooms" / "previews" / name).resolve()
             if path.parent == (HERE / "rooms" / "previews").resolve() and path.is_file():
                 return self.reply(path.read_bytes(), "image/webp")
+            if USE_SHARED_ASSETS and (mounted := PERFORMANCES.furniture_preview(Path(name).stem)):
+                return self.serve_static_file(mounted, BASE["MIME"][mounted.suffix.lower()])
             return self.send_error(404)
         single = SINGLE_FILES.get(route)
-        if single and single[1] == GLB_MIME:
-            return self.serve_glb(single[0])
+        if single:
+            if single[1] == GLB_MIME:
+                return self.serve_glb(single[0])
+            if route != "/":
+                return self.serve_static_file(single[0], single[1])
+        if route == "/catalog.json" and RECORDING_SEAT_CATALOG.is_file() and not BASE["R09_PREVIEW"]:
+            catalog = BASE["read_json"](RECORDING_SEAT_CATALOG)
+            extension = BASE["single_seats"]()
+            local_scenes = [item for item in catalog["scenes"] if item["id"] in self.server.seat_kinds]
+            catalog["scenes"] = local_scenes + extension["scenes"]
+            catalog["actors"].extend(extension.get("seatActors", []))
+            catalog["drivers"] = extension["drivers"]
+            catalog["seatHandSupportVersion"] = 1
+            catalog["roomSeats"] = [scene["id"] for scene in extension["scenes"] if not scene.get("previewOnly")]
+            return self.cafe_json(200, catalog)
         if route in FILES:
             name, mime = FILES[route]
             path = HERE / name
@@ -1578,7 +1864,7 @@ class Handler(BASE["Handler"]):
         return self.send_error(404)
 
     def racing_preview_available(self):
-        if not all((HERE / "performances/racing" / file).is_file() for file, _ in RACING_FILES.values()):
+        if not racing_files_ready():
             return False
         library = self.server.library
         with library.lock:
@@ -1586,7 +1872,8 @@ class Handler(BASE["Handler"]):
             return set(RACING_ROLES.values()) <= library.candidates.keys()
 
     def available_native_groups(self, include_previews=False):
-        groups = NATIVE_PREVIEWS if include_previews else NATIVE_GROUPS
+        refresh_material_content(self.server)
+        groups = native_preview_definitions() if include_previews else NATIVE_GROUPS
         if not groups:
             return []
         library = self.server.library
@@ -1686,7 +1973,8 @@ if __name__ == "__main__":
     layout = args.layout_file.resolve() if args.layout_file else PATHS["save_file"]("cafe")
     dependencies = [R11_SERVICE, HERE / "scene_broker.py", HERE / "scene-contract.json",
                     BASE["ASSET_LIBRARY_PATH"], BASE["ASSET_PREVIEW_PATH"]]
-    if CAFE_CONTENT:
+    refresh_material_content()
+    if CANDIDATE_CONTENT.is_file():
         dependencies.append(CANDIDATE_CONTENT)
     mode="workbench" if args.workbench else "cafe"
     if args.lan_host:
@@ -1708,7 +1996,10 @@ if __name__ == "__main__":
         server.launcher_identity=identity
         server.legacy_layouts=[]
         server.library=CatalogLibrary(BASE["default_library_roots"](), use_asset_library=USE_SHARED_ASSETS)
-        fixed_seats = {"desk", "bench"} if BASE["R09_PREVIEW"] else set()
+        fixed_seats = {"desk", "bench"} if BASE["R09_PREVIEW"] else {
+            kind for kind in ("desk", "bench")
+            if RECORDING_SEAT_CATALOG.is_file() and "/" + kind + ".glb" in SINGLE_FILES
+        }
         server.seat_kinds = fixed_seats | {
             row["id"] for row in BASE["single_seats"]()["scenes"] if not row.get("previewOnly")
         }
@@ -1717,10 +2008,11 @@ if __name__ == "__main__":
         server.kinds.update(row["id"] for _, row, _ in server.preview_furniture.values())
         decor=room_config().get("decor",[])
         server.kinds.update(r["id"] for r in decor)
-        if all((HERE / "performances/racing" / file).is_file() for file, _ in RACING_FILES.values()):
+        if racing_files_ready():
             server.kinds.add(RACING_KIND["id"])
         server.kinds.update(NATIVE_GROUPS)
         server.original_kinds = frozenset(server.kinds)
+        server.furniture_index_cache = BASE["CatalogCache"]()
         server.expanded_catalog = bool(CAFE_CONTENT)
         extra_decor = CAFE_CONTENT.get("decor", ())
         server.kinds.update(r["id"] for r in extra_decor)

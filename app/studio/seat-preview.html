@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>BA 咖啡厅互动预览</title>
+<style>
+:root{color-scheme:dark;font:16px "Segoe UI","Microsoft YaHei",sans-serif;color:#e9f2f2;background:#101a22}*{box-sizing:border-box}
+body{margin:0}main{max-width:1160px;margin:auto;padding:22px}header,.toolbar,.playback{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:16px}h1{font-size:24px;margin:0}label{display:flex;align-items:center;gap:7px}
+select,button{font:inherit;color:inherit;background:#233847;border:1px solid #4b6575;padding:6px 13px;border-radius:6px}button{cursor:pointer}button:disabled{opacity:.5}
+#stage{display:block;width:100%;height:clamp(330px,65vh,710px);background:linear-gradient(#23394a,#3a4a51);border-radius:10px}
+.playback{margin-top:14px}.playback input{min-width:110px;flex:1;accent-color:#8bdcd5}output{font-variant-numeric:tabular-nums}#status,#state{color:#b4c7cd;font-size:14px}#info{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.loader{position:fixed;left:-30px;top:0;width:2px;height:2px;pointer-events:none;opacity:0}@media(max-width:600px){main{padding:10px}.toolbar,.playback{gap:6px}h1{font-size:20px}}
+</style>
+<script type="module" src="/vendor/model-viewer.js"></script>
+<main><header><h1>咖啡厅互动预览</h1><div class="toolbar">
+<label>互动 <select id="interaction" disabled></select></label><label>出镜角色 <select id="actor" disabled></select></label>
+</div></header>
+<model-viewer id="stage" src="/stage.glb" alt="当前演员与咖啡厅家具，拖动可旋转" camera-controls loading="eager" interaction-prompt="none" shadow-intensity="0" environment-image="neutral" field-of-view="28deg" min-camera-orbit="auto 1deg 0.06m" max-camera-orbit="auto 179deg 16m"></model-viewer>
+<div class="playback"><button id="play" disabled>播放</button><button id="reset" disabled>回到开头</button><input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="互动进度" disabled><output id="readout">0.00 s</output><button id="close" disabled>脸部近景</button><button id="frame" disabled>全景</button></div>
+<div id="info"><p id="status" role="status">正在读取本地素材…</p><p id="state"></p></div></main>
+<script type="module" src="/desk-stage.js"></script>
+</html>
+

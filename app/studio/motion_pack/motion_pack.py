@@ -540,6 +540,73 @@ def catalogue(main_path):
     ]
 
 
+
+def library_entries(roots):
+    """Find role-motion manifests beside the indexed asset library."""
+    entries = {}
+    for root in roots:
+        index_path = root / "索引/角色目录.json"
+        if not index_path.is_file():
+            continue
+        index = json.loads(index_path.read_text(encoding="utf-8-sig"))
+        relative = index.get("motionSupplements")
+        if not relative:
+            continue
+        manifest_path = library_file(root, relative, ".json")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+        _check(manifest.get("schema") == "ba.local-role-motion-supplements.v1",
+               "Unrecognized role motion manifest")
+        for entry in manifest["entries"]:
+            ident = entry["roleId"]
+            existing = entries.get(ident)
+            _check(existing is None or existing[1] == entry, f"Conflicting role motion registration: {ident}")
+            entries.setdefault(ident, (root, entry))
+    return entries
+
+
+def library_file(root, relative, extension):
+    _check(isinstance(relative, str) and "\\" not in relative and ":" not in relative,
+           "Role motion asset must use a relative library path")
+    relative = Path(relative)
+    resolved = (root / relative).resolve()
+    _check(not relative.is_absolute() and ".." not in relative.parts
+           and resolved.is_relative_to(root.resolve())
+           and resolved.suffix.casefold() == extension,
+           f"Invalid role motion asset path: {relative}")
+    return resolved
+
+
+def library_profile(path, registration, native_names):
+    """Bind optional library motions to a stable actor and its exact GLB."""
+    root, entry = registration
+    _check(_sha256(_read(path)) == entry["modelSHA256"], "Role motion base GLB fingerprint mismatch")
+    clips = entry["clips"]
+    _check(all(c["playbackIndex"] == i and c["providedBy"] in ("model", "supplement")
+               and (c["name"] in native_names) == (c["providedBy"] == "model")
+               for i, c in enumerate(clips)), f"Role motion manifest disagrees with {entry['roleId']}")
+    labels = {c["name"]: {"labelZh": c["label"], "descriptionZh": c["description"]}
+              for c in clips if c["providedBy"] == "model"}
+    external = {c["name"] for c in clips if c["providedBy"] == "supplement"}
+    if not external:
+        return labels, (), None
+    _check(entry.get("nativeFile") is True, "External role clip must provide its native GLB")
+    source = library_file(root, entry["source"], ".glb")
+    profile = Supplement(
+        Path(path).name, entry["modelSHA256"], entry["sourceSHA256"], str(source),
+        entry["sourceSHA256"], entry["sourceKey"], entry["label"],
+        tuple(c["name"] for c in clips), {}, native_file=True,
+        clip_text=tuple((c["label"], c["description"]) for c in clips),
+    )
+    rows = _native_catalogue(profile, _read(source))
+    return labels, [row for row in rows if row["sourceName"] in external], profile
+
+
+def compose_library_native(main_path, profile):
+    _load_main(main_path, profile)
+    data = _read(profile.pack_name)
+    _native_catalogue(profile, data)
+    return data
+
 def compose(main_path, clip_id=None):
     """Return the pinned source scene or the main scene assembled with extra clips."""
     profile = SUPPLEMENTS.get(Path(main_path).name.casefold())

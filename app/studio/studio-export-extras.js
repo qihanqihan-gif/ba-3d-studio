@@ -113,7 +113,9 @@ export function prepareExtras(stage,excludedNodes,builder) {
   const extras=[], issues=new Set(), textures=new Map();
   const budget={available:16_000_000};
   stage.traverse(mesh=>{
-    if(mesh.isMesh && !excludedNodes.has(mesh) && /^(borrowed-|viewer-mouth-)/.test(mesh.name))extras.push({mesh});
+    if(!mesh.isMesh || excludedNodes.has(mesh) || !/^(borrowed-|viewer-mouth-)/.test(mesh.name))return;
+    for(let node=mesh;node!==stage;node=node.parent)if(node.userData.studioEnsemble)return;
+    extras.push({mesh});
   });
   const inverse=stage.matrixWorld.clone(), local=inverse.clone(), jointMatrix=inverse.clone();
   const p=stage.position.clone(),q=stage.quaternion.clone(),scale=stage.scale.clone();

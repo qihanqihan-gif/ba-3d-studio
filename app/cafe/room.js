@@ -1,26 +1,34 @@
 import { createLocalId } from '/shared/device-input.js';
 import {measureFootprint,corners,placeOnFloor,centerOf,placedPoint,levelOnFloor,horizontalSize,verticalSize} from './cafe-placement.js';
 import {createGalleryPicker} from './gallery.js';
+import {bindPickerButton, createPickerShell, hidePickerSelect, normalizePickerText, renderPickerCategories} from '/shared/asset-picker.js';
 import {setTargetsVisible} from './room-visibility.js';
 import {createRoomWallOpenings} from './room-wall-openings.js';
 import {createRacingRoomGroup,installRacingRoomPanel,racingRoles} from './room-racing.js';
 import {createPairedFurniture,installPairedFurniturePanel} from './room-paired-furniture.js';
 import {createCandidatePlacement} from './candidate-placement.js';
 import {createCandidateWander} from './candidate-wander.js';
-import {readGlobal,writeGlobal} from './global-settings.js';
-let placeHandles, candidatePlacement, candidateWander, placeCatalogFurniture;
+import {readGlobal,writeGlobal,jointOrderModeLabel} from './global-settings.js';
+const victoryKind = id => 'victory--'+id;
+let victoryGroups;
+async function loadVictoryGroups(){
+  if(!victoryGroups)victoryGroups=getJSON('/interaction/victory/groups.json').then(payload=>Object.entries(payload.groups??{})).catch(error=>{
+    victoryGroups=null;throw error;
+  });
+  const groups=await victoryGroups;
+  for(const [id,definition] of groups)kinds.set(victoryKind(id),{id:victoryKind(id),name:definition.label??id,victory:definition});
+  return Object.fromEntries(groups);
+}
+let placeHandles, candidatePlacement, candidateWander, placeCatalogFurniture, presetPicker;
 let placementConflict=null, wanderRequested=false, layoutWalkers=null;
 const wanderOverrides=new Map();
-let readCamera, frameRoom, panStage, applyCamera, bindPanKeys, bindCameraJoystick, setCameraLimit, constrainCameraTarget, bindCameraPanBounds;
+let readCamera, frameRoom, panStage, applyCamera, bindRoomCameraInput, setCameraLimit, constrainCameraTarget, bindCameraPanBounds;
 
 const el = id => document.getElementById(id);
+// Keep the shared transform strip out of the empty/loading state; controls() reveals it only after a selection.
+el('selection-transform-actions')?.setAttribute('hidden','');
 if (parent !== window && document.referrer && new URL(document.referrer).origin === location.origin) {
   document.documentElement.toggleAttribute('data-workbench-embedded',true);
-  el('browse-victories').addEventListener('click', event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    parent.postMessage({type:'ba-browse-victories'}, location.origin);
-  });
 }
 const stage=el('stage'), map=el('map'), items=new Map();
 let scene, config, catalog, actors, kinds, selected, cast, busy=false, clock=0, playing=true, previous=0;
@@ -61,7 +69,7 @@ let planWalk, walk=null;
 let autoSeat=null;
 const visitors=new Set(), manualActors=new Set();
 let visitDirty=false,autoWork=null,manualQueued=false,motionBusy=false,performances;
-let racingPanel,pairedPanel,roomSurfaces,wallOpenings;
+let racingPanel,pairedPanel,victoryPanel,roomSurfaces,wallOpenings;
 let layoutRevision=0,savedLayoutRevision=0,transferringLayout=false;
 let objectOptions;
 
@@ -99,7 +107,6 @@ function setupCafeTabs(){
     const placement=el('placement');
     if(placement)placement.hidden=id!=='cafe-tab-surfaces';
     document.querySelector('.room-selection').hidden=id!=='cafe-tab-object';
-    if(id==='cafe-tab-object' && el('inventory')?.open)el('inventory').open=false;
   };
   for(const [button] of tabs){
     const b=el(button);if(!b)continue;
@@ -351,7 +358,15 @@ async function prepare(row, instanceModel){
   let group, child;
   try{
     const cfg=kinds.get(row.kind);
-    if(cfg.racing && cast && row.racingSeats){
+    if(cfg.victory){
+      const {createRoomVictory}=await import('./room-victory.js');
+      const seatModels=Object.fromEntries(Object.entries(row.victoryCast??{}).map(([seat,id])=>{
+        const model=actors.find(actor=>actor.id===id && actor.library);
+        if(!model)throw Error('没有安装联合胜利席位使用的造型。');
+        return [seat,model];
+      }));
+      group=await createRoomVictory({world,definition:cfg.victory,loadModel,seatModels,redraw:()=>scene.queueRender()});
+    }else if(cfg.racing && cast && row.racingSeats){
       group=await createRacingRoomGroup({world,seats:row.racingSeats,loadModel,getJSON});
     }else if(cfg.pairedRoles && cast && row.groupSeats){
       const seatModels=cfg.allowRetarget ? Object.fromEntries(Object.entries(row.groupSeats)
@@ -368,6 +383,16 @@ async function prepare(row, instanceModel){
       }
     }else{
       child=await loadModel(cfg.furniture,cfg.name);child.mixer.stopAllAction();world.add(child.model);
+      if(cfg.deviceIdle){
+        const {index,clip,clipIn=0}=cfg.deviceIdle;
+        const idle=child.animations[index];
+        if(idle?.name!==clip)throw Error('家具空闲原片索引不匹配 '+clip);
+        const idlePose=child.mixer.clipAction(idle,child.model);
+        idlePose.reset().play();
+        idlePose.paused=true;
+        idlePose.time=clipIn;
+        child.mixer.update(0);
+      }
       if(cfg.placementLayer==='rug')child.model.traverse(node=>{
         if(!node.isMesh || !node.material)return;
         // The source rug is almost coplanar with the tiled floor. Bias its
@@ -387,7 +412,7 @@ async function prepare(row, instanceModel){
   }catch(error){group?.dispose();child?.releaseLoader();world.removeFromParent();throw error;}
 }
 function setFurnitureVisibility(it,visible){
-  if(it.group){
+  if(it.group && !it.group.victory){
     // cafe-group marks only the furniture meshes, leaving the seated actor
     // and its interaction effects alive while the furniture is hidden.
     const targets=[];
@@ -411,6 +436,7 @@ function seatTime(it){
   return Math.max(0,clock-it.seatStart);
 }
 function setSeatPlaying(it,on,elapsed=seatTime(it)){
+  if(on && it.group.victory)delete it.row.victoryStopped;
   it.group.sample(elapsed);
   it.row.seatTime=elapsed;it.row.seatPaused=!on;it.seatStart=clock-elapsed;
   if(!on)for(const id of occupiedActors(it.row))cue('seat-pause',id,it.row.id);
@@ -1002,7 +1028,7 @@ function updateActorWanderHint(actor,state){
 }
 function updateReadout(){
   const actor=cast?.current(), it=actor?.seatId?items.get(actor.seatId):items.get(selected);
-  if(it?.group)el('seat-clock').textContent=(playing?(it.row.seatPaused?'已暂停':'播放中'):'全场已暂停')+' · '+seatTime(it).toFixed(1)+' 秒';
+  if(it?.group)el('seat-clock').textContent=it.row.victoryStopped?'已停止 · 0.0 秒':(playing?(it.row.seatPaused?'已暂停':'播放中'):'全场已暂停')+' · '+seatTime(it).toFixed(1)+' 秒';
   racingPanel?.updateTime();
   pairedPanel?.updateTime();
   if(!actor)return;
@@ -1016,7 +1042,10 @@ function updateReadout(){
     const time=state.duration>0?state.time%state.duration:state.time;
     const status=playing?state.state:'全场已暂停 · '+(state.state==='个人已暂停'?'此人也已暂停':'等待全场继续');
     const trial=state.experimental ? ' · 极限兼容 '+state.mapped+' 个骨骼' : '';
-    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.clip||'无动作')+' · '+time.toFixed(1)+' 秒'+trial;
+    const jointOrder=state.experimental && state.jointOrderMapped
+      ? ' · 强制借播 · '+jointOrderModeLabel(state.jointOrderBorrowMode)+' · '+state.jointOrderMapped+' 对'
+      : state.experimental && state.jointOrderReason ? ' · '+state.jointOrderReason : '';
+    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.clip||'无动作')+' · '+time.toFixed(1)+' 秒'+trial+jointOrder;
   }
 }
 function draw(){
@@ -1087,24 +1116,42 @@ function controls(){
   el('actor-context').hidden=!actor;el('object-empty').hidden=Boolean(actor||items.has(selected));
   el('editor').hidden=!items.has(selected);
   if(items.has(selected))el('actor').value=items.get(selected).row.actor??'';
-  for(const id of ['actor','rotate','remove','save'])el(id).disabled=busy;
+  for(const id of ['actor','rotate','cast-rotate','remove','save'])el(id).disabled=busy;
   const selectedItem=items.get(selected);
   if(moveTarget && (moveTarget!==keyOfSelection() || locked || actor?.seatId))setMoveMode(null);
+  const hasSelection=Boolean(selectedItem||actor);
+  const selectedSeated=Boolean(actor?.seatId);
+  el('selection-transform-actions').hidden=!hasSelection;
+  el('place-selected').disabled=busy||!hasSelection||selectedSeated;
+  el('place-selected').hidden=Boolean(selectedItem && isWallItem(selectedItem.row));
+  el('rotate-selected').disabled=busy||!hasSelection||selectedSeated;
+  el('rotate-selected').textContent=isWallItem(selectedItem?.row)?'切换墙面':'旋转 90°';
+  const groundAllowed=selectedItem ? !isWallItem(selectedItem.row) && !levelOnFloor(selectedItem.row)
+    : Boolean(actor && !selectedSeated && !levelOnFloor(actor));
+  el('ground-selected').hidden=!groundAllowed;
+  el('ground-selected').disabled=locked||!hasSelection||selectedSeated;
+  // Keep the legacy IDs live for MCP/automation callers; the shared controls above are the only visible UI.
   el('place-object').disabled=busy||!selectedItem;
   el('place-object').hidden=Boolean(isWallItem(selectedItem?.row));
   el('rotate').textContent=isWallItem(selectedItem?.row)?'切换墙面':'旋转 90°';
-  el('place-actor').disabled=busy||!actor||Boolean(actor.seatId);
+  el('place-actor').disabled=busy||!actor||selectedSeated;
   el('ground-object').hidden=!selectedItem || isWallItem(selectedItem.row) || levelOnFloor(selectedItem.row);
-  el('ground-actor').hidden=!actor || actor.seatId!=null || levelOnFloor(actor);
+  el('ground-actor').hidden=!actor || selectedSeated || levelOnFloor(actor);
   el('ground-object').disabled=el('ground-actor').disabled=locked;
   for(const id of ['hide-object','item-hide']) if(el(id)){
     el(id).disabled=busy||motionBusy||!selectedItem;
-    el(id).textContent=selectedItem?.row.hidden?'恢复家具':'隐藏家具';
+    const noun=selectedItem?.group?.victory?'演出':'家具';
+    el(id).textContent=(selectedItem?.row.hidden?'恢复':'隐藏')+noun;
     el(id).title='按家具实例隐藏/恢复；隐藏后仍可从场上对象列表重新选中。';
   }
   el('enlarge').disabled=busy||motionBusy||Boolean(visitors.size);
   if(selectedItem && (selectedItem.row.occupant || !kinds.get(selectedItem.row.kind).donor))el('actor').disabled=true;
+  presetPicker?.refresh();
   cast?.controls(locked);
+  for(const id of ['actor-stop-clip','actor-restart-clip']){
+    const button=el(id);
+    if(button)button.disabled=locked||Boolean(actor?.seatId)||actor?.clipIndex==null;
+  }
   const limit=Number(el('cast-limit').value), full=limit>0 && castChoices.length>=limit;
   el('open-actors').disabled=!cast || locked || el('cast-model').disabled || full;
   el('limit-shortcut').hidden=!full;
@@ -1121,8 +1168,25 @@ function controls(){
   autoSeatControls();
   seatControls(selectedItem);
   performances?.update(locked);
+  const playback=el('seat-playback'), seatControlsBox=el('seat-controls');
+  if(selectedItem?.group?.victory){
+    if(playback.parentElement===seatControlsBox)seatControlsBox.after(playback);
+    el('seat-toggle').textContent=selectedItem.row.victoryStopped?'播放这组演出':
+      selectedItem.row.seatPaused?'继续这组演出':'暂停这组演出';
+    el('decor-note').hidden=true;
+  }else if(playback.parentElement!==seatControlsBox){
+    el('seat-conflict').before(playback);
+  }
+  const stopVictory=el('victory-stop'), restartVictory=el('victory-restart');
+  if(stopVictory && restartVictory){
+    stopVictory.hidden=restartVictory.hidden=!selectedItem?.group?.victory;
+    stopVictory.disabled=locked||Boolean(selectedItem?.row.victoryStopped);
+    restartVictory.disabled=locked;
+  }
   racingPanel?.update(kinds.get(selectedItem?.row.kind)?.racing?selectedItem:null,locked);
   pairedPanel?.update(selectedItem,kinds.get(selectedItem?.row.kind),locked);
+  victoryPanel?.(selectedItem,locked);
+
   updateUndoButton();
   updateReadout();
   draw();
@@ -1157,14 +1221,29 @@ function update(time){
   if(time>=nextReadout){el('clock').textContent=time.toFixed(1)+' s';updateReadout();nextReadout=time+.1;}
   performances?.drawMarker();
 }
-let inventoryRefresh=null;
-function inventory(rows){
-  rows=[...rows];
-  document.getElementById('inventory-more')?.remove();
-  const query=el('query'), found=el('found'), filter=el('inventory-filter');
-  let visible=60;
-  const more=document.createElement('button');more.type='button';more.textContent='显示更多家具';more.hidden=true;
-  more.id='inventory-more';more.style.cssText='width:100%;margin-top:7px';el('inventory').append(more);
+function setupFurniturePicker(loadRows){
+  let context, sourceRows, victoryRows=null, victoryRequest=null, activeFilter='', visible=24;
+  const shell=createPickerShell({id:'furniture-library', inputId:'query', resultsId:'found',
+    resultClass:'furniture-gallery', placeholder:'搜家具、角色、原名或编号',
+    columns:()=>getComputedStyle(shell.results).gridTemplateColumns.split(' ').length,
+    onClose:()=>{context=null;shell.results.replaceChildren();more.hidden=true;}});
+  const {dialog,search:query,results:found}=shell;
+  found.setAttribute('role','list');
+  const filters=document.createElement('div');
+  filters.className='picker-categories furniture-picker-tabs';filters.setAttribute('role','tablist');filters.setAttribute('aria-label','家具与演出分类');
+  shell.toolbar.after(filters);
+  const match=document.createElement('p');
+  match.id='match';match.className='hint';match.setAttribute('role','status');shell.status.append(match);
+  const more=document.createElement('button');more.type='button';more.hidden=true;
+  more.id='inventory-more';
+  dialog.append(more);
+  // The first four tabs are the stable public vocabulary. Secondary room
+  // filters remain available without hiding the performance catalogue.
+  const filterLabels=[['all','全部家具'],['single-performance','单人互动'],['multi-performance','多人互动'],['victory','联合胜利'],
+    ['decor','装饰'],['wall','墙挂'],['catalog','仅目录']];
+  const recipeFilters=[['','适合所选演员'],['all','全部家具演出'],['placed','房内已有']];
+  function cardsFromIndex(index){
+  const rows=[...index];
   const sceneByPrefab=new Map();
   for(const scene of catalog.scenes){
     const key=String(scene.communityFurniture||'').toLowerCase();
@@ -1176,10 +1255,15 @@ function inventory(rows){
     if(!indexedPrefabs.has(prefab))rows.push({id:null,name:scenes[0].name,prefab,ready:null});
   }
   const photos={desk:'desk',bench:'bench',nikobench:'bench',workdesk:'workdesk',beachswing:'beachswing'};
-  const cards=rows.filter(row=>!['Wallpaper','Floor','Background'].includes(row.type)).map(row=>{
+  return rows.filter(row=>!['Wallpaper','Floor','Background'].includes(row.type)).map(row=>{
     const key=row.prefab.split('/').pop().toLowerCase();
     const singleScenes=sceneByPrefab.get(key)??[];
-    const choices=[...singleScenes.filter(scene=>!scene.previewOnly),...(row.roomGroups??[]).filter(group=>kinds.has(group.id))];
+    const nativeChoices=(row.roomGroups??[]).filter(group=>kinds.has(group.id));
+    const seatCount=group=>Object.keys(kinds.get(group.id)?.pairedRoles??{}).length;
+    const singleNative=nativeChoices.filter(group=>seatCount(group)===1);
+    const singleChoices=[...singleScenes.filter(scene=>!scene.previewOnly),...singleNative];
+    const multiChoices=nativeChoices.filter(group=>seatCount(group)!==1);
+    const choices=[...singleChoices,...multiChoices];
     const favorite=kinds.get(row.ready);
     if(favorite?.donor){
       const index=choices.findIndex(s=>s.defaultActor && s.defaultActor===favorite.defaultActor);
@@ -1188,27 +1272,79 @@ function inventory(rows){
     }
     const photo=photos[row.ready];
     const preview=row.previewImage??(singleScenes.some(scene=>!scene.previewOnly)?'/furniture-previews/'+key+'.webp':photo?'/furniture-previews/'+photo+'.png':null);
-    const dedicatedPreview=row.independentPreview??(key==='my_event15_teapartytable' ? {
-      href:'/interaction/tea',
-      label:'预览三人互动',
-      detail:'事件15茶会桌 · 三席共钟（R09/R11）'
-    } : null);
+    const dedicatedPreview=row.independentPreview;
     const sourcePreviews=singleScenes.filter(scene=>scene.previewOnly).map(scene=>({
       href:'/interaction/source-furniture/?scene='+encodeURIComponent(scene.id),
       label:scene.name,detail:scene.previewNote,aliases:[scene.studentLabel]
     }));
-    const multiPreviews=[...(row.independentPreviews??[]),...(dedicatedPreview?[dedicatedPreview]:[]),...sourcePreviews];
-    return {...row,choices,preview,multiPreviews,typeLabel:choices.length||favorite?.racing||favorite?.pairedRoles?'可互动':favorite?'可摆布景':multiPreviews.length?'原班互动预览':'仅目录'};
+    const singleNativeLinks=new Set(singleNative.map(group=>'/interaction/furniture-group/?group='+group.id));
+    const nativePreviews=row.independentPreviews??[];
+    sourcePreviews.push(...nativePreviews.filter(preview=>singleNativeLinks.has(preview.href)));
+    const multiPreviews=[...nativePreviews.filter(preview=>!singleNativeLinks.has(preview.href)),
+      ...(dedicatedPreview?[dedicatedPreview]:[])];
+    const performanceKinds=[];
+    if(singleChoices.length||sourcePreviews.length)performanceKinds.push('single');
+    if(multiChoices.length||multiPreviews.length)performanceKinds.push('multi');
+    return {...row,choices,singleChoices,multiChoices,preview,multiPreviews,sourcePreviews,performanceKinds,
+      performanceKind:row.performanceKind??performanceKinds[0]??null,
+      typeLabel:choices.length||favorite?.racing||favorite?.pairedRoles?'可互动':multiPreviews.length||sourcePreviews.length?'原班互动预览':favorite?'可摆布景':'仅目录'};
   });
-  el('inventory').querySelector('summary').textContent='家具图鉴 · '+cards.length+' 项';
-  function search(){
-    const q=query.value.trim().toLowerCase();
-    const mode=filter.value;
+  }
+  function victoryCards(){
+    const groups=victoryRows?.groups&&typeof victoryRows.groups==='object' ? victoryRows.groups : {};
+    const cards=Object.entries(groups).map(([id,group])=>({
+      id:null,name:group.label??group.name??group.title??id,prefab:'__victory__'+id,type:'Victory',
+      choices:[],singleChoices:[],multiChoices:[],ready:victoryKind(id),preview:group.previewImage??null,performanceKind:'victory',performanceKinds:['victory'],
+      actorLabels:(group.actors??[]).map(actor=>actor.label??actor.name??actor.id).filter(Boolean),typeLabel:'联合胜利',
+      multiPreviews:[{href:'/interaction/victory/?group='+encodeURIComponent(id),label:'预览联合胜利',detail:'联合胜利 · '+(group.label??id)+' · '+(group.actors??[]).map(actor=>actor.label??actor.name??actor.id).filter(Boolean).join('、'),aliases:[id]}]
+    }));
+    return cards.length?cards:[{id:null,name:'联合胜利演出目录',prefab:'__victory_catalog__',type:'Victory',ready:null,
+      choices:[],singleChoices:[],multiChoices:[],preview:null,performanceKind:'victory',performanceKinds:['victory'],typeLabel:'联合胜利',
+      multiPreviews:[{href:'/stages#studio-victory',label:'打开联合胜利目录',detail:'从动作室进入完整联合胜利图鉴。'}]}];
+  }
+  function render(){
+    if(!context || !sourceRows)return;
+    const recipe=Boolean(context.onChoose);
+    const q=normalizePickerText(query.value).trim().split(/\s+/);
+    const mode=activeFilter;
+    renderPickerCategories(filters,recipe?recipeFilters:filterLabels,mode,value=>{
+      activeFilter=value;visible=24;render();found.scrollTop=0;
+      if(value==='victory' && !victoryRows && !victoryRequest){
+        victoryRequest=loadVictoryGroups()
+          .then(groups=>{victoryRows={groups};})
+          .catch(()=>{victoryRows={groups:{}};})
+          .finally(()=>{victoryRequest=null;if(activeFilter==='victory')render();});
+      }
+    });
+    const capabilities=recipe?context.available():null;
+    const placements=recipe?new Set([...items.values()].map(item=>item.row.kind)):null;
+    if(!recipe && mode==='victory' && !victoryRows){
+      found.replaceChildren();more.hidden=true;match.textContent='正在读取联合胜利…';return;
+    }
+    const cards=mode==='victory'?victoryCards():cardsFromIndex(sourceRows);
+    const previewsFor=row=>mode==='single-performance'?(row.sourcePreviews??[])
+      :mode==='multi-performance'||mode==='victory'?row.multiPreviews:[...row.multiPreviews,...(row.sourcePreviews??[])];
+    if(recipe){
+      const shown=new Set(cards.flatMap(card=>card.choices.map(choice=>choice.id)));
+      for(const [id, definition] of kinds)if(definition.donor && !shown.has(id)){
+        cards.push({name:definition.name,prefab:id,choices:[definition],multiPreviews:[],typeLabel:'可互动'});
+      }
+    }
     const result=cards.filter(r=>{
-      const text=[r.id,r.name,r.originalName,r.prefab,r.type,...(r.searchTerms??[]),...r.multiPreviews.flatMap(preview=>preview.aliases??[]),
-        ...(r.roomGroupActors??[]),...r.choices.map(s=>s.name)].some(word=>String(word??'').toLowerCase().includes(q));
+      const terms=[r.id,r.id!=null?'#'+r.id:'',r.name,r.originalName,r.prefab,r.type,...(r.searchTerms??[]),
+        ...previewsFor(r).flatMap(preview=>[preview.label,...(preview.aliases??[])]),
+        ...(r.roomGroupActors??[]),...r.choices.flatMap(s=>[s.name,s.id,s.studentLabel])].map(normalizePickerText);
+      const text=q.every(token=>terms.some(term=>term.includes(token)));
       const wall= r.type==='WallDecoration'||kinds.get(r.ready)?.placementLayer==='wall';
-      return text && (mode==='all'||(mode==='usable'&&(r.choices.length||kinds.has(r.ready)||r.multiPreviews.length))||
+      if(recipe) {
+        const usable=r.choices.some(s=>capabilities.has(s.id));
+        return text && (mode==='all' ? r.choices.length || r.multiPreviews.length || r.typeLabel==='可互动'
+          : mode==='placed' ? r.choices.some(s=>capabilities.has(s.id)&&placements.has(s.id)) : usable);
+      }
+      return text && (mode==='all'||(!mode&&(r.choices.length||kinds.has(r.ready)||r.multiPreviews.length))||
+        (mode==='single-performance'&&r.performanceKinds?.includes('single'))||
+        (mode==='multi-performance'&&r.performanceKinds?.includes('multi'))||
+        (mode==='victory'&&r.performanceKind==='victory')||
         (mode==='interactive'&&r.typeLabel==='可互动')||(mode==='decor'&&r.typeLabel==='可摆布景')||
         (mode==='wall'&&wall)||(mode==='trophy'&&r.type==='Trophy'&&kinds.has(r.ready))||(mode==='catalog'&&r.typeLabel==='仅目录'));
     })
@@ -1216,12 +1352,21 @@ function inventory(rows){
         const score=r=>((r.typeLabel==='可互动')?4:0)+(r.multiPreviews.length?2:0)+(r.preview?1:0);
         return score(b)-score(a)||String(a.name||a.prefab).localeCompare(String(b.name||b.prefab),'zh');
       });
-    el('match').textContent=cards.length?'匹配 '+result.length+' 项'+(result.length>visible?'，已显示 '+visible+' 项':''):'';
+    match.textContent=cards.length?'匹配 '+result.length+' 项'+(result.length>visible?'，已显示 '+visible+' 项':''):'';
     const elements=result.slice(0,visible).map(r=>{
       const card=document.createElement('article');card.className='furniture-card';card.setAttribute('role','listitem');
       const preview=document.createElement('div');preview.className='furniture-card__preview';
-      if(r.preview){const img=document.createElement('img');img.loading='lazy';img.decoding='async';img.alt='';img.src=r.preview;img.style.cssText='width:100%;height:100%;object-fit:contain;display:block';preview.append(img);}
-      else {preview.classList.add('furniture-card__preview--empty');preview.textContent='暂无预览';card.classList.add('furniture-card--no-preview');}
+      function omitPreview(){
+        preview.classList.add('furniture-card__preview--empty');
+        preview.textContent='暂无预览';
+        card.classList.add('furniture-card--no-preview');
+      }
+      if(r.preview){
+        const img=document.createElement('img');
+        img.loading='lazy';img.decoding='async';img.alt='';
+        img.style.cssText='width:100%;height:100%;object-fit:contain;display:block';
+        img.addEventListener('error',omitPreview,{once:true});img.src=r.preview;preview.append(img);
+      }else omitPreview();
       const title=document.createElement('strong');title.className='furniture-card__title';title.title=r.name||r.prefab;title.textContent=r.name||kinds.get(r.ready)?.name||r.prefab.split('/').at(-1);
       const meta=document.createElement('small');meta.className='furniture-card__meta';meta.textContent=(r.id?'#'+r.id+' · ':'')+(r.placementNote??r.typeLabel)+(r.choices.length>1?' · '+r.choices.length+' 段演出':'');
       card.append(preview,title,meta);
@@ -1229,23 +1374,39 @@ function inventory(rows){
         const note=document.createElement('small');note.className='hint';
         note.textContent='原班入席 · '+r.roomGroupActors.join('、');card.append(note);
       }
+      if(r.actorLabels?.length){
+        const note=document.createElement('small');note.className='hint';
+        note.textContent='演出成员 · '+r.actorLabels.join('、');card.append(note);
+      }
       if(r.typeLabel==='仅目录'&&r.roomUnavailableNote){
         const note=document.createElement('small');note.className='hint';
         note.textContent=r.roomUnavailableNote;card.append(note);
       }
-      let choice;
-      if(r.choices.length>1){
-        choice=document.createElement('select');choice.setAttribute('aria-label',title.textContent+'的互动');
-        for(const s of r.choices)choice.add(new Option(s.studentLabel||s.name,s.id));
-        card.append(choice);
-      }
-      if(r.choices.length||kinds.has(r.ready)){
-        const btn=document.createElement('button');btn.textContent='放置';
+      const choices=recipe?r.choices.filter(s=>capabilities.has(s.id))
+        :mode==='single-performance'?r.singleChoices:mode==='multi-performance'?r.multiChoices:r.choices;
+      const fallback=kinds.get(r.ready);
+      const actions=choices.length?choices:!recipe && fallback && mode!=='single-performance' &&
+        (mode!=='multi-performance'||fallback.racing)?[fallback]:[];
+      for(const choice of actions){
+        const btn=document.createElement('button');btn.type='button';
+        btn.textContent=recipe?(choice.studentLabel||choice.name)+(placements.has(choice.id)?' · 房内已有':' · 可摆入')
+          : choice.victory?'摆入咖啡厅':(actions.length>1?'放置 · '+(choice.studentLabel||choice.name):'摆入家具');
+        btn.setAttribute('aria-label',title.textContent+' · '+btn.textContent);
         if(r.id!=null)btn.dataset.catalogId=String(r.id);
-        btn.onclick=()=>{if(!busy)void placeCatalogFurniture(choice?.value??r.choices[0]?.id??r.ready);};
+        if(recipe)btn.setAttribute('aria-pressed',String(choice.id===context.selected));
+        btn.onclick=()=>{
+          const choose=context?.onChoose;
+          if(choose){dialog.close();choose(choice.id);}
+          else if(!busy)void placeCatalogFurniture(choice.id);
+        };
         card.append(btn);
       }
-      for(const performance of r.multiPreviews){
+      if(recipe && !choices.length){
+        const unavailable=document.createElement('small');unavailable.className='hint';
+        unavailable.textContent=r.multiPreviews.length?'此节目可原班预览。':'此家具的配方不支持为所选演员换源。';
+        card.append(unavailable);
+      }
+      for(const performance of previewsFor(r)){
         const link=document.createElement('a');
         link.className='furniture-card__multi-preview';
         link.href=performance.href;link.target='_blank';link.rel='noopener';
@@ -1256,11 +1417,29 @@ function inventory(rows){
     });
     found.replaceChildren(...(elements.length?elements:[Object.assign(document.createElement('p'),{className:'furniture-empty',textContent:cards.length?'没有匹配家具。':'当前没有已安装的家具扩展。'})]));
     more.hidden=result.length<=visible;
-    more.textContent='显示更多家具（'+Math.min(60,result.length-visible)+' 项）';
+    more.textContent='显示更多（'+Math.min(24,result.length-visible)+' 项）';
   }
-  more.onclick=()=>{visible+=60;search();};
-  query.oninput=()=>{visible=60;search();};filter.onchange=()=>{visible=60;search();};search();
-  inventoryRefresh=nextRows=>inventory(nextRows);
+  more.onclick=()=>{
+    const offset=found.scrollTop;
+    const firstNew=visible;
+    visible+=24;render();found.scrollTop=offset;
+    found.children[firstNew]?.querySelector('button,a')?.focus({preventScroll:true});
+  };
+  query.oninput=()=>{visible=24;render();found.scrollTop=0;};
+  async function open(trigger,options={}){
+    context=options;
+    activeFilter=options.onChoose?'':'all';query.value='';visible=24;
+    shell.open(trigger,options.title??(options.onChoose?'摆入家具':'家具与演出'));
+    if(!sourceRows)match.textContent='正在读取家具图鉴…';
+    try{
+      sourceRows ??= await loadRows();
+      if(context!==options || !dialog.open)return;
+      render();
+      found.scrollTop=0;
+      found.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+    }catch(error){if(context===options)match.textContent='家具图鉴加载失败。请关闭后重试。'+error.message;}
+  }
+  return {open,dialog,refresh(rows){sourceRows=rows;if(dialog.open)render();}};
 }
 let raf=0, frameRunning=false;
 const lowRenderInterval=1000/30;
@@ -1348,7 +1527,7 @@ async function main(){
   const activeLayoutName=el('active-layout-name');
   activeLayoutName.textContent=demoCafe?'演示 · 咖啡厅热闹全景':layoutName||'默认咖啡厅';
   activeLayoutName.hidden=false;
-  if(recovering)offerLayoutCopy('这份存档暂时读不出来，已打开空房。可从「布局存档」切换，或导出当前房间的 JSON 副本。');
+  if(recovering)offerLayoutCopy('这份存档暂时读不出来，已打开空房。可从「存档」切换，或导出当前房间的 JSON 副本。');
   if(draftNeedsCopy)offerLayoutCopy(imported?'当前是布局预览，可以导出 JSON 副本。':'这份扩建草稿可以导出布局副本。');
   if(!serverInfo.roomTransport)throw Error('这个地址仍在运行旧版服务。请从新版「打开双入口」进入。');
   canScaleInstances=Boolean(serverInfo.spatialHandles);
@@ -1369,7 +1548,7 @@ async function main(){
     getJSON(large?'/room20-config.json':'/room-config.json'),getJSON('/catalog.json'),getJSON('/api/r12-actors'),getJSON('/api/candidate-content'),
     customElements.whenDefined('model-viewer').then(()=>open(stage,large?'/room20.glb':'/room.glb','墙地')),
   ]);
-  ({cameraPose:readCamera,frameRoom,panCamera:panStage,restoreCamera:applyCamera,bindPanKeys,bindCameraJoystick,setRoomCameraLimit:setCameraLimit,
+  ({cameraPose:readCamera,frameRoom,panCamera:panStage,restoreCamera:applyCamera,bindRoomCameraInput,setRoomCameraLimit:setCameraLimit,
     constrainCameraTarget,bindCameraPanBounds}=camera);
   ({planWalk}=path);
   config=room;catalog=furniture;actors=library.actors;scene=loadedScene;
@@ -1388,11 +1567,25 @@ async function main(){
   el('enlarge').hidden=large;
   actors.push(...catalog.actors.filter(a=>a.library));
   kinds=new Map([...(config.decor??[]),...catalog.scenes.filter(scene=>!scene.previewOnly)].map(s=>[s.id,s]));
+  if(initial.items.some(row=>row.kind.startsWith('victory--')))await loadVictoryGroups();
   frame();
   bindCameraPanBounds(stage,config);
   if(initial.camera && (demoCafe || layoutName || imported || readGlobal().keepCamera))restoreCamera(constrainCameraTarget(initial.camera,config));
   const f=config.floor;map.height=Math.round(map.width*(f.maxZ-f.minZ)/(f.maxX-f.minX));
-  el('actor').add(new Option('空席',''));for(const a of actors)el('actor').add(new Option(a.name,a.id));
+  function fillPresetActors(preferred){
+    const select=el('actor');
+    const empty=new Option('空席','');empty.dataset.pickEmpty='';
+    select.replaceChildren(empty,...actors.map(actor=>{
+      const option=new Option(actor.name,actor.id);
+      option.title=actor.sourceName??'';
+      if(actor.icon)option.dataset.icon=actor.icon;
+      if(actor.aliases?.length)option.dataset.aliases=actor.aliases.join(' ');
+      if(actor.primaryClass)option.dataset.actorClass=actor.primaryClass;
+      return option;
+    }));
+    select.value=actors.some(actor=>actor.id===preferred)?preferred:'';
+  }
+  fillPresetActors('');
   let furnitureLoadFailed=false;
   for(const savedItem of initial.items){
     const row=isWallItem(savedItem)?onWall(savedItem,wallSide(savedItem)):savedItem;
@@ -1408,7 +1601,7 @@ async function main(){
     manualActors.delete(id);
     candidateWander.release(id);
   };
-  cast=setupCast({stage,scene,models:actors,config,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
+  cast=setupCast({stage,scene,models:actors,config,gallery,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
     onPlacementChange:(id,before,after)=>recordPlacementEdit('actor',id,before,after),
     onLayoutEdit:markLayoutEdited,
     onManualActor:manualActor,canInterrupt:id=>visitors.has(id)||Boolean(candidateWander?.owns(id)),
@@ -1470,8 +1663,7 @@ async function main(){
     panSpeed=Number(cameraSpeed.value);
     try {localStorage.setItem(speedKey,cameraSpeed.value);} catch {}
   };
-  bindPanKeys(stage,config.step,{readSpeed:()=>panSpeed,roomConfig:config,scene});
-  bindCameraJoystick(stage,{readSpeed:()=>panSpeed,roomConfig:config,scene,
+  bindRoomCameraInput(stage,{readSpeed:()=>panSpeed,roomConfig:config,scene,
     toggle:el('camera-stick-toggle'),pad:el('camera-stick'),knob:el('camera-stick-knob')});
   if(partialLayout){
     if(!exportOnly){
@@ -1495,7 +1687,7 @@ async function main(){
   };
   function pick({type,id}){
     if(busy&&!canInterruptWalk())return;
-    if(el('cafe-tab-object').getAttribute('aria-selected')!=='true' || el('inventory').open)
+    if(el('cafe-tab-object').getAttribute('aria-selected')!=='true')
       activateCafeTab('cafe-tab-object');
     if(el('object-body').hidden || el('drawer-toggle').getAttribute('aria-expanded')!=='true')expand(true);
     handleTarget=id?type+':'+id:null;
@@ -1505,12 +1697,12 @@ async function main(){
   }
   el('object-select').onchange=e=>{const [type,id]=e.target.value.split(':');pick({type,id});};
   el('drawer-toggle').onclick=()=>expand(el('object-body').hidden);
-  const libraryDialog=document.createElement('dialog');
-  libraryDialog.id='furniture-library';
-  libraryDialog.setAttribute('aria-label','家具图鉴');
-  document.body.append(libraryDialog);
-  libraryDialog.append(el('inventory'));
-  libraryDialog.addEventListener('close',()=>{el('inventory').open=false;});
+  let indexedFurniture=null;
+  const readFurnitureIndex=()=>indexedFurniture ??= getJSON('/furniture-index.json').catch(error=>{
+    indexedFurniture=null;throw error;
+  });
+  const furniturePicker=setupFurniturePicker(readFurnitureIndex);
+  const {dialog:libraryDialog}=furniturePicker;
   el('tools-open').onclick=()=>{
     const active=el('room-tools').hidden;
     activateCafeTab(active?'cafe-tab-advanced':'cafe-tab-object');
@@ -1524,6 +1716,124 @@ async function main(){
     }
   }
   const models=el('cast-model'), addActor=el('open-actors'), swapActor=el('swap-actor');
+  hidePickerSelect(models);
+  function actorPlaybackButton(id,label,restart){
+    const button=document.createElement('button');
+    button.type='button';
+    button.id=id;
+    button.textContent=label;
+    button.onclick=()=>{
+      const actor=cast.current();
+      if(!actor || actor.seatId || actor.clipIndex==null)return;
+      void changeMotion(actor.id,async()=>{
+        const former=await manualActor(actor.id);
+        try {
+          cast.seekActor(actor.id,0,restart);
+          markLayoutEdited();
+          if(restart){
+            const clip=cast.playback(actor.id)?.clip;
+            if(clip)cue(/^cafe_reaction(?:$|_)/i.test(clip)?'cafe-reaction':'actor-action',actor.id,null,null,clip);
+          }
+          message(restart?(playing?'已从头播放此人的动作。':'此人已回到动作开头，继续全场后播放。'):'已停止此人的动作。');
+        }catch(error){rollbackActor(actor.id,former);throw error;}
+      });
+    };
+    return button;
+  }
+  el('cast-toggle').after(actorPlaybackButton('actor-stop-clip','停止此人动作',false),
+    actorPlaybackButton('actor-restart-clip','从头播放此人',true));
+
+  const victoryPlaybackButton=(id,label,stop)=>{
+    const button=document.createElement('button');
+    button.id=id;
+    button.type='button';
+    button.textContent=label;
+    button.hidden=true;
+    button.onclick=()=>void action(()=>{
+      const item=items.get(selected);
+      if(!item?.group?.victory)return;
+      item.group.reset();
+      if(stop)item.row.victoryStopped=true;
+      setSeatPlaying(item,!stop,0);
+      markLayoutEdited();
+      message(stop?'这组演出已停止。':playing?'已从起势重播。':'这组已回到起势，继续全场后播放。');
+    });
+    return button;
+  };
+  el('seat-clock').before(victoryPlaybackButton('victory-stop','停止演出',true),
+    victoryPlaybackButton('victory-restart','从头重播',false));
+  const victoryPicker=document.createElement('select');
+  hidePickerSelect(victoryPicker);
+  const victorySeats=document.createElement('fieldset');
+  victorySeats.id='victory-seats';
+  victorySeats.hidden=true;
+  el('editor').prepend(victoryPicker,victorySeats);
+  let victoryKey;
+  victoryPanel=(item,locked)=>{
+    const definition=kinds.get(item?.row.kind)?.victory;
+    victorySeats.hidden=!definition || !item.group;
+    if(victorySeats.hidden){victoryKey=null;return;}
+    victorySeats.disabled=locked;
+    const assignments=item.row.victoryCast??{};
+    const key=item.row.id+JSON.stringify(assignments);
+    if(key===victoryKey)return;
+    victoryKey=key;
+    const heading=document.createElement('legend');
+    heading.textContent='调整演出角色';
+    victorySeats.replaceChildren(heading);
+    const replace=(index,model)=>action(async()=>{
+      if(items.get(item.row.id)!==item)throw Error('这组演出已经离场。');
+      message('正在更换第 '+(index+1)+' 席…',false,true);
+      await item.group.replaceSeat(index,model);
+      const next={...(item.row.victoryCast??{})};
+      const seat=index+1;
+      if(model && model.id!=='r11:'+definition.actors[index].stableId)next[seat]=model.id;
+      else delete next[seat];
+      item.row.victoryCast=next;
+      item.group.sample(seatTime(item));
+      markLayoutEdited();
+      scene.queueRender();
+      message('第 '+seat+' 席已更换。');
+    });
+    definition.actors.forEach((row,index)=>{
+      const current=assignments[index+1];
+      const title=actors.find(model=>model.id===current)?.name??row.label;
+      const line=document.createElement('div');
+      line.className='actions';
+      const choose=document.createElement('button');
+      choose.type='button';
+      choose.setAttribute('aria-haspopup','dialog');
+      choose.textContent='换角色 · 第 '+(index+1)+' 席 · '+title;
+      choose.onclick=()=>{
+        victoryPicker.replaceChildren(...actors.filter(model=>model.library&&model.url).map(model=>{
+          const option=new Option(model.name,model.id);
+          option.title=model.sourceName??'';
+          if(model.icon)option.dataset.icon=model.icon;
+          if(model.aliases?.length)option.dataset.aliases=model.aliases.join(' ');
+          if(model.primaryClass)option.dataset.actorClass=model.primaryClass;
+          return option;
+        })); 
+        gallery.open(victoryPicker,{title:'更换第 '+(index+1)+' 席',trigger:choose,selectedValue:current??'r11:'+row.stableId,
+          onChoose:id=>{if(id!==current)void replace(index,actors.find(model=>model.id===id));}});
+      };
+      line.append(choose);
+      if(current){
+        const reset=document.createElement('button');
+        reset.type='button';
+        reset.textContent='恢复原角色';
+        reset.onclick=()=>void replace(index,null);
+        line.append(reset);
+      }
+      victorySeats.append(line);
+    });
+  };
+  const initialVictory=[...items.values()].find(item=>item.group?.victory);
+  if(initialVictory){cast.deselect();selected=initialVictory.row.id;}
+  const preset=el('actor');
+  presetPicker=bindPickerButton(preset,el('seat-preset-picker'),{
+    fallback:'空席',
+    open:trigger=>gallery.open(preset,{trigger,title:'为「'+kinds.get(items.get(selected)?.row.kind)?.name+'」选择演员预设'}),
+  });
   addActor.onclick=()=>gallery.open(models,{title:'添加角色到咖啡厅',trigger:addActor,selectedValue:null,
     onChoose:async id=>{
       await cast.addFromCatalog(id);
@@ -1554,25 +1864,8 @@ async function main(){
   window.addEventListener('ani002:global-applied',({detail})=>{
     if(typeof detail.castLimit==='string')controls();
   });
-  el('cast-gallery-open').onclick=event=>gallery.open(models,{title:'选择待添加的造型',trigger:event.currentTarget,focusAfterSelect:el('cast-add')});
-  el('motion-gallery-open').onclick=event=>{
-    const source=el('motion-source'), trigger=event.currentTarget;
-    gallery.open(source,{title:'为「'+cast.actorName(cast.current().id)+'」选择动作来源',trigger,
-      onChoose:async id=>{
-        source.value=id;
-        await source.onchange();
-        const clip=el('motion-clip');
-        if(document.activeElement===document.body || document.activeElement===trigger){
-          (clip.disabled?trigger:clip).focus();
-        }
-      }});
-  };
   el('open-furniture').disabled=false;
-  el('open-furniture').onclick=()=>{
-    el('inventory').open=true;
-    libraryDialog.showModal();
-    el('query')?.focus();
-  };
+  el('open-furniture').onclick=event=>furniturePicker.open(event.currentTarget);
   const snap=n=>Math.round(n/config.step)*config.step;
   const moveSelected=changes=>{
     if(busy)return;
@@ -1589,6 +1882,26 @@ async function main(){
   }
   new ResizeObserver(()=>{updateMarker();setCameraLimit(stage,config);}).observe(stage);
   el('undo-placement').onclick=undoPlacement;
+  el('place-selected').onclick=()=>{
+    if(el('place-selected').disabled)return;
+    setMoveMode(keyOfSelection());stage.focus();
+  };
+  el('ground-selected').onclick=()=>{
+    if(el('ground-selected').disabled)return;
+    const actor=cast.current();
+    try{applyTransform(actor?'actor':'item',actor?.id??selected,{y:0,pitch:0,roll:0});controls();message('已落地摆正。');}
+    catch(error){message(error.message,true);}
+  };
+  el('rotate-selected').onclick=()=>{
+    if(el('rotate-selected').disabled)return;
+    const actor=cast.current();
+    if(actor){
+      try{applyTransform('actor',actor.id,{yaw:(actor.yaw+90)%360});controls();message('已旋转 90°。');}
+      catch(error){message(error.message,true);}
+      return;
+    }
+    el('rotate').click();
+  };
   for(const name of ['place-object','place-actor'])el(name).onclick=()=>{
     setMoveMode(keyOfSelection());stage.focus();
   };
@@ -1597,10 +1910,13 @@ async function main(){
     try{applyTransform(actor?'actor':'item',actor?.id??selected,{y:0,pitch:0,roll:0});controls();message('已落地摆正。');}
     catch(error){message(error.message,true);}
   };
+  el('cast-rotate').onclick=()=>el('rotate-selected').click();
   el('move-cancel').onclick=()=>setMoveMode(null);
-  document.addEventListener('keydown',event=>{if(event.key==='Escape')setMoveMode(null);});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape' && !document.querySelector('dialog[open]'))setMoveMode(null);
+  });
   const [{setupPerformances},{bindRoomPicking}]=await Promise.all([import('./room-performance.js'),import('./room-pick.js')]);
-  performances=setupPerformances({items,kinds,actors,cast,selected:()=>selected,selectItem,install:installEdited,action,setSeatPlaying,
+  performances=setupPerformances({items,kinds,actors,cast,furniturePicker,selected:()=>selected,selectItem,install:installEdited,action,setSeatPlaying,
     manual:manualActor,rollbackActor,releaseManual:id=>manualActors.delete(id),leave:leaveSeat,refresh:controls,message,stage,scene,
     async castSeat(it,row,id){
       const def=cast.seatCandidate(id);
@@ -1684,7 +2000,6 @@ async function main(){
     if(!id)return;
     if(libraryDialog.open)libraryDialog.close();
     pick({type:'item',id});
-    stage.focus({preventScroll:true});
   };
   // Earlier local tools address the paired surfaces and the single sun lamp by ID.
   // Keep those operations on the live room objects while the catalog handles normal placement.
@@ -1788,6 +2103,9 @@ async function main(){
     if(!beforeRelease)message('空席已恢复。');
   }
   el('seat-leave').onclick=()=>action(()=>leaveSeat(items.get(selected)));
+  el('seat-toggle').addEventListener('click',()=>{
+    if(items.get(selected)?.group?.victory)markLayoutEdited();
+  });
   map.onclick=e=>{const box=map.getBoundingClientRect();map.focus();moveSelected({x:snap(f.minX+(e.clientX-box.left)/box.width*(f.maxX-f.minX)),z:snap(f.minZ+(e.clientY-box.top)/box.height*(f.maxZ-f.minZ))});};
   map.onkeydown=e=>{const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],row=cast.current()??items.get(selected)?.row;
     if(dir&&row){e.preventDefault();moveSelected({x:snap(row.x+dir[0]*config.step),z:snap(row.z+dir[1]*config.step)});}};
@@ -1849,6 +2167,7 @@ async function main(){
     const list=el('layout-slot-list');
     list.replaceChildren();
     addLayoutOption(list,'','默认咖啡厅');
+    el('layout-current-choice').textContent='当前 · '+activeLayoutName.textContent;
     layoutStatus.textContent='正在读取存档…';
     if(!layoutLibrary.open)layoutLibrary.showModal();
     try {
@@ -1971,25 +2290,11 @@ async function main(){
     });
     visible.observe(document.documentElement);
   }
-  const readyNote=imported?'布局预览已就绪。':draft?'已扩为 20 × 20 格。点击「保存布局」保留。':'';
+  const readyNote=imported?'布局预览已就绪。':draft?'已扩为 20 × 20 格。打开「存档」，点击「保存」保留。':'';
   controls();message(note||readyNote,Boolean(note));
   if(draft){
     sessionStorage.removeItem(draftKey);
     if(!imported)markLayoutEdited();
-  }
-  el('inventory').addEventListener('toggle',async function loadIndex(){
-    if(!this.open)return;
-    try{indexedFurniture=await getJSON('/furniture-index.json');inventory(indexedFurniture);this.removeEventListener('toggle',loadIndex);}
-    catch(e){el('match').textContent=e.message;}
-  });
-  const inventoryPanel=el('inventory');
-  if(inventoryPanel){
-    const close=document.createElement('button');
-    close.type='button';close.id='inventory-close';close.textContent='关闭图鉴';
-    close.addEventListener('click',()=>libraryDialog.close());
-    const heading=document.createElement('div'),title=document.createElement('h2');
-    heading.className='catalog-heading';title.textContent='家具图鉴';heading.append(title,close);
-    inventoryPanel.insertBefore(heading,inventoryPanel.firstChild);
   }
   window.baCafe12={inspect:()=>({roomTransport:1,roomSpec,scenePaused:!playing,time:clock,autoSeat:autoSeat?{actorId:autoSeat.actorId,phase:autoSeat.phase}:null,walk:walk?{actorId:walk.actorId,itemId:walk.itemId,
     goal:{...walk.goal},points:walk.points.map(({x,z})=>({x,z})),elapsed:walk.elapsed}:null,
@@ -2004,7 +2309,6 @@ async function main(){
     return cast.playback(id)?.idle?clock:null;
   };
   // Only fetch the extended furniture index when a connected client searches it.
-  let indexedFurniture=null;
   async function refreshAssetCatalog(){
     const [library,latestFurniture,latestRoom]=await Promise.all([
       getJSON('/api/r12-actors'),
@@ -2014,9 +2318,7 @@ async function main(){
     const byId=new Map([...library.actors,...catalog.actors.filter(actor=>actor.library)].map(actor=>[actor.id,actor]));
     actors.splice(0,actors.length,...byId.values());
     cast.refreshModels(actors);
-    const picker=el('actor'), previous=picker.value;
-    picker.replaceChildren(new Option('空席',''),...actors.map(actor=>new Option(actor.name,actor.id)));
-    picker.value=byId.has(previous)?previous:'';
+    fillPresetActors(el('actor').value);
 
     const byKind=new Map(latestRoom.decor.map(definition=>[definition.id,definition]));
     const placed=new Set([...items.values()].map(item=>item.row.kind));
@@ -2025,7 +2327,7 @@ async function main(){
     }
     for(const [id,definition] of byKind)kinds.set(id,definition);
     indexedFurniture=latestFurniture;
-    inventoryRefresh?.(latestFurniture);
+    furniturePicker.refresh(latestFurniture);
     controls();
   }
   assetCatalogRefresh=refreshAssetCatalog;
@@ -2040,8 +2342,7 @@ async function main(){
       rows=cast.modelChoices().filter(def=>!needle || gallery.matchesModel(def,query))
         .map(def=>({assetId:def.id,name:def.name,sourceName:def.sourceName??null,available:true}));
     }else if(kind==='item'){
-      indexedFurniture??=getJSON('/furniture-index.json').catch(error=>{indexedFurniture=null;throw error;});
-      const entries=await indexedFurniture;
+      const entries=await readFurnitureIndex();
       const byPrefab=new Map(entries.map(entry=>[entry.prefab.split('/').at(-1).toLowerCase(),entry]));
       const byKind=new Map(entries.filter(entry=>entry.ready).map(entry=>[entry.ready,entry]));
       const placed=new Set();
@@ -2145,7 +2446,7 @@ async function main(){
     try{
       const {installSceneControl}=await import('./room-scene-control.js');
       const control=installSceneControl({stage,scene,frameRoom:frame,readCamera:cameraPose,applyTransform,rehearsal,
-        restoreCamera,cast,items,kinds,roomSpec:()=>roomSpec,
+        restoreCamera,cast,items,kinds,pick,roomSpec:()=>roomSpec,
         selection:()=>cast.current()?{kind:'actor',id:cast.current().id}:selected?{kind:'item',id:selected}:null,
         clock:()=>({time:clock,scenePaused:!playing}),ready:()=>!busy&&!motionBusy});
       await control.enable();

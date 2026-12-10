@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from '/vendor/OrbitControls.js';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
 import { installStageTouch } from './touch-stage.js';
+import { bindStageTransform, normalizeStagePose, patchStagePose, readStagePose,
+  stageTransformFields, writeStagePose } from '/shared/stage-transform.js';
 import { bindDeviceInput, createLocalId } from '/shared/device-input.js';
 import { createSpecialRigPlayback } from '/special-rig.js';
 import { createGalleryPicker } from '/gallery.js';
+import { bindPickerButton, createOptionPicker, hidePickerSelect } from '/shared/asset-picker.js';
 
 bindDeviceInput();
 if (window.parent !== window) document.body.classList.add('embedded');
@@ -58,7 +61,7 @@ let graphicsLost = false, stageVisible = true;
 function refresh() {
   if (!frameRequest && stageVisible && !document.hidden && !graphicsLost) frameRequest=requestAnimationFrame(renderFrame);
 }
-const touch = installStageTouch({THREE,camera,orbit,canvas:renderer.domElement,refresh});
+const touch = installStageTouch({THREE,camera,orbit,canvas,refresh,isBlocked:()=>Boolean(drag || gizmo.dragging)});
 const poseHistory = [];
 function toggleTools(open) {
   document.body.dataset.tools = open ? 'open' : 'closed';
@@ -121,12 +124,9 @@ function viewAll(box) {
   refresh();
 }
 function bounds(row) {return new THREE.Box3().setFromObject(row.root);}
-const transforms = ['tx','ty','tz','pitch','yaw','roll','scale'];
+const transforms = stageTransformFields;
 function readPose(row) {
-  const p = row.root.position;
-  const {x,y,z} = row.root.rotation;
-  const degrees = THREE.MathUtils.radToDeg;
-  return {tx:p.x, ty:p.y, tz:p.z, pitch:degrees(x), yaw:degrees(y), roll:degrees(z), scale:row.root.scale.x};
+  return readStagePose(row.root);
 }
 function displayPose(row) {
   const pose = readPose(row);
@@ -134,6 +134,7 @@ function displayPose(row) {
 }
 function updateInspector() {
   const row = current();
+  refresh();
   element('touchMove').disabled = !row;
   if(!row) element('touchMove').checked = false;
   document.body.dataset.draggingTool=element('touchMove').checked?'on':'off';
@@ -141,11 +142,17 @@ function updateInspector() {
   const clips = element('clip');
   clips.replaceChildren();
   clips.disabled = !row?.clips.length;
-  if (!row) return;
+  if (!row) {clipTrigger.refresh();return;}
   displayPose(row);
-  clips.add(new Option(row.clips.length ? '静止' : '无内置动作','-1'));
-  row.clips.forEach((c,i)=>clips.add(new Option(c.name || '片段 '+(i+1),String(i))));
+  if(row.clips.length) clips.add(new Option('静止','-1'));
+  row.clips.forEach((c,i)=>{
+    const option=new Option(c.name || '片段 '+(i+1),String(i));
+    option.dataset.index='#'+i;
+    option.dataset.duration=Number.isFinite(c.duration)?c.duration.toFixed(2)+' s':'';
+    clips.add(option);
+  });
   clips.value = String(row.clip);
+  clipTrigger.refresh();
 }
 function byId(id) {
   const row = rows.get(id);
@@ -154,13 +161,8 @@ function byId(id) {
 }
 function applyTransform(id, patch) {
   const row = byId(id);
-  const pose = {...readPose(row), ...patch};
-  if (Object.keys(patch).some(k=>!transforms.includes(k)) ||
-      !Object.values(pose).every(Number.isFinite) || pose.scale<=0) throw Error('摆位需使用有限数值，缩放必须为正。');
-  row.root.position.set(pose.tx,pose.ty,pose.tz);
-  const radians = THREE.MathUtils.degToRad;
-  row.root.rotation.set(radians(pose.pitch),radians(pose.yaw),radians(pose.roll));
-  row.root.scale.setScalar(pose.scale);
+  const pose = patchStagePose(readPose(row),patch);
+  writeStagePose(row.root,pose);
   if (row === current()) displayPose(row);
   refresh();
   return readPose(row);
@@ -179,6 +181,9 @@ function setTransform(id, patch) {
   rememberPose(row,before);
   return after;
 }
+const gizmo = bindStageTransform({
+  THREE,camera,canvas,selection:current,apply:applyTransform,record:rememberPose,stopCamera:touch.stop,
+});
 element('undoPose').onclick = ()=>{
   const entry = poseHistory.pop();
   if (entry && rows.has(entry.id)) {
@@ -207,7 +212,10 @@ function play(id, index) {
   const row = byId(id);
   if (!Number.isInteger(index) || index < -1 || index >= row.clips.length) throw Error('动作编号无效');
   startClip(row,index);
-  if (row === current()) element('clip').value = String(index);
+  if (row === current()) {
+    element('clip').value = String(index);
+    clipTrigger.refresh();
+  }
   refresh();
 }
 function dispose(row) {
@@ -310,7 +318,19 @@ function enqueue(name, bytes, assetRef = null) {
   }).catch(error=>report('导入失败 · '+error.message));
 }
 const galleryAssetSelect = element('assetChoices');
+hidePickerSelect(galleryAssetSelect);
 const gallery = createGalleryPicker({id:'libraryPicker',inputId:'assetSearch'});
+const nativeClipPicker = createOptionPicker({id:'nativeClipPicker'});
+const clipTrigger = bindPickerButton(element('clip'),element('clipPicker'),{
+  fallback:'选择模型自带动作',
+  available:()=>Boolean(current()),
+  open:trigger=>{
+    const row=current();
+    if(!row)return;
+    nativeClipPicker.open(element('clip'),trigger,{title:'选择'+row.name+'的自带动作',
+      empty:'这个 GLB 没有内置动作，可以静态摆放。'});
+  },
+});
 const libraryPicker = element('libraryPicker');
 let catalog = [], catalogRequest = 0, assetCatalogRevision = 0;
 async function readActorCatalog() {
@@ -386,8 +406,8 @@ function validateScene(data) {
     if (typeof item.id!=='string' || !/^[\w-]{1,80}$/.test(item.id) || ids.has(item.id))
       throw Error('第 '+(index+1)+' 个对象编号缺失或重复');
     ids.add(item.id);
-    const pose=item.pose;
-    if (!pose || !transforms.every(key=>Number.isFinite(pose[key])) || pose.scale<=0) throw Error('第 '+(index+1)+' 个对象摆位无效');
+    try {normalizeStagePose(item.pose);}
+    catch {throw Error('第 '+(index+1)+' 个对象摆位无效');}
     if (!Number.isInteger(item.clip) || item.clip < -1 || !Number.isFinite(item.time) || item.time<0) throw Error('第 '+(index+1)+' 个对象动作时间无效');
     if (item.asset.kind==='catalog' && !String(item.asset.id||'')) throw Error('第 '+(index+1)+' 个角色缺少稳定 ID');
     if (item.asset.kind==='local' && (!String(item.asset.sha256||'').match(/^[a-f0-9]{64}$/i) || !Number.isFinite(item.asset.size))) throw Error('第 '+(index+1)+' 个本机 GLB 缺少稳定哈希');
@@ -410,14 +430,15 @@ let currentNamedScene = null;
 let savedSceneKey = null;
 function sceneShape(data) {
   return {schema:data.schema,version:data.version,grid:!!data.grid,selected:data.selected||null,
-    camera:data.camera,objects:(data.objects||[]).map(item=>({id:item.id,name:item.name,asset:item.asset,pose:item.pose,clip:item.clip})).sort((a,b)=>a.id.localeCompare(b.id))};
+    camera:data.camera,objects:(data.objects||[]).map(item=>({id:item.id,name:item.name,asset:item.asset,
+      pose:normalizeStagePose(item.pose),clip:item.clip})).sort((a,b)=>a.id.localeCompare(b.id))};
 }
 function stableSceneKey(data) { return JSON.stringify(sceneShape(data)); }
 function sceneDirty() { return savedSceneKey !== null && stableSceneKey(scenePayload()) !== savedSceneKey; }
 function setNamedScene(name, etag, data=scenePayload()) {
   currentNamedScene=name ? {name,etag:etag||''} : null;
   savedSceneKey=stableSceneKey(data);
-  currentSceneSave.textContent='当前存档：'+(name||'未命名');
+  currentSceneSave.textContent='当前 · '+(name||'未命名舞台');
   updateNamedSceneButton.disabled=!currentNamedScene;
 }
 function setSceneSaveStatus(message, error=false) {
@@ -444,6 +465,11 @@ function drawNamedScenes(rows) {
     const line=document.createElement('div'); line.className='save-row'; line.setAttribute('role','listitem');
     const label=document.createElement('span'); label.textContent=row.name;
     const button=document.createElement('button'); button.type='button'; button.textContent='打开';
+    button.setAttribute('aria-label','打开存档 · '+row.name);
+    if(currentNamedScene?.name===row.name) {
+      line.setAttribute('aria-current','true');
+      label.textContent+=' · 当前';
+    }
     button.onclick=async()=>{
       if(sceneDirty() && !window.confirm('当前自由舞台有未保存改动。确定要切换存档吗？')) return;
       button.disabled=true;
@@ -502,6 +528,7 @@ element('closeSceneSaves').onclick=()=>sceneSavesDialog.close();
 element('saveNamedScene').onclick=()=>saveNamedScene().catch(error=>{setSceneSaveStatus(error.message,true);report(error.message);});
 updateNamedSceneButton.onclick=()=>updateNamedScene();
 function clearScene() {
+  cancelDrag();
   [...rows.values()].forEach(dispose); rows.clear(); picker.replaceChildren(); poseHistory.length=0; serial=0; updateInspector();
 }
 function requestLocalFiles(refs) {
@@ -528,10 +555,7 @@ async function loadScene(data) {
       const row=await buildRow(buffer,item.name,item.asset,item.id);
       candidates.push(row);
       if (item.clip>=row.clips.length) throw Error('角色 '+item.name+' 的动作编号不存在');
-      const {tx,ty,tz,pitch,yaw,roll,scale}=item.pose;
-      row.root.position.set(tx,ty,tz);
-      row.root.rotation.set(THREE.MathUtils.degToRad(pitch),THREE.MathUtils.degToRad(yaw),THREE.MathUtils.degToRad(roll));
-      row.root.scale.setScalar(scale);
+      writeStagePose(row.root,normalizeStagePose(item.pose));
       startClip(row,item.clip);
       row.mixer.setTime(item.time);
     }
@@ -553,7 +577,7 @@ element('sceneFile').onchange=async event=>{
   const file=event.target.files[0]; event.target.value=''; if(!file)return;
   try { const data=JSON.parse(await file.text()); await loadScene(data); setNamedScene(null,'',data); } catch(error) { report('打开失败 · '+error.message); }
 };
-picker.onchange = updateInspector;
+picker.onchange = ()=>{cancelDrag(); updateInspector();};
 const ray = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let pressed, drag;
@@ -564,8 +588,11 @@ function finishPointer(event) {
   if (!activeTouches.size) multipleTouches = false;
 }
 function cancelDrag() {
+  gizmo.cancel();
   if (drag && rows.has(drag.row.id)) applyTransform(drag.row.id,drag.before);
+  const pointerId=drag?.pointer;
   drag=null;
+  if (pointerId!==undefined && canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
   pressed=null;
 }
 for (const id of ['edit','roam']) element(id).addEventListener('click',cancelDrag);
@@ -588,6 +615,7 @@ function pick(event) {
 }
 element('touchMove').onchange=event=>{document.body.dataset.draggingTool=event.target.checked?'on':'off';};
 canvas.addEventListener('pointerdown',event=>{
+  if (gizmo.dragging) {event.stopImmediatePropagation(); return;}
   if(touch.isRoaming()) return;
   if(event.pointerType==='touch') {
     activeTouches.add(event.pointerId);
@@ -611,6 +639,7 @@ canvas.addEventListener('pointerdown',event=>{
     if(point) hit={row:moveSelected,point};
   } else hit=pick(event);
   if(!hit) return;
+  touch.stop();
   drag={row:hit.row, before:readPose(hit.row), offset:hit.row.root.position.clone().sub(hit.point),
     plane:new THREE.Plane(new THREE.Vector3(0,1,0),-hit.point.y), pointer:event.pointerId};
   canvas.setPointerCapture(event.pointerId);
@@ -639,6 +668,7 @@ canvas.addEventListener('pointerup',event=>{
   finishPointer(event);
 },true);
 canvas.addEventListener('pointercancel',event=>{if(drag?.pointer===event.pointerId) cancelDrag();finishPointer(event);});
+canvas.addEventListener('lostpointercapture',event=>{if(drag?.pointer===event.pointerId) cancelDrag();finishPointer(event);});
 for (const id of transforms) element(id).onchange = event=>{
   if (!current()) return;
   try {setTransform(picker.value,{[id]:event.target.valueAsNumber});}
@@ -648,6 +678,7 @@ element('clip').onchange = e=>play(picker.value,Number(e.target.value));
 element('remove').onclick = ()=>{
   const row=current();
   if (!row) return;
+  cancelDrag();
   dispose(row);
   rows.delete(row.id);
   for (let i=poseHistory.length-1; i>=0; i--) if(poseHistory[i].id===row.id) poseHistory.splice(i,1);
@@ -684,7 +715,7 @@ function renderFrame(now) {
   if(!stageVisible || document.hidden || graphicsLost) return;
   const dt=lastFrame ? Math.min(0.1,Math.max(0,(now-lastFrame)/1000)) : 0;
   lastFrame=now;
-  touch.tick(dt);
+  gizmo.update(!touch.isRoaming());
   const animated = [...rows.values()].filter(row => row.clip >= 0 && (!row.nativeAction || row.nativeAction.isRunning()));
   if (animated.length) {
     pendingMotionTime += dt;
@@ -703,6 +734,8 @@ function renderFrame(now) {
   if(!frameRequest) lastFrame=0;
 }
 function stopDrawing() {
+  touch.stop();
+  cancelDrag();
   cancelAnimationFrame(frameRequest);
   frameRequest=0;
   lastFrame=0;
