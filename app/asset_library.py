@@ -21,6 +21,7 @@ VOICE_NAMES = ("语音", "语音库", "audio", "voices")
 AUDIO_EXTENSIONS = {".ogg", ".wav", ".mp3", ".m4a", ".opus", ".aac", ".flac"}
 LOCK = threading.RLock()
 _snapshot = None
+_unregistered_snapshot = None
 FINGERPRINT_LIMIT = 512 * 1024 * 1024
 
 
@@ -174,13 +175,32 @@ def portable_rows(root):
     return rows
 
 
-def folder_models(root, *, loose_only=False):
-    """Scan just loose root GLBs and named type directories, with bounded nesting."""
+HOUSEKEEPING = {"索引", "previews", "素材打包暂存文件夹", "存档", "saves", "user", "cache", "缓存"}
+NOT_A_DROP_ZONE = {
+    "演出库", "演出", "performance", "performances",
+    "语音", "语音库", "audio", "voices",
+}
+TYPED_DIR_NAMES = {name.casefold() for names in CATEGORY_NAMES.values() for name in names}
+
+
+def folder_models(root, *, skip_indexed_assets=False):
+    """根目录平铺 GLB + 受支持的类型目录 + 玩家自建的一层子目录。
+
+    以前有正式索引时只扫根目录平铺文件（`loose_only`），类型目录整个跳过——于是玩家把
+    新家具扔进 `家具库/` 反而看不见，而 `家具库/` 恰恰是最直觉的放法。现在三种位置都扫：
+
+    - `素材库/*.glb` 平铺
+    - `素材库/家具库|角色库|场景库/**` 以及中英别名，深度 3 层以内
+    - `素材库/玩家自建目录/` 及其下一层，跳过程序自己的目录和 `演出库`/`语音库`
+
+    `skip_indexed_assets`：正式索引认领的是 `<类型目录>/assets/` 这一层（家具目录 667 条
+    placementModels、场景库 776 个分件都在里面）。索引存在时跳过它，否则会把 776 个场景
+    分件和 110 个墙地板分件塞进目录，冷扫还会从 0.9 秒涨到 2.8 秒。玩家自建目录和
+    类型目录根部仍然照扫，所以"扔进 家具库/"照样能认。
+    """
     for path in sorted(root.iterdir()):
         if path.suffix.casefold() == ".glb":
             yield path.name, None
-    if loose_only:
-        return
     for kind, names in CATEGORY_NAMES.items():
         for name in names:
             subtree = regular_directory(root / name)
@@ -189,14 +209,39 @@ def folder_models(root, *, loose_only=False):
             for base, dirs, files in os.walk(subtree, topdown=True, followlinks=False):
                 folder = Path(base)
                 depth = len(folder.relative_to(subtree).parts)
-                dirs[:] = [name for name in sorted(dirs) if depth < 3 and not name.startswith(".")
+                dirs[:] = [name for name in sorted(dirs)
+                           if depth < 3 and not name.startswith(".")
+                           and not (skip_indexed_assets and depth == 0 and name.casefold() == "assets")
                            and regular_directory(folder / name) is not None]
                 for filename in sorted(files):
                     if Path(filename).suffix.casefold() == ".glb":
                         yield (folder / filename).relative_to(root).as_posix(), kind
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        key = entry.name.casefold()
+        if key in TYPED_DIR_NAMES or key in HOUSEKEEPING or key in NOT_A_DROP_ZONE:
+            continue
+        subtree = regular_directory(entry)
+        if subtree is None or not subtree.is_relative_to(root):
+            continue
+        for base, dirs, files in os.walk(subtree, topdown=True, followlinks=False):
+            folder = Path(base)
+            depth = len(folder.relative_to(subtree).parts)
+            dirs[:] = [name for name in sorted(dirs) if depth < 1 and not name.startswith(".")
+                       and regular_directory(folder / name) is not None]
+            for filename in sorted(files):
+                if Path(filename).suffix.casefold() == ".glb":
+                    yield (folder / filename).relative_to(root).as_posix(), None
 
 
-def known_names():
+def known_names(root=None):
+    """名字表：包内自带的两份小表，再加素材根里正式索引登记过的条目。
+
+    包内的 `cafe/furniture-catalog.json` 只有 2 条（chair_01、sidetable），拿它认家具
+    等于没有；真正的 667 条名字在 `家具库/索引/家具目录.json` 的 placementModels 里。
+    不读它的话，玩家平铺进来的互动家具会被一律判成角色，进不了家具列表。
+    """
     role_names = {}
     data = read_json(Path(__file__).parent / "studio" / "catalog" / "ba-role-names.json", {})
     for name, record in data.items() if isinstance(data, dict) else ():
@@ -208,6 +253,22 @@ def known_names():
         if isinstance(row, dict) and row.get("prefab"):
             key = Path(row["prefab"]).name.casefold()
             furniture_names[key] = {"label": row.get("name") or key}
+    if root is None:
+        return role_names, furniture_names
+    furniture = read_json(root / "家具库" / "索引" / "家具目录.json", {})
+    for row in (furniture.get("items", []) if isinstance(furniture, dict) else ()):
+        if not isinstance(row, dict) or not isinstance(row.get("label"), str):
+            continue
+        for variant in row.get("placementModels") or ():
+            if isinstance(variant, dict) and isinstance(variant.get("path"), str):
+                furniture_names[Path(variant["path"]).stem.casefold()] = {"label": row["label"]}
+    roles = read_json(root / "索引" / "角色目录.json", {})
+    for row in (roles.get("entries", []) if isinstance(roles, dict) else ()):
+        if not isinstance(row, dict) or not isinstance(row.get("label"), str):
+            continue
+        relative = row.get("relativePath")
+        if isinstance(relative, str):
+            role_names.setdefault(Path(relative).stem.casefold(), {"label": row["label"]})
     return role_names, furniture_names
 
 
@@ -230,17 +291,23 @@ def scan(force=False):
         active_roots = roots()
         if not force and _snapshot and _snapshot[0] == active_roots and monotonic() - _snapshot[1] < 3:
             return _snapshot[2]
-        roles, furniture = known_names()
         found = {}
         for root in active_roots:
             formal = portable_rows(root)
             items = list(formal)
-            for relative, category in folder_models(root, loose_only=bool(formal)):
+            roles, furniture = known_names(root)
+            for relative, category in folder_models(root, skip_indexed_assets=bool(formal)):
                 stem = Path(relative).stem.casefold()
                 kind = category or ("furniture" if stem in furniture else "role")
                 meta = (roles.get(stem) if kind == "role" else furniture.get(stem) if kind == "furniture" else {}) or {}
                 items.append((relative, kind, meta))
+            # 索引里的相对路径和扫描输出是同一个字符串，先去重再 resolve：
+            # 角色库 384 条已在索引里，不去重就白做 384 次 resolve(strict=True)。
+            seen = set()
             for relative, kind, meta in items:
+                if relative in seen:
+                    continue
+                seen.add(relative)
                 path = safe_file(root, relative, ".glb")
                 if path and path not in found and (record := make_entry(path, kind, meta)) is not None:
                     found[path] = record
@@ -258,6 +325,70 @@ def scan(force=False):
             save_json(INDEX_FILE, saved)
         if not SOURCES_FILE.exists():
             save_json(SOURCES_FILE, {})
+        return output
+
+
+def cheap_file(root, relative, suffix):
+    """比 safe_file 便宜的文件校验：不 resolve，只挡符号链接与越界。
+
+    未登记桶可能有近千个文件。实测 resolve(strict=True) 约 0.14 ms/个，
+    加上逐级 lstat，886 个文件要 0.44-0.54 秒。这里改成 os.walk(followlinks=False)
+    枚举 + 文件本身 is_symlink 判断，同样挡得住链接逃逸，快一个数量级。
+    """
+    if not isinstance(relative, str) or "\\" in relative or ":" in relative:
+        return None
+    path = PurePosixPath(relative)
+    if path.is_absolute() or ".." in path.parts:
+        return None
+    source = root.joinpath(*path.parts)
+    try:
+        if source.suffix.casefold() != suffix or source.is_symlink() or not source.is_file():
+            return None
+        return source
+    except OSError:
+        return None
+
+
+def unregistered(force=False):
+    """类型目录 `assets/` 里没被索引登记过的 GLB —— 玩家自己塞进去的那些。
+
+    只给素材页看：`preview_furniture()` 走的是 `scan()` 本体，不含这些行，
+    所以家具面板不会被 110 个 jp175 墙地板分件污染。单独一个 3 秒快照，
+    不参与 `/furniture-index.json` 的强制重扫。
+    """
+    global _unregistered_snapshot
+    with LOCK:
+        active_roots = roots()
+        if (not force and _unregistered_snapshot
+                and _unregistered_snapshot[0] == active_roots
+                and monotonic() - _unregistered_snapshot[1] < 3):
+            return _unregistered_snapshot[2]
+        output = []
+        for root in active_roots:
+            known = {relative for relative, _kind, _meta in portable_rows(root)}
+            roles, furniture = known_names(root)
+            # 场景库/assets 里有一批和家具库同名的预制件副本（776 个里 666 个重名）。
+            # 只在"索引没登记过、且文件名也没出现过"时才收，避免同一件模型列两遍。
+            registered = set(furniture) | set(roles)
+            for kind, names in CATEGORY_NAMES.items():
+                for name in names:
+                    base = regular_directory(root / name / "assets")
+                    if base is None or not base.is_relative_to(root):
+                        continue
+                    for path in sorted(base.rglob("*.glb")):
+                        relative = path.relative_to(root).as_posix()
+                        if relative in known or path.stem.casefold() in registered:
+                            continue
+                        source = cheap_file(root, relative, ".glb")
+                        if source is None:
+                            continue
+                        entry = make_entry(source, kind, {})
+                        if entry is None:
+                            continue
+                        entry["unregistered"] = True
+                        output.append(entry)
+        output.sort(key=lambda row: (row["kind"], row["label"].casefold(), str(row["path"])))
+        _unregistered_snapshot = (active_roots, monotonic(), output)
         return output
 
 

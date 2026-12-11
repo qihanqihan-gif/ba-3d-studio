@@ -142,6 +142,90 @@ function message(text,error=false,loading=false){
   roomStatus={text,error,loading};
   renderStatus();
 }
+// 一条常驻、可关闭的空房提示条（不是弹窗）。状态 A：连素材库都没有，房间只能
+// 是空的；状态 B：素材库有内容，但这间房还没有任何家具和演员。两者互斥，
+// 判定只读已经拿到的 catalog 结果，不再发网络请求。
+const emptyRoomBannerKey='ba-cafe-empty-room-banner';
+let emptyRoomBannerState=null, emptyRoomBannerWatch=0;
+function emptyRoomBannerDismissed(){
+  try{return sessionStorage.getItem(emptyRoomBannerKey)!==null;}catch{return false;}
+}
+function roomIsEmpty(){
+  if(items.size)return false;
+  // cast 上并没有 inspect()，只有 choices()；用错会让"有演员"也判成空房。
+  try{return !cast?.choices?.().length;}catch{return true;}
+}
+function hideEmptyRoomBanner(){
+  const banner=el('empty-room-banner');
+  if(banner)banner.hidden=true;
+  emptyRoomBannerState=null;
+  if(emptyRoomBannerWatch){clearInterval(emptyRoomBannerWatch);emptyRoomBannerWatch=0;}
+}
+function showEmptyRoomBanner(state){
+  const banner=el('empty-room-banner');
+  if(!banner || emptyRoomBannerState===state)return;
+  emptyRoomBannerState=state;
+  const text=document.createElement('p');
+  text.className='empty-room-banner-text';
+  const title=document.createElement('strong');
+  const detail=document.createElement('span');
+  if(state==='A'){
+    title.textContent='没有检测到素材库，所以这间房是空的。';
+    const variable=document.createElement('code');
+    variable.textContent='BA_ASSET_ROOT';
+    detail.append('先去素材库页面挂载或下载素材包；也可以设置环境变量 ',variable,
+      ' 指向已解压的素材包，然后刷新此页。');
+  }else{
+    title.textContent='素材库已就绪，这间房还没有摆东西。';
+    detail.textContent='点「家具与演出」添加互动家具，或从右侧「＋ 添加角色」放一位学生进来。';
+  }
+  text.append(title,detail);
+  const actions=document.createElement('div');
+  actions.className='empty-room-banner-actions';
+  const primary=document.createElement('button');
+  primary.type='button';
+  primary.className='primary';
+  if(state==='A'){
+    primary.id='empty-room-banner-open';
+    primary.textContent='打开素材库';
+    // 素材页的真实路由是 /resources/（cafe_server 的 FILES 里 assets.html 挂在它下面），
+    // 写 /assets.html 会 404。
+    primary.addEventListener('click',()=>{location.href='/resources/';});
+  }else{
+    primary.id='empty-room-banner-furniture';
+    primary.textContent='打开家具与演出';
+    primary.addEventListener('click',()=>{
+      const trigger=el('open-furniture');
+      if(trigger && !trigger.disabled)trigger.click();
+    });
+  }
+  const dismiss=document.createElement('button');
+  dismiss.type='button';
+  dismiss.id='empty-room-banner-dismiss';
+  dismiss.textContent='知道了';
+  dismiss.addEventListener('click',()=>{
+    try{sessionStorage.setItem(emptyRoomBannerKey,state);}catch{}
+    hideEmptyRoomBanner();
+  });
+  actions.append(primary,dismiss);
+  banner.replaceChildren(text,actions);
+  banner.hidden=false;
+  // 状态 B 在用户摆入第一件家具或第一位演员后自动收起；只读内存计数。
+  if(state==='B' && !emptyRoomBannerWatch){
+    emptyRoomBannerWatch=setInterval(()=>{
+      if(emptyRoomBannerState==='B' && !roomIsEmpty())hideEmptyRoomBanner();
+    },800);
+  }
+}
+function evaluateEmptyRoomBanner({layoutMissing=false}={}){
+  if(emptyRoomBannerDismissed())return;
+  const scenes=Array.isArray(catalog?.scenes)?catalog.scenes.length:0;
+  const models=Array.isArray(catalog?.actors)?catalog.actors.length:0;
+  if(!scenes && !models){showEmptyRoomBanner('A');return;}
+  hideEmptyRoomBanner();
+  // 存档读不出来时页面已有「已打开空房」的提示，这里不再重复解释空房。
+  if(!layoutMissing && roomIsEmpty())showEmptyRoomBanner('B');
+}
 function trackModelProgress(viewer,source,name){
   const prefix='正在载入'+name+'… ';
   const current={text:prefix+'等待模型数据',error:false,loading:true};
@@ -2474,6 +2558,7 @@ async function main(){
   // The launch may already have granted this consent (--auto-connect). The page
   // still asks the local server, so an ordinary launch keeps the manual button.
   if(await launchAllowsSceneAutoConnect())void connectButton.onclick();
+  evaluateEmptyRoomBanner({layoutMissing:recovering||draftNeedsCopy});
   requestTick();
 }
 const retryRoom=el('retry-room');

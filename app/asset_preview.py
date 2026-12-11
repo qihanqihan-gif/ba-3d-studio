@@ -78,6 +78,16 @@ class AssetPreview:
             scanner = value.get("scan")
             if callable(scanner):
                 value = scanner(force=force)
+                # 未登记桶：类型目录 assets/ 下没被索引登记的 GLB，只在素材页出现。
+                # preview_furniture() 走的是 scan() 本体，所以家具面板不受影响。
+                hook = self.repository.get("unregistered")
+                if callable(hook):
+                    try:
+                        extra = hook(force=force)
+                    except Exception:
+                        extra = ()
+                    if extra:
+                        value = [*value, *extra]
             elif callable(value.get("assets")):
                 value = value["assets"](force=force)
             else:
@@ -104,8 +114,11 @@ class AssetPreview:
         # ID is not a filesystem path and is stable across repeated catalog().
         identity = f"{kind}\0{_key(path)}".encode("utf-8")
         asset_id = "asset-" + hashlib.sha256(identity).hexdigest()[:24]
-        return {"id": asset_id, "kind": kind, "label": label, "bytes": int(stamp[0]),
-                "path": path, "stamp": (int(stamp[0]), int(stamp[1]))}
+        record = {"id": asset_id, "kind": kind, "label": label, "bytes": int(stamp[0]),
+                  "path": path, "stamp": (int(stamp[0]), int(stamp[1]))}
+        if item.get("unregistered"):
+            record["unregistered"] = True
+        return record
 
     def _current_hash(self, record: dict[str, Any]) -> str:
         path = record["path"]
@@ -184,7 +197,8 @@ class AssetPreview:
                            "bytes": record["bytes"],
                            "previewUrl": f"/api/local-assets/thumbnail/{token}" if token else None,
                            "modelUrl": f"/api/local-assets/model/{record['id']}?v={version}",
-                           "previewGeneration": generation})
+                           "previewGeneration": generation,
+                           **({"unregistered": True} if record.get("unregistered") else {})})
         return output
 
     def model(self, asset_id: str, token: str | None = None) -> Path | None:

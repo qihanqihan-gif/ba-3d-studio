@@ -247,6 +247,105 @@ class Performances:
                     return path
         return None
 
+    def selfcheck(self):
+        """素材自检：把 native_previews 里那些静默 continue 的缺件收集成可读结果。
+
+        只查索引与文件是否存在，不加载任何 GLB；按索引时间戳缓存，素材页反复刷新
+        只算一次，不会拖慢首屏。
+        """
+        stamp = self.material_stamp(("演出库/索引/家具反查.json", "演出库/联合胜利/groups.json"))
+        cached = getattr(self, "_selfcheck_cache", None)
+        if cached and cached[0] == stamp and monotonic() - cached[1] < MATERIALS["CACHE_TTL"]:
+            return cached[2]
+        value = self._selfcheck()
+        self._selfcheck_cache = (stamp, monotonic(), value)
+        return value
+
+    def _missing_for(self, link):
+        """一条互动链接缺了什么。三种形态各有各的解析口，不能混着猜。"""
+        for root in self.roots():
+            ident = link.get("roomDefinitionKey")
+            if ident:
+                # 形态一：原生入房互动.json 里的 definitions + routeAssets
+                data = self.definition(root, "演出库/索引/原生入房互动.json")
+                spec = (data.get("definitions") or {}).get(str(ident))
+                if not isinstance(spec, dict):
+                    return ["原生入房互动.json 里没有 " + str(ident)]
+                if not spec.get("pairedRoles"):
+                    return ["未配置 pairedRoles"]
+                routes = data.get("routeAssets") or {}
+                wanted = []
+                for key, value in (spec.get("pairedRoles") or {}).items():
+                    url = value.get("url") if isinstance(value, dict) else None
+                    if not url or not self.file(root, str(routes.get(url) or "")):
+                        wanted.append(str(url or key))
+                if wanted:
+                    return sorted(set(wanted))
+                return ["配对资产校验未通过（文件在但校验和或结构不符）"]
+            plan = "演出库/" + str(link.get("plan") or "")
+            folder = plan.rsplit("/", 1)[0]
+            key = link.get("sourceKey")
+            # 形态二：plan 是 manifest，sourceKey 取其中一条定义；
+            # 形态三：plan 本身就是定义（如 211325 的原时间轴），没有 sourceKey。
+            definition = self.definition(root, plan).get(str(key)) if key else self.definition(root, plan)
+            if not isinstance(definition, dict):
+                return [plan.rsplit("/", 1)[-1]]
+            names = [definition.get("device")]
+            paired = definition.get("pairedRoles")
+            if isinstance(paired, dict):
+                names.extend(role.get("file") for role in paired.values() if isinstance(role, dict))
+            for prop in definition.get("props") or ():
+                if isinstance(prop, dict):
+                    names.append(prop.get("file"))
+            wanted = []
+            for name in names:
+                if name and not self.file(root, folder + "/" + str(name)):
+                    wanted.append(str(name))
+            return sorted(set(wanted)) or ["资产齐全但未进入可用列表"]
+        return ["素材库不可读"]
+
+    def _selfcheck(self):
+        links, singles, roles = [], [], []
+        for root in self.roots():
+            for link in self.definition(root, "演出库/索引/家具反查.json").get("links", []):
+                if not isinstance(link, dict):
+                    continue
+                if link.get("kind") == "nativeGroup":
+                    links.append(link)
+                else:
+                    device = link.get("deviceModel")
+                    missing = [] if device and self.file(root, "演出库/" + str(device)) else [str(device or "deviceModel")]
+                    singles.append({"label": link.get("label") or link.get("id"), "kind": link.get("kind"),
+                                    "missing": missing})
+            for row in self.definition(root, "索引/角色目录.json").get("entries", []):
+                if not isinstance(row, dict):
+                    continue
+                relative = row.get("relativePath")
+                if isinstance(relative, str) and not self.file(root, relative):
+                    roles.append({"label": row.get("label") or relative, "missing": [relative]})
+        # 两种可用性判定都在下游：preview 走 manifest，room 走原生入房定义。
+        # 自检不另起一套判定，直接对齐这两个函数的产物，避免误报。
+        ready = set()
+        try:
+            ready.update(self.native_previews()[0])
+            ready.update(self.native_room()[0])
+        except Exception:
+            pass
+        missing_groups = [{"label": link.get("label") or link.get("id"), "missing": self._missing_for(link)}
+                          for link in links if str(link.get("id") or "") not in ready]
+        victory = self.victory().get("groups", {})
+        return {
+            "groups": len(links),
+            "groupsReady": len(links) - len(missing_groups),
+            "groupsMissing": missing_groups[:20],
+            "singleSeat": len(singles),
+            "singleSeatReady": sum(1 for row in singles if not row["missing"]),
+            "singleSeatMissing": [row for row in singles if row["missing"]][:20],
+            "victory": len(victory) if isinstance(victory, dict) else 0,
+            "roles": len(roles),
+            "rolesMissing": roles[:20],
+        }
+
     def native_room(self):
         return MATERIALS["native_room"](self)
 

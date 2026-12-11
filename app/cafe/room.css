@@ -20,6 +20,16 @@ label{display:block;font-size:13px;margin:8px 0 4px}p{margin:7px 0}.transport,.p
 #camera-stick-knob{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:var(--ink);box-shadow:0 1px 4px #193c3544;pointer-events:none}
 #status{margin:0;padding:0 12px 7px;font-size:12px;color:#546e66}#status[data-error=true]{color:#963d20}
 #retry-room{margin-inline-start:8px;margin-top:4px}
+/* 空房提示条：作为 body 的第一个子元素参与正常文档流，桌面上在页头之上，
+   移动端随页头一起下移，不遮盖任何操作控件。配色沿用房间的墨绿与米白。 */
+.empty-room-banner{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;border:1px solid #b3c6bd;border-left:4px solid var(--ink);border-radius:9px;background:#eef5ef;color:#184d47}
+.empty-room-banner-text{flex:1 1 280px;min-width:0;margin:0;font-size:13px;line-height:1.5;color:#335e53}
+.empty-room-banner-text strong{display:block;margin-bottom:2px;font-size:14px;color:var(--ink)}
+.empty-room-banner-text code{font:inherit;font-size:12px;padding:1px 5px;border-radius:4px;background:#dfeae3;color:#145c54;white-space:nowrap}
+.empty-room-banner-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:0 0 auto}
+.empty-room-banner-actions button{min-height:34px}
+#empty-room-banner-dismiss{background:transparent;border-color:#b3c6bd;color:#45645a}
+@media(max-width:760px){.empty-room-banner{margin:0 0 6px;padding:8px 9px;gap:6px}.empty-room-banner-actions{width:100%}.empty-room-banner-actions button{flex:1 1 0;min-height:44px}}
 .scene{position:relative}
 #status[data-loading=true]{position:absolute;z-index:2;top:10px;left:10px;max-width:calc(100% - 20px);display:flex;align-items:center;gap:8px;padding:7px 12px;background:var(--paper);border:1px solid var(--line);border-radius:7px;color:#184d47;pointer-events:none}
 #status[data-loading=true]::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #cbd8d0;border-top-color:var(--ink);animation:waiting .8s linear infinite}

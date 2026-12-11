@@ -1284,10 +1284,39 @@ class Handler(BASE["Handler"]):
     def local_asset_payload(self, *, force=False):
         if not self.local_asset_access():
             return {"settings": {}, "writable": False, "assets": [], "voicePacks": 0}
+        assets = ASSET_PREVIEWS.catalog(force=force)
+        counts = {"role": 0, "furniture": 0, "scene": 0, "unregistered": 0}
+        for row in assets:
+            if row.get("kind") in counts:
+                counts[row["kind"]] += 1
+            if row.get("unregistered"):
+                counts["unregistered"] += 1
+        voice_packs = len(_voice_indexes())
         return {
             "settings": ASSET_LIBRARY["settings"](), "writable": True,
-            "assets": ASSET_PREVIEWS.catalog(force=force), "voicePacks": len(_voice_indexes()),
+            "assets": assets, "voicePacks": voice_packs,
             "audioFiles": ASSET_LIBRARY.get("raw_audio_count", lambda: 0)() if force else None,
+            "selfcheck": self.asset_selfcheck(counts, voice_packs),
+        }
+
+    def asset_selfcheck(self, counts, voice_packs):
+        """素材页顶部四盏灯的原料。只查文件是否存在，缺件就列出来，不加载模型。"""
+        try:
+            shows = PERFORMANCES.selfcheck()
+        except Exception:
+            shows = {}
+        return {
+            "roles": {"ready": counts["role"], "missingCount": shows.get("roles", 0),
+                      "missing": shows.get("rolesMissing", [])},
+            "performances": {
+                "groups": shows.get("groups", 0), "groupsReady": shows.get("groupsReady", 0),
+                "groupsMissing": shows.get("groupsMissing", []),
+                "singleSeat": shows.get("singleSeat", 0), "singleSeatReady": shows.get("singleSeatReady", 0),
+                "singleSeatMissing": shows.get("singleSeatMissing", []),
+                "victory": shows.get("victory", 0),
+            },
+            "voice": {"packs": voice_packs},
+            "unregistered": {"count": counts["unregistered"]},
         }
 
     def refresh_asset_consumers(self):

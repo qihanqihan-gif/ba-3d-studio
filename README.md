@@ -2,11 +2,19 @@
 
 把角色、家具和场景 GLB 放进同一空间，用三色手柄单独移动、旋转和缩放。给角色借动作、安排多人合演，再导出带动画的 GLB。
 
-**[下载 Windows 便携版 v0.2.0](https://github.com/qihanqihan-gif/ba-3d-studio/releases/tag/v0.2.0)** · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
+**[最新版本 v0.3.2](https://github.com/qihanqihan-gif/ba-3d-studio/releases/tag/v0.3.2)** · **[Windows 便携包 v0.2.0](https://github.com/qihanqihan-gif/ba-3d-studio/releases/tag/v0.2.0)** · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
 
 BA 3D Studio is a local 3D animation workbench with motion retargeting, a café layout editor, and a free stage for your own GLB assets.
 
 从工作台顶栏打开「素材库」。可导入本机 GLB 或含 GLB 的 ZIP、读取已有素材目录、获取社区模型、刷新角色库和补全缩略图。角色预览优先取走路动作，其次待机或原始姿态。预览图在本机生成，并保存在 `user/thumbnails/`。 [素材库与用户目录](docs/asset-library.md)
+
+## 这一版的重点（v0.3.2）
+
+- **场景 MCP 契约 v6，工具 15 个**：外部 AI 可以查询空间真值、精确摆镜头、给多人家具指定席位、按时间轴定位播放。默认仍要在页面点一次授权，启动时加 `--auto-connect` 才免点。
+- **249 件互动家具**：20 组多人合演 + 229 件单席，四点时间轴校验最大偏差 **0.000 秒**。
+- **能认的 GLB 都认**：素材库根目录平铺、`角色`／`家具`／`场景` 目录、自己新建的文件夹都会扫到；索引没登记的单独列出，不会混进家具面板。
+- **素材页 4 项自检**：角色模型、家具与互动演出、语音库、未登记模型，缺件直接列出文件名。
+- **`BA_ASSET_ROOT` 外部素材根**：素材包解压到任意位置即可，不必塞进程序目录。
 
 ## 动作室
 
@@ -36,13 +44,15 @@ BA 3D Studio is a local 3D animation workbench with motion retargeting, a café 
 
 将角色、家具与场景、语音分卷中的内容合到一份 素材库。保留各包内部路径和 索引/角色目录.json。可以解压到工作台旁边，也可以在「素材库」指定这个目录。新版从目录索引读取原班家具互动、联合胜利预览、房间外观和小游戏动作扩展。
 
+不想解压到程序目录，也可以把素材包解到任意位置，再设环境变量 `BA_ASSET_ROOT` 指向它；设了就只读这一个根，不再叠加其它目录。详见[素材来源和用户数据](docs/asset-library.md)。
+
 ## 快速开始
 
 **Windows 便携版**
 
 从 [GitHub Releases](https://github.com/qihanqihan-gif/ba-3d-studio/releases) 下载 Windows x64 便携包，解压到可写文件夹。双击「打开工作台.cmd」，保留启动窗口。包内的 `runtime/` 提供 Python，可离线打开原创样例。Windows 10 专业版 22H2 x64 已用实际 `cmd.exe` 验证。Windows 11 尚待独立实机验证。 [Windows 快速上手](docs/quickstart.zh-CN.md)
 
-源码版已提供原创咖啡厅、素材库、命名存档与极限兼容试播。便携下载目前提供 v0.2.0，体验源码版更新请按下方步骤启动。
+源码版已提供原创咖啡厅、素材库、命名存档与极限兼容试播。Windows 便携包仍停在 v0.2.0；v0.3.1 与 v0.3.2 是源码发布，没有便携包附件，想用新功能请按下方步骤从源码启动。
 
 **从源码运行**
 

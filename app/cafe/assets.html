@@ -25,6 +25,27 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
 .asset-row:last-child{border-bottom:0}.asset-row small{display:block}.asset-row span{overflow-wrap:anywhere}
 .asset-row:has(input:checked){background:#edf7f3}.asset-empty{padding:12px}
 #manifest-feedback,#asset-download-feedback,#source-feedback{min-height:1em}
+.selfcheck-heading{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.selfcheck-heading h2{margin:0}
+.selfcheck-heading .hint{margin:0}
+.selfcheck-lights{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.selfcheck-card{min-width:0;padding:10px 11px;border:1px solid #d4e1dc;border-left:3px solid #14645a;border-radius:10px;background:#fff}
+.selfcheck-card[data-tone=warn]{border-left-color:#9a6b12;background:#fdfaf1}
+.selfcheck-card[data-tone=idle]{border-left-color:#9a5a52;background:#fbf4f2}
+.selfcheck-card-head{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.selfcheck-card h3{font-size:.82rem;font-weight:650;margin:0;color:#315a52}
+.selfcheck-dot{flex:0 0 auto;width:9px;height:9px;border-radius:50%;background:#14645a;box-shadow:0 0 0 3px #14645a1f}
+.selfcheck-card[data-tone=warn] .selfcheck-dot{background:#9a6b12;box-shadow:0 0 0 3px #9a6b121f}
+.selfcheck-card[data-tone=idle] .selfcheck-dot{background:#9a5a52;box-shadow:0 0 0 3px #9a5a521f}
+.selfcheck-value{margin:0;font-size:.86rem;line-height:1.45;color:#25413b;overflow-wrap:anywhere}
+.selfcheck-note{margin:5px 0 0;font-size:.78rem;line-height:1.4;color:#56716b}
+.selfcheck-missing{margin-top:6px;font-size:.78rem;color:#6a5a33}
+.selfcheck-missing summary{cursor:pointer;color:#14645a}
+.selfcheck-missing summary:hover{text-decoration:underline}
+.selfcheck-list h4{font-size:.75rem;margin:6px 0 2px;font-weight:600;color:#6a5f3f}
+.selfcheck-list ul{margin:2px 0 0;padding-left:16px;line-height:1.45}
+.selfcheck-list li{overflow-wrap:anywhere}
+.selfcheck-list .selfcheck-more{color:#7c8c86}
 @media(max-width:420px){.filters{grid-template-columns:minmax(0,1fr) 110px}.asset-row{gap:6px}.asset-row small{font-size:.73rem}}
 </style>
 <main>
@@ -32,6 +53,10 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     <h1>素材库</h1>
     <a id="asset-return" class="asset-return" href="/stages#studio">返回工作台</a>
   </header>
+  <section id="selfcheck" class="selfcheck" aria-labelledby="selfcheck-title" hidden>
+    <div class="selfcheck-heading"><h2 id="selfcheck-title">素材自检</h2><p class="hint">只核对素材目录与演出库的文件是否齐全，不加载模型。</p></div>
+    <div id="selfcheck-lights" class="selfcheck-lights" role="list"></div>
+  </section>
   <nav class="bar" aria-label="素材入口"><a href="#local-assets-title">本地目录与预览</a><a href="#online-assets">从链接下载</a></nav>
   <section class="panel" aria-labelledby="local-assets-title">
     <div class="panel-heading asset-source-heading"><div><h2 id="local-assets-title">选择本地素材库</h2><p class="hint">本地目录只读。下载保存在包内素材库。</p></div><button id="refresh-library" class="secondary" type="button">刷新清单</button></div>

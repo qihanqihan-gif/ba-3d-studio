@@ -71,6 +71,105 @@ function disposeSharedRenderer(){
 }
 function bytes(n){if(!Number.isFinite(n)||n<=0)return '大小未知';return n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'}
 function setStatus(t,tone=''){const n=$('#asset-status');n.textContent=t;n.dataset.tone=tone}
+const SELFCHECK_ROWS=5;
+function selfcheckCount(value){const n=Number(value);return Number.isFinite(n)&&n>0?Math.floor(n):0}
+function selfcheckNode(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node}
+function selfcheckCard(title,value,tone){
+  const card=selfcheckNode('div','selfcheck-card');
+  card.dataset.tone=tone;
+  card.setAttribute('role','listitem');
+  const head=selfcheckNode('div','selfcheck-card-head');
+  const dot=selfcheckNode('span','selfcheck-dot');
+  dot.setAttribute('aria-hidden','true');
+  head.append(dot,selfcheckNode('h3','',title));
+  card.append(head,selfcheckNode('p','selfcheck-value',value));
+  return card;
+}
+function selfcheckFill(list,rows,describe,total){
+  const shown=rows.slice(0,SELFCHECK_ROWS);
+  for(const row of shown)list.append(selfcheckNode('li','',describe(row)));
+  const rest=Math.max(selfcheckCount(total),rows.length)-shown.length;
+  if(rest>0)list.append(selfcheckNode('li','selfcheck-more',`等 ${rest} 项`));
+  return list;
+}
+function selfcheckBlock(heading,rows,describe,total){
+  const wrap=selfcheckNode('div','selfcheck-list');
+  if(heading)wrap.append(selfcheckNode('h4','',heading));
+  wrap.append(selfcheckFill(selfcheckNode('ul'),rows,describe,total));
+  return wrap;
+}
+function selfcheckDetails(block){
+  const box=selfcheckNode('details','selfcheck-missing');
+  box.append(selfcheckNode('summary','','查看缺件'),block);
+  return box;
+}
+function selfcheckLabel(row,fallback='未命名项'){
+  if(typeof row==='string')return row;
+  return String(row?.label||row?.missing?.[0]||fallback);
+}
+function selfcheckFiles(row){
+  const files=Array.isArray(row?.missing)?row.missing.filter(Boolean):[];
+  return files.length?files.join('、'):'未知文件';
+}
+function renderSelfcheck(data){
+  const root=$('#selfcheck'),lights=$('#selfcheck-lights');
+  if(!root||!lights)return;
+  const check=data?.selfcheck;
+  if(!check){root.hidden=true;lights.replaceChildren();return;}
+  root.hidden=false;
+  const roles=check.roles??{},shows=check.performances??{},voice=check.voice??{},loose=check.unregistered??{};
+  const nodes=[];
+
+  const ready=selfcheckCount(roles.ready),roleMissing=selfcheckCount(roles.missingCount);
+  const roleRows=Array.isArray(roles.missing)?roles.missing:[];
+  const roleCard=selfcheckCard('角色模型',
+    roleMissing>0?`缺 ${roleMissing} 个`:`已就绪 ${ready} 个`,
+    roleMissing>0?'warn':ready>0?'ready':'idle');
+  if(roleMissing>0){
+    roleCard.append(roleRows.length
+      ? selfcheckDetails(selfcheckBlock('',roleRows,row=>selfcheckLabel(row,'未命名角色'),roleMissing))
+      : selfcheckNode('p','selfcheck-note','缺件明细暂不可用。'));
+  }else if(!ready){
+    roleCard.append(selfcheckNode('p','selfcheck-note','未检测到角色模型，请先在素材库里放入角色 GLB。'));
+  }
+  nodes.push(roleCard);
+
+  const groups=selfcheckCount(shows.groups),groupsReady=selfcheckCount(shows.groupsReady);
+  const victory=selfcheckCount(shows.victory),singleSeat=selfcheckCount(shows.singleSeat),singleSeatReady=selfcheckCount(shows.singleSeatReady);
+  const groupsMissing=Array.isArray(shows.groupsMissing)?shows.groupsMissing:[];
+  const singleMissing=Array.isArray(shows.singleSeatMissing)?shows.singleSeatMissing:[];
+  const showGap=groupsReady<groups||singleSeatReady<singleSeat;
+  const showTone=groupsMissing.length||singleMissing.length||showGap?'warn':(groups&&singleSeat?'ready':'idle');
+  const showCard=selfcheckCard('家具与互动演出',
+    `互动 ${groupsReady}/${groups} · 单席 ${singleSeatReady}/${singleSeat} · 联合胜利 ${victory} 组`,
+    showTone);
+  if(groupsMissing.length||singleMissing.length){
+    const detail=selfcheckNode('details','selfcheck-missing');
+    detail.append(selfcheckNode('summary','','查看缺件'));
+    if(groupsMissing.length)detail.append(selfcheckBlock('互动演出缺件',groupsMissing,
+      row=>`${selfcheckLabel(row)}：缺 ${selfcheckFiles(row)}`,groups-groupsReady));
+    if(singleMissing.length)detail.append(selfcheckBlock('单席家具缺件',singleMissing,
+      row=>`${selfcheckLabel(row)}：缺 ${selfcheckFiles(row)}`,singleSeat-singleSeatReady));
+    showCard.append(detail);
+  }else if(showGap){
+    showCard.append(selfcheckNode('p','selfcheck-note','缺件明细暂不可用。'));
+  }else if(!groups||!singleSeat){
+    showCard.append(selfcheckNode('p','selfcheck-note',groups?'未检测到单席家具。':'未检测到互动演出。'));
+  }
+  nodes.push(showCard);
+
+  const packs=selfcheckCount(voice.packs??data?.voicePacks);
+  const voiceCard=selfcheckCard('语音库',packs?`${packs} 个语音包`:'未检测到语音包',packs?'ready':'idle');
+  if(!packs)voiceCard.append(selfcheckNode('p','selfcheck-note','语音库未配置，角色语音和语音动作会缺素材。'));
+  nodes.push(voiceCard);
+
+  const looseCount=selfcheckCount(loose.count);
+  const looseCard=selfcheckCard('零散未登记模型',looseCount?`${looseCount} 个未纳入目录`:'无','ready');
+  looseCard.append(selfcheckNode('p','selfcheck-note','素材目录里没登记的 GLB，只在这里可见，不进家具面板。'));
+  nodes.push(looseCard);
+
+  lights.replaceChildren(...nodes);
+}
 function payload(data){
   state.assets=Array.isArray(data?.assets)?data.assets:[];
   if (recording) state.assets.sort((left,right)=>Number(right.kind==='role')-Number(left.kind==='role'));
@@ -87,6 +186,7 @@ function payload(data){
   if(state.settings.warning)setStatus(state.settings.warning,'warn');
   updateFilters();render();
   applyWritable();
+  renderSelfcheck(data);
 }
 async function request(url,opts={}){const r=await fetch(url,opts);let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||`请求失败（${r.status}）`);return d}
 async function refresh(){
