@@ -1,0 +1,36 @@
+{
+  "schema": "ba.cafe.material-fixes.v1",
+  "note": "声明式材质纠正表。资产不随本仓库分发，这里只记「GLB 文件名 + 材质名」→ 覆盖值，不含任何贴图、不复制资产；资产不在场时规则自动空转。每条规则必须同时给出 asset 与 material（双键），禁止裸材质名匹配：Default 这类名字在多个资产里重名，单键会误伤无关模型。",
+  "fixes": [
+    {
+      "asset": "my_poolparty_01_b_pool.glb",
+      "material": "my_poolparty_01_b_poolwater",
+      "mesh": null,
+      "hide": false,
+      "why": "GLB 中该材质无任何贴图且 alphaMode=OPAQUE、baseColorFactor 0.749 灰；水面图元与池体共用同一批顶点，渲染成一块盖满池体的灰板，挡住池底。原游戏在 Unity 侧用自定义水着色器，glTF 导出时丢失。改为半透明淡蓝水体，让池底与池壁透出来。",
+      "set": {
+        "color": "#5FB4D8",
+        "transparent": true,
+        "opacity": 0.45,
+        "depthWrite": false,
+        "roughness": 0.15,
+        "metalness": 0.0
+      }
+    },
+    {
+      "asset": "my_poolparty_01_b_minipool.glb",
+      "material": "my_poolparty_01_b_poolwater",
+      "mesh": null,
+      "hide": false,
+      "why": "同上：小型泳池共用同一个水面材质名与同样的缺失情况。",
+      "set": {
+        "color": "#5FB4D8",
+        "transparent": true,
+        "opacity": 0.45,
+        "depthWrite": false,
+        "roughness": 0.15,
+        "metalness": 0.0
+      }
+    }
+  ]
+}

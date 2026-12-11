@@ -9,6 +9,7 @@ import {createPairedFurniture,installPairedFurniturePanel} from './room-paired-f
 import {createCandidatePlacement} from './candidate-placement.js';
 import {createCandidateWander} from './candidate-wander.js';
 import {readGlobal,writeGlobal,jointOrderModeLabel} from './global-settings.js';
+import {applyMaterialFixes} from './material-fixes.js';
 const victoryKind = id => 'victory--'+id;
 let victoryGroups;
 async function loadVictoryGroups(){
@@ -225,6 +226,8 @@ async function loadModel(url,name){
   document.body.append(viewer);
   try{
     const modelScene=await open(viewer,url,name);
+    // 材质纠正表在模型进入场景之前应用，规则只认「GLB 名 + 材质名」双键。
+    await applyMaterialFixes(modelScene.model,url);
     return {model:modelScene.model,mixer:modelScene.mixer,animations:modelScene.animations,animationsByName:modelScene.animationsByName,releaseLoader:()=>viewer.remove()};
   }catch(error){viewer.remove();throw error;}
 }
@@ -2376,7 +2379,9 @@ async function main(){
     const row=cast.row(id),it=row?.seatId?items.get(row.seatId):null;
     if(!row)throw Error('找不到指定的场上演员。');
     if(it){
-      if(it.row.occupant!==id || !it.group)throw Error('该席位的演员关联尚未恢复。');
+      // 多人组的席位在 groupSeats / racingSeats 里，row.occupant 恒为空；
+      // 只认 occupant 会让 set_playback 在走到自身分支之前就在这里抛错。
+      if(!it.group || !occupiedActors(it.row).includes(id))throw Error('该席位的演员关联尚未恢复。');
       const sample=it.group.inspect(),def=kinds.get(it.row.kind);
       return {actorId:id,itemId:it.row.id,mode:'furniture',itemAssetId:it.row.kind,
         sourceId:performances.original(def)?.id??null,donor:sample.donor,clipIndex:null,clipName:sample.segment?.clip??null,
@@ -2399,6 +2404,17 @@ async function main(){
         const row=kind==='actor'?cast.row(id):items.get(id).row;
         return {kind,assetId,id,[kind+'Id']:id,position:{x:row.x,y:row.y??0,z:row.z}};
       }
+      if(tool==='assign_group_seats'){
+        const it=items.get(args.itemId);
+        if(!it)throw Error('找不到指定的互动家具实例。');
+        if(!kinds.get(it.row.kind)?.pairedRoles)throw Error('这件家具没有多人互动席位。');
+        const selection=Object.fromEntries(Object.entries(args.seats??{})
+          .filter(([,value])=>typeof value==='string'&&value));
+        await assignGroupSeats(it,selection);
+        const after=items.get(args.itemId);
+        return {itemId:args.itemId,seats:explicitSeats(after?.row??{})??{},
+          actors:occupiedActors(after?.row??{})};
+      }
       const {actorId,itemId,sourceId,clipIndex,timeSeconds}=args,row=cast.row(actorId);
       if(!row)throw Error('找不到指定的场上演员。');
       const previous=await manualActor(actorId);
@@ -2409,7 +2425,9 @@ async function main(){
           const on=args.playing??false;
           if(row.seatId){
             const it=items.get(row.seatId);
-            if(!it?.group || it.row.occupant!==actorId)throw Error('该席位的演员关联尚未恢复。');
+            // 多人组的席位存在 groupSeats / racingSeats 里，不是 row.occupant；
+            // 只认 occupant 会把多人组的 set_playback 直接判成"关联未恢复"。
+            if(!it?.group || !occupiedActors(it.row).includes(actorId))throw Error('该席位的演员关联尚未恢复。');
             setSeatPlaying(it,on,timeSeconds);
           }else cast.seekActor(actorId,timeSeconds,on);
         }else if(tool==='play_performance' && itemId){
@@ -2453,6 +2471,9 @@ async function main(){
     }catch(error){el('scene-status').textContent=error.message;}
     finally{connectButton.disabled=false;}
   };
+  // The launch may already have granted this consent (--auto-connect). The page
+  // still asks the local server, so an ordinary launch keeps the manual button.
+  if(await launchAllowsSceneAutoConnect())void connectButton.onclick();
   requestTick();
 }
 const retryRoom=el('retry-room');
@@ -2460,6 +2481,13 @@ retryRoom.onclick=()=>{
   retryRoom.disabled=true;
   location.reload();
 };
+async function launchAllowsSceneAutoConnect(){
+  try{
+    const response=await fetch('/api/scene-control/auto',{cache:'no-store'});
+    if(!response.ok)return false;
+    return (await response.json())?.auto===true;
+  }catch{return false;}
+}
 main().catch(error=>{
   startupFailed=true;
   message(error.message,true);

@@ -59,7 +59,26 @@ def regular_directory(path):
     return None
 
 
+def env_assets():
+    """BA_ASSET_ROOT：素材包解压在任意位置时用它指定，和 app/paths.py 是同一个变量。
+
+    素材库约 4.6 GB，不随仓库分发。设了这个变量就以它为准、**不再叠加其它根**——
+    否则"指到空目录"的裸启动测试会悄悄回落到旧库，测了等于没测。
+    """
+    value = os.environ.get("BA_ASSET_ROOT")
+    if not value:
+        return None
+    path = Path(value).expanduser()
+    try:
+        return path.resolve(strict=True) if path.is_dir() else None
+    except OSError:
+        return None
+
+
 def package_assets():
+    override = env_assets()
+    if override is not None:
+        return override
     local, english = PACKAGE_ROOT / "素材库", PACKAGE_ROOT / "assets"
     return english if not local.is_dir() and english.is_dir() else local
 
@@ -101,6 +120,10 @@ def configure(root=None, source=None):
 
 
 def roots():
+    override = env_assets()
+    if override is not None:
+        # 显式指定就独占：素材包只解压了一份，没必要再去翻别处的旧库。
+        return (override,)
     choices = [package_assets()]
     root = settings()["root"]
     if root:

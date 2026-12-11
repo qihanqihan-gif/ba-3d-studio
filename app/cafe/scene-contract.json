@@ -1,6 +1,6 @@
 {
   "kind": "cafe",
-  "contractVersion": 3,
+  "contractVersion": 6,
   "tools": [
     {
       "name": "inspect_scene",
@@ -28,7 +28,7 @@
     },
     {
       "name": "frame_subject",
-      "description": "Aim the scene camera at an actor, item, or room.",
+      "description": "Aim the scene camera at an actor, item, or room. Furniture GLBs often carry their own backdrop shell (a mesh named ..._sky / ..._out / ..._out_1) that is several times larger than the furniture, so the union box parks the camera too far away. Set ignoreBackdrop to true to drop those meshes from the framing box only; the response lists them under ignoredBackgroundMeshes. The response also carries the measured box, the radius actually used, and an oversizedBox flag when one mesh still dominates the box (an over-sized skinned bind pose, which no name pattern can fix).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -48,11 +48,82 @@
           },
           "yawDegrees": {
             "type": "number"
+          },
+          "ignoreBackdrop": {
+            "type": "boolean",
+            "description": "Drop meshes named ..._sky / ..._out[_N] from the framing box. Defaults to false, which keeps the previous behaviour exactly."
           }
         },
         "required": [
           "kind"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "describe_view",
+      "description": "Read-only spatial truth: where the camera actually is, and where a subject (or everything on stage) lands on screen. Use it whenever a PNG looks empty, because an empty room and a camera parked far away look identical in pixels but not in these numbers. Answers even while the tab is in the background.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 40
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "meshes"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_camera",
+      "description": "Move the scene camera to an absolute pose in room coordinates. Omitted fields keep their current value: x/y/z are the orbit target, theta/phi are orbit angles in radians, radius is metres from that target, fov is vertical degrees. Pair with capture_frame; use frame_subject when you only need to aim at a subject.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "theta": {
+            "type": "number"
+          },
+          "phi": {
+            "type": "number"
+          },
+          "radius": {
+            "type": "number",
+            "minimum": 0.1
+          },
+          "fov": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 120
+          }
+        },
+        "minProperties": 1,
         "additionalProperties": false
       }
     },
@@ -216,6 +287,32 @@
       }
     },
     {
+      "name": "assign_group_seats",
+      "description": "Seat actors that are already in the room on a multi-seat interaction furniture. seats maps each native role name to one scene actor id; a role only accepts the actor whose model matches it, so add those actors first and pass their inspect_scene ids. Pass every role of the definition in one call; the room refuses a partial cast.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seats": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "itemId",
+          "seats"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "set_playback",
       "description": "Seek the selected actor instance's personal clip or occupied furniture timeline, in seconds. Defaults to pausing at that point. Other actors keep their playheads.",
       "inputSchema": {
@@ -236,6 +333,64 @@
         "required": [
           "actorId",
           "timeSeconds"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "remove_instance",
+      "description": "Remove one furniture instance from the room by its exact scene id, reusing the room's own remove action. Any actor seated on it is unseated and released with it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "clear_scene",
+      "description": "Remove every furniture instance in the room, releasing any seated actors. Use it before placing a new test set so captures do not stack.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "inspect_instance",
+      "description": "Read-only structural truth about one instance: mesh count, skinned mesh count, bone count, triangle count, world axis-aligned bounding-box size, material count, a list of materials carrying no texture at all, a list of near-white untextured materials, and the current playback state. Never modifies the scene.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "id"
         ],
         "additionalProperties": false
       }

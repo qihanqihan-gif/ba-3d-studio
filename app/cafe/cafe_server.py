@@ -102,6 +102,8 @@ FILES = {
     "/motion-effects.js": (str(SHARED / "motion-effects.js"), "text/javascript; charset=utf-8"),
     "/room-victory.js": ("room-victory.js", "text/javascript; charset=utf-8"),
     "/room-scene-control.js": ("room-scene-control.js", "text/javascript; charset=utf-8"),
+    "/material-fixes.js": ("material-fixes.js", "text/javascript; charset=utf-8"),
+    "/material-fixes.json": ("material-fixes.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/room.js": ("room.js", "text/javascript; charset=utf-8"),
     "/room-wall-openings.js": ("room-wall-openings.js", "text/javascript; charset=utf-8"),
@@ -1585,6 +1587,14 @@ class Handler(BASE["Handler"]):
                     return self.serve_static_file(path, mime)
         if route.startswith(("/material-assets/", "/material-previews/")):
             return self.send_error(404)
+        if route == "/api/scene-control/auto":
+            # Loopback-only probe used by room.js when the operator launched with
+            # --auto-connect. The consent gate stays the default; this only tells an
+            # already-opened page whether the launch already granted it.
+            expected = (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}")
+            if self.headers.get("Host") not in expected:
+                return self.send_error(403)
+            return self.cafe_json(200, {"auto": bool(getattr(self.server, "scene_auto_connect", False))})
         if route == "/api/local-assets":
             return self.cafe_json(200, self.local_asset_payload())
         if route.startswith("/api/local-assets/"):
@@ -1966,6 +1976,8 @@ if __name__ == "__main__":
     parser.add_argument("--no-open",action="store_true")
     parser.add_argument("--layout-file",type=Path)
     parser.add_argument("--workbench",action="store_true")
+    parser.add_argument("--auto-connect",action="store_true",dest="auto_connect",
+                        help="允许本机咖啡厅窗口在打开时自动接上场景控制，不必再点一次按钮")
     parser.add_argument("--lan-host", help=argparse.SUPPRESS)
     args=parser.parse_args()
     host=args.lan_host or "127.0.0.1"
@@ -1989,6 +2001,7 @@ if __name__ == "__main__":
     with httpd as server:
         server.scene_broker=runpy.run_path(str(HERE/"scene_broker.py"))["SceneBroker"]()
         server.workbench=args.workbench
+        server.scene_auto_connect=bool(args.auto_connect and not args.lan_host)
         server.workbench_origin=f"http://{host}:{server.server_port}"
         server.layout=layout
         server.layout_lock=threading.Lock()

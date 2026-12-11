@@ -22,6 +22,16 @@ def existing_or_default(parent, preferred, fallback, exists):
 
 
 def asset_root():
+    """资产根：默认贴着代码放；BA_ASSET_ROOT 可指向外部解压目录（素材包与框架分开分发）。
+
+    素材库体量约 4.6 GB，不随仓库走。用户把素材包解压到任意位置后设这个环境变量即可，
+    不需要改代码、也不需要把资产拖进仓库目录。
+    """
+    override = os.environ.get("BA_ASSET_ROOT")
+    if override:
+        path = Path(override).expanduser()
+        if path.is_dir():
+            return path.resolve()
     return existing_or_default(ROOT, "素材库", "assets", Path.is_dir)
 
 

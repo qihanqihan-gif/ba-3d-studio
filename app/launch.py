@@ -12,6 +12,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("stage", choices=("studio", "cafe"))
 parser.add_argument("--port", type=int)
 parser.add_argument("--no-open", action="store_true")
+parser.add_argument("--auto-connect", action="store_true",
+                    help="咖啡厅窗口打开时自动允许本机 AI 连接，不必再点一次按钮")
 parser.add_argument("--lan-host", type=IPv4Address, help="在指定的同 Wi-Fi 私有 IPv4 地址上启动")
 args = parser.parse_args()
 if args.lan_host and (args.stage != "cafe" or not any(
@@ -31,6 +33,10 @@ if args.stage == "cafe":
     sys.argv.append("--workbench")
 if args.no_open:
     sys.argv.append("--no-open")
+if args.auto_connect:
+    if args.stage != "cafe":
+        parser.error("--auto-connect 仅适用于咖啡厅舞台")
+    sys.argv.append("--auto-connect")
 if args.lan_host:
     sys.argv.extend(("--lan-host", str(args.lan_host)))
 runpy.run_path(str(service), run_name="__main__")

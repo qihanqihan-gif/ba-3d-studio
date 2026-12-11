@@ -105,12 +105,23 @@ def validate_value(key, value, schema):
     if kind == "object":
         if not isinstance(value, dict):
             raise BridgeError(f"{key} must be a JSON object")
-        props = schema["properties"]
+        if len(value) < schema.get("minProperties", 0):
+            raise BridgeError(f"{key} cannot be empty")
+        props = schema.get("properties")
+        if props is None:
+            # A free-form map, e.g. role name -> actor id. The schema names the
+            # value shape in additionalProperties instead of listing each key.
+            values = schema.get("additionalProperties")
+            if not isinstance(values, dict):
+                raise BridgeError("unknown argument: " + key)
+            for field, item in value.items():
+                if not isinstance(field, str) or len(field.strip()) < 1:
+                    raise BridgeError(f"{key} keys must be non-empty names")
+                validate_value(field, item, values)
+            return
         for field in schema.get("required", []):
             if field not in value:
                 raise BridgeError(f"{field} is required")
-        if len(value) < schema.get("minProperties", 0):
-            raise BridgeError(f"{key} cannot be empty")
         for field, item in value.items():
             if field not in props:
                 raise BridgeError("unknown argument: " + field)
