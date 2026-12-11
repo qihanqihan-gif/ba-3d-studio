@@ -24,6 +24,7 @@ import webbrowser
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent
 PATHS = runpy.run_path(str(APP / "paths.py"))
+LIBRARY = runpy.run_path(str(APP / "library_paths.py"))
 R11 = APP / "studio"
 R11_SERVICE = R11 / "studio_server.py"
 BASE = runpy.run_path(str(R11_SERVICE))
@@ -152,7 +153,7 @@ def racing_asset(name):
         return bundled
     if USE_SHARED_ASSETS and name in {"manifest.json", "my_event097_racinggame.glb"}:
         for root in PERFORMANCES.roots():
-            if path := PERFORMANCES.file(root, f"演出库/赛车机/{name}"):
+            if path := PERFORMANCES.file(root, LIBRARY["rel"](root, "performance", "赛车机", name)):
                 return path
     return None
 

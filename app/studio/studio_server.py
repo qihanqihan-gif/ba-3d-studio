@@ -21,6 +21,7 @@ APP_ROOT = HERE.parent
 PROJECT = APP_ROOT
 
 _PATHS = runpy.run_path(str(APP_ROOT / "paths.py"))
+_LIBRARY = runpy.run_path(str(APP_ROOT / "library_paths.py"))
 _PORTS = runpy.run_path(str(APP_ROOT / "cafe/ports.py"))
 ThreadingHTTPServer = _PORTS["LocalServer"]
 _asset_category = _PATHS["asset_category"]
@@ -44,9 +45,13 @@ def catalog_dependencies(directories=(), *, use_assets=True):
     if use_assets:
         for root in ASSET_LIBRARY["roots"]():
             files.append(root)
+            # 只跟踪会影响模型目录的模块，语音库 6233 个文件不进时间戳树。
             trees.extend(root / name for name in (
-                "角色", "角色库", "characters", "roles", "家具", "家具库", "furniture",
-                "场景", "场景库", "scenes", "索引", "演出库"))
+                *_LIBRARY["module_names"]("role"),
+                *_LIBRARY["module_names"]("furniture"),
+                *_LIBRARY["module_names"]("scene"),
+                *_LIBRARY["module_names"]("performance"),
+                "索引"))
         config = ASSET_LIBRARY["read_json"](user / "performance-sources.json", {})
         if isinstance(config, dict):
             for key in ("teaRoot", "furniturePreviewRoot", "furniturePreviewOverrideRoot"):
@@ -1029,7 +1034,7 @@ class Handler(R09_HANDLER):
                     "/CH0181.glb", "/CH0193.glb", "/CH0181_halo.glb", "/CH0193_halo.glb",
                     "/shiroko.glb", "/shiroko-halo.glb", "/shiroko-halo-source.json"}:
                 for root in PERFORMANCES.roots():
-                    path = PERFORMANCES.file(root, "演出库/旧单席样本" + route)
+                    path = PERFORMANCES.file(root, _LIBRARY["rel"](root, "performance", "旧单席样本") + route)
                     if path:
                         return self.serve_static_file(path)
             if R09_PREVIEW and route.startswith("/interaction/tea/"):

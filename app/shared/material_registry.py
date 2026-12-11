@@ -2,9 +2,12 @@
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
+import runpy
 from threading import Lock
 from time import monotonic
 from urllib.parse import quote, unquote
+
+LIBRARY=runpy.run_path(str(Path(__file__).resolve().parent.parent/"library_paths.py"))
 
 MATERIAL_PREFIX='/material-assets/'
 PREVIEW_PREFIX='/material-previews/'
@@ -18,9 +21,11 @@ CACHE_TTL=10.0
 _CACHE_LOCK=Lock()
 
 def _stat_stamp(performance,relatives):
+    """规格串可以写旧名；按根归一成磁盘实际名后再 stat，否则改名后恒为 (0,0)。"""
     rows=[]
     for root in performance.roots():
         for relative in relatives:
+            relative=LIBRARY["map_relative"](root,relative)
             try:
                 stat=(root/relative).stat()
                 rows.append((str(root),relative,stat.st_mtime_ns,stat.st_size))
@@ -61,7 +66,7 @@ def pinned_file(performance, root, spec):
 def _native_room(performance):
     groups,files={},{}
     for root in performance.roots():
-        data=performance.definition(root,'演出库/索引/原生入房互动.json')
+        data=performance.definition(root,LIBRARY["rel"](root,"performance","索引","原生入房互动.json"))
         routes=data.get('routeAssets',{})
         checks=data.get('assetChecksums',{})
         for ident,source in data.get('definitions',{}).items():
@@ -81,7 +86,7 @@ def native_room(performance):
 def _victory_routes(performance):
     files={}
     for root in performance.roots():
-        for route,spec in performance.definition(root,'演出库/索引/联合胜利资源.json').get('routeAssets',{}).items():
+        for route,spec in performance.definition(root,LIBRARY["rel"](root,"performance","索引","联合胜利资源.json")).get('routeAssets',{}).items():
             if isinstance(route,str) and route.startswith(('/interaction/victory/clips/','/models/')):
                 if path:=pinned_file(performance,root,spec):files[route]=path
     return files
@@ -93,7 +98,7 @@ def victory_routes(performance):
 def _preview_records(performance):
     rows={}
     for root in performance.roots():
-        for row in performance.definition(root,'演出库/索引/演出预览图.json').get('items',[]):
+        for row in performance.definition(root,LIBRARY["rel"](root,"performance","索引","演出预览图.json")).get('items',[]):
             if isinstance(row,dict) and (path:=pinned_file(performance,root,row)):
                 rows[(row.get('kind'),str(row.get('key')))]=(row,path)
     return rows
@@ -132,19 +137,19 @@ def _appearance(performance):
     """Merge material styles/decor while translating portable paths to local routes."""
     content={};files={}
     for root in performance.roots():
-        raw=performance.definition(root,'家具库/索引/咖啡厅内容.json')
+        raw=performance.definition(root,LIBRARY["rel"](root,"furniture","索引","咖啡厅内容.json"))
         if raw:
             raw=deepcopy(raw)
             def translate(value):
                 if isinstance(value,list):return [translate(v) for v in value]
                 if isinstance(value,dict):return {k:translate(v) for k,v in value.items()}
                 if isinstance(value,str) and value.startswith('/candidate-assets/'):
-                    relative='家具库/assets/'+value.removeprefix('/candidate-assets/')
+                    relative=LIBRARY["rel"](root,"furniture","assets",value.removeprefix('/candidate-assets/'))
                     if path:=performance.file(root,relative):
                         url=MATERIAL_PREFIX+quote(relative,safe='/');files[url]=path;return url
                 return value
             content=translate(raw)
-        scene=performance.definition(root,'场景库/索引/场景外观.json')
+        scene=performance.definition(root,LIBRARY["rel"](root,"scene","索引","场景外观.json"))
         if scene:
             styles=deepcopy(scene.get('styles',{}))
             for rows in styles.values():
@@ -166,7 +171,7 @@ def appearance(performance):
 def _legacy_catalog(performance):
     result={"actors":[],"scenes":[]}
     for root in performance.roots():
-        row=performance.definition(root,"演出库/旧单席样本/catalog.json")
+        row=performance.definition(root,LIBRARY["rel"](root,"performance","旧单席样本","catalog.json"))
         if row:result=deepcopy(row)
     return result
 
@@ -183,7 +188,7 @@ def legacy_file(performance,route):
              "/bench-motion.json","/shiroko-halo-source.json"}
     if route not in allowed:return None
     for root in reversed(performance.roots()):
-        if path:=performance.file(root,"演出库/旧单席样本"+route):return path
+        if path:=performance.file(root,LIBRARY["rel"](root,"performance","旧单席样本")+route):return path
     return None
 
 def material_asset(performance,route):
@@ -195,8 +200,8 @@ def material_asset(performance,route):
     if route.startswith(PREVIEW_PREFIX):return preview_file(performance,route)
     if route.startswith(MATERIAL_PREFIX):return appearance(performance)[1].get(route)
     # The two room models retain original app fallbacks until external data exists.
-    names={'/room.glb':'场景库/房间模块/room.glb','/room20.glb':'场景库/房间模块/room-20x20.glb'}
-    if route in names:
+    tails={'/room.glb':'room.glb','/room20.glb':'room-20x20.glb'}
+    if route in tails:
         for root in reversed(performance.roots()):
-            if path:=performance.file(root,names[route]):return path
+            if path:=performance.file(root,LIBRARY["rel"](root,"scene","房间模块",tails[route])):return path
     return None

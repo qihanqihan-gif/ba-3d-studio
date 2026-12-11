@@ -54,7 +54,7 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     <a id="asset-return" class="asset-return" href="/stages#studio">返回工作台</a>
   </header>
   <section id="selfcheck" class="selfcheck" aria-labelledby="selfcheck-title" hidden>
-    <div class="selfcheck-heading"><h2 id="selfcheck-title">素材自检</h2><p class="hint">只核对素材目录与演出库的文件是否齐全，不加载模型。</p></div>
+    <div class="selfcheck-heading"><h2 id="selfcheck-title">素材自检</h2><p class="hint">只核对素材目录与互动演出库的文件是否齐全，不加载模型。</p></div>
     <div id="selfcheck-lights" class="selfcheck-lights" role="list"></div>
   </section>
   <nav class="bar" aria-label="素材入口"><a href="#local-assets-title">本地目录与预览</a><a href="#online-assets">从链接下载</a></nav>
@@ -97,7 +97,7 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     <small>角色和家具存到本机素材库。场景 GLB 从自由舞台打开。</small>
     <p><small>社区单独下载的家具 GLB 导入后可自由摆放；支持角色入席的互动家具还需配套席位与动作时间轴。</small></p>
   </section>
-  <section><h2>本机素材库</h2><p>有自己的 GLB 时，可以双击「打开素材文件夹.cmd」，按角色、家具或场景放入。下载的角色在动作室刷新角色库后可选，家具可在咖啡厅图鉴里找到。</p>
+  <section><h2>本机素材库</h2><p>有自己的 GLB 时，可以双击「打开素材文件夹.cmd」，按角色、家具、场景或互动演出放入——<strong>互动家具放 <code>互动演出库/单席家具/</code></strong>，普通摆设放 <code>普通家具库/</code>。下载的角色在动作室刷新角色库后可选，家具可在咖啡厅图鉴里找到。</p>
     <details><summary>社区来源与直接打开网页</summary>
       <p><a href="https://kotonbu.github.io/ba-motion-swap/" target="_blank" rel="noopener noreferrer">在线模型查看器</a> · <a href="https://github.com/kotonbu/BlueArchiveModels" target="_blank" rel="noopener noreferrer">社区模型仓库</a> · <a href="https://github.com/MoChenAiMoYu/BA-Motion-Swap/releases" target="_blank" rel="noopener noreferrer">社区离线发行</a></p>
       <form id="source-form"><label for="asset-source">要在浏览器打开的地址</label><input id="asset-source" type="url" placeholder="http://127.0.0.1:9000/" required><div class="bar"><button type="submit" class="secondary">在新标签打开</button></div><p id="source-feedback" role="status"></p></form>

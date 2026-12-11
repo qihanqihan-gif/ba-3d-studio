@@ -19,6 +19,10 @@ from tempfile import NamedTemporaryFile
 class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = False
     allow_reuse_port = False
+    # 素材页一次要拉上千张缩略图，socketserver 默认 backlog 只有 5。
+    # 待处理连接超过 backlog 时系统会丢 SYN，页面表现为零星
+    # ERR_CONNECTION_TIMED_OUT（不是 404，也不是模型解析失败）。
+    request_queue_size = 128
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

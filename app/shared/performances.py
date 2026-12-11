@@ -6,6 +6,7 @@ import runpy
 from time import monotonic
 
 MATERIALS = runpy.run_path(str(Path(__file__).with_name("material_registry.py")))
+LIBRARY = runpy.run_path(str(Path(__file__).resolve().parent.parent / "library_paths.py"))
 from urllib.parse import unquote
 
 SEAT_MANIFESTS = ("目录.json", "社区互动01/目录.json", "日服互动01/目录.json",
@@ -25,10 +26,16 @@ class Performances:
         return self.assets["roots"]()
 
     def material_stamp(self, relatives):
-        """A cheap change detector for material index files."""
+        """A cheap change detector for material index files.
+
+        `relatives` 是可以带旧模块名的说明性路径（如 "演出库/索引/家具反查.json"），
+        这里逐根归一成磁盘实际名后再 stat —— 否则目录一改名，stat 全部失败、
+        时间戳恒为 (0,0)，下面的缓存就再也不会失效。
+        """
         rows = []
         for root in self.roots():
             for relative in relatives:
+                relative = LIBRARY["map_relative"](root, relative)
                 try:
                     stat = (root / relative).stat()
                     rows.append((str(root), relative, stat.st_mtime_ns, stat.st_size))
@@ -37,6 +44,12 @@ class Performances:
         return tuple(rows)
 
     def file(self, root, relative):
+        """素材读取的唯一出口：先归一模块目录名，再交给 safe_file 做越界/链接校验。
+
+        definition() 也走这里，所以旧名、新名、玩家自定义的目录名都在这一个地方被消化，
+        下游不需要知道磁盘上到底叫 `演出库` 还是 `互动演出库`。
+        """
+        relative = LIBRARY["map_relative"](root, relative)
         suffix = Path(relative).suffix.lower()
         if suffix in PLAYER_SUFFIXES:
             return self.assets["safe_file"](root, relative, suffix)
@@ -60,11 +73,11 @@ class Performances:
     def seat_roots(self, bundled):
         roots = [bundled, *self.optional_seat_roots()]
         for root in self.roots():
-            roots.append(root / "演出库" / "单席家具")
-            info = self.definition(root, "演出库/索引/单席来源.json")
+            roots.append(LIBRARY["module_path"](root, "performance", "单席家具"))
+            info = self.definition(root, LIBRARY["rel"](root, "performance", "索引", "单席来源.json"))
             for folder in info.get("roots", []):
                 if isinstance(folder, str) and folder and not Path(folder).is_absolute() and ".." not in Path(folder).parts and ":" not in folder and "\\" not in folder:
-                    roots.append(root / folder)
+                    roots.append(root / LIBRARY["map_relative"](root, folder))
         return tuple(dict.fromkeys(folder.resolve() for folder in roots if self.assets["regular_directory"](folder)))
 
     def seats(self, bundled):
@@ -110,7 +123,7 @@ class Performances:
     def victory(self):
         groups = {}
         bundled = self.app / "cafe" / "victory"
-        for root in (bundled, *(root / "演出库/联合胜利" for root in self.roots())):
+        for root in (bundled, *(LIBRARY["module_path"](root, "performance", "联合胜利") for root in self.roots())):
             for key, group in self.definition(root, "groups.json").get("groups", {}).items():
                 if (re.fullmatch(r"[\w-]{1,96}", key) and isinstance(group, dict)
                         and isinstance(group.get("actors"), list)):
@@ -122,7 +135,8 @@ class Performances:
             return path
         name = unquote(route.removeprefix(VICTORY_PREFIX))
         if re.fullmatch(r"[\w .()~-]+\.glb", name):
-            for root in (*(root / "演出库/联合胜利" for root in reversed(self.roots())),
+            for root in (*(LIBRARY["module_path"](root, "performance", "联合胜利")
+                           for root in reversed(self.roots())),
                          self.app / "cafe/victory"):
                 if path := self.file(root, "clips/" + name):
                     return path
@@ -141,10 +155,10 @@ class Performances:
     def _native_previews(self):
         groups, files = {}, {}
         for root in self.roots():
-            for group in self.definition(root, "演出库/索引/家具反查.json").get("links", []):
+            for group in self.definition(root, LIBRARY["rel"](root, "performance", "索引", "家具反查.json")).get("links", []):
                 if group.get("kind") != "nativeGroup" or not isinstance(group.get("plan"), str):
                     continue
-                plan = "演出库/" + group["plan"]
+                plan = LIBRARY["rel"](root, "performance", group["plan"])
                 definition = self.definition(root, plan).get(str(group.get("sourceKey")))
                 if not definition:
                     continue
@@ -193,7 +207,7 @@ class Performances:
     def furniture_labels(self):
         labels = {}
         for root in self.roots():
-            for row in self.definition(root, "家具库/索引/家具目录.json").get("items", []):
+            for row in self.definition(root, LIBRARY["rel"](root, "furniture", "索引", "家具目录.json")).get("items", []):
                 if not isinstance(row, dict) or not isinstance(row.get("label"), str):
                     continue
                 for variant in row.get("placementModels", []):
@@ -207,8 +221,8 @@ class Performances:
         root = config.get("teaRoot") if isinstance(config, dict) else None
         if not root:
             for material_root in reversed(self.roots()):
-                if self.file(material_root, "演出库/茶会桌三席/三席演出.json"):
-                    root = str(material_root / "演出库/茶会桌三席")
+                if self.file(material_root, LIBRARY["rel"](material_root, "performance", "茶会桌三席", "三席演出.json")):
+                    root = str(LIBRARY["module_path"](material_root, "performance", "茶会桌三席"))
                     break
         tea = Path(root) if isinstance(root, str) and root else None
         if not tea or not tea.is_absolute() or tea.parent == tea or not self.assets["regular_directory"](tea):
@@ -234,8 +248,11 @@ class Performances:
         if not isinstance(prefab, str) or not re.fullmatch(r"[a-z0-9_-]{1,150}", prefab.casefold()):
             return None
         for root in self.roots():
+            folders = (LIBRARY["rel"](root, "furniture", "assets"),
+                       LIBRARY["rel"](root, "furniture", "previews"),
+                       LIBRARY["rel"](root, "scene", "assets"))
             for suffix in (".webp", ".png"):
-                for folder in ("家具库/assets", "家具库/previews", "场景库/assets"):
+                for folder in folders:
                     if path := self.file(root, f"{folder}/{prefab}{suffix}"):
                         return path
         config = self.assets["read_json"](self.app.parent / "user/performance-sources.json", {})
@@ -267,7 +284,7 @@ class Performances:
             ident = link.get("roomDefinitionKey")
             if ident:
                 # 形态一：原生入房互动.json 里的 definitions + routeAssets
-                data = self.definition(root, "演出库/索引/原生入房互动.json")
+                data = self.definition(root, LIBRARY["rel"](root, "performance", "索引", "原生入房互动.json"))
                 spec = (data.get("definitions") or {}).get(str(ident))
                 if not isinstance(spec, dict):
                     return ["原生入房互动.json 里没有 " + str(ident)]
@@ -282,7 +299,7 @@ class Performances:
                 if wanted:
                     return sorted(set(wanted))
                 return ["配对资产校验未通过（文件在但校验和或结构不符）"]
-            plan = "演出库/" + str(link.get("plan") or "")
+            plan = LIBRARY["rel"](root, "performance", str(link.get("plan") or ""))
             folder = plan.rsplit("/", 1)[0]
             key = link.get("sourceKey")
             # 形态二：plan 是 manifest，sourceKey 取其中一条定义；
@@ -307,14 +324,14 @@ class Performances:
     def _selfcheck(self):
         links, singles, roles = [], [], []
         for root in self.roots():
-            for link in self.definition(root, "演出库/索引/家具反查.json").get("links", []):
+            for link in self.definition(root, LIBRARY["rel"](root, "performance", "索引", "家具反查.json")).get("links", []):
                 if not isinstance(link, dict):
                     continue
                 if link.get("kind") == "nativeGroup":
                     links.append(link)
                 else:
                     device = link.get("deviceModel")
-                    missing = [] if device and self.file(root, "演出库/" + str(device)) else [str(device or "deviceModel")]
+                    missing = [] if device and self.file(root, LIBRARY["rel"](root, "performance", str(device))) else [str(device or "deviceModel")]
                     singles.append({"label": link.get("label") or link.get("id"), "kind": link.get("kind"),
                                     "missing": missing})
             for row in self.definition(root, "索引/角色目录.json").get("entries", []):

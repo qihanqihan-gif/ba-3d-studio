@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import runpy
 import tempfile
 import threading
 from time import monotonic
@@ -12,12 +13,12 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 USER_DIR = PACKAGE_ROOT / "user"
 SOURCES_FILE = USER_DIR / "asset-sources.json"
 INDEX_FILE = USER_DIR / "asset-index.json"
-CATEGORY_NAMES = {
-    "role": ("角色", "角色库", "characters", "roles"),
-    "furniture": ("家具", "家具库", "furniture"),
-    "scene": ("场景", "场景库", "scenes"),
-}
-VOICE_NAMES = ("语音", "语音库", "audio", "voices")
+
+# 素材库模块目录名统一由 library_paths 决定：新名优先、旧名永久兼容。
+# 这里不再各写一份中文名表 —— 以前三处各写一份，改名时必然漏掉一处。
+LIBRARY = runpy.run_path(str(Path(__file__).resolve().parent / "library_paths.py"))
+CATEGORY_NAMES = {kind: LIBRARY["module_names"](kind) for kind in ("role", "furniture", "scene")}
+VOICE_NAMES = LIBRARY["module_names"]("voice")
 AUDIO_EXTENSIONS = {".ogg", ".wav", ".mp3", ".m4a", ".opus", ".aac", ".flac"}
 LOCK = threading.RLock()
 _snapshot = None
@@ -160,26 +161,25 @@ def portable_rows(root):
         meta = dict(row.get("sourceIndexEntry") or {})
         meta.update({key: row[key] for key in ("id", "label", "aliases", "kind") if key in row})
         rows.append((row.get("relativePath"), "role", meta))
-    furniture = read_json(root / "家具库" / "索引" / "家具目录.json", {})
+    furniture = read_json(LIBRARY["module_path"](root, "furniture", "索引", "家具目录.json"), {})
     for row in furniture.get("items", []) if isinstance(furniture, dict) else []:
         if not isinstance(row, dict):
             continue
         for variant in row.get("placementModels", []):
             relative = variant.get("path") if isinstance(variant, dict) else None
             if isinstance(relative, str):
-                rows.append(("家具库/" + relative, "furniture", row))
+                rows.append((LIBRARY["rel"](root, "furniture", relative), "furniture", row))
     for name in ("room.glb", "room-20x20.glb"):
-        path = "场景库/房间模块/" + name
+        path = LIBRARY["rel"](root, "scene", "房间模块", name)
         if (root / path).is_file():
             rows.append((path, "scene", {}))
     return rows
 
 
 HOUSEKEEPING = {"索引", "previews", "素材打包暂存文件夹", "存档", "saves", "user", "cache", "缓存"}
-NOT_A_DROP_ZONE = {
-    "演出库", "演出", "performance", "performances",
-    "语音", "语音库", "audio", "voices",
-}
+# 演出与语音两个模块不是"玩家自建目录"，扫它们会把上千个演出/音频文件当模型塞进目录。
+NOT_A_DROP_ZONE = {name.casefold() for name in (
+    *LIBRARY["module_names"]("performance"), *LIBRARY["module_names"]("voice"))}
 TYPED_DIR_NAMES = {name.casefold() for names in CATEGORY_NAMES.values() for name in names}
 
 
@@ -187,16 +187,16 @@ def folder_models(root, *, skip_indexed_assets=False):
     """根目录平铺 GLB + 受支持的类型目录 + 玩家自建的一层子目录。
 
     以前有正式索引时只扫根目录平铺文件（`loose_only`），类型目录整个跳过——于是玩家把
-    新家具扔进 `家具库/` 反而看不见，而 `家具库/` 恰恰是最直觉的放法。现在三种位置都扫：
+    新家具扔进 `普通家具库/` 反而看不见，而那里恰恰是最直觉的放法。现在三种位置都扫：
 
     - `素材库/*.glb` 平铺
-    - `素材库/家具库|角色库|场景库/**` 以及中英别名，深度 3 层以内
-    - `素材库/玩家自建目录/` 及其下一层，跳过程序自己的目录和 `演出库`/`语音库`
+    - `素材库/普通家具库|角色库|咖啡厅场景库/**`（旧名 `家具库`/`场景库` 同样认），深度 3 层以内
+    - `素材库/玩家自建目录/` 及其下一层，跳过程序自己的目录和 `互动演出库`/`语音库`
 
     `skip_indexed_assets`：正式索引认领的是 `<类型目录>/assets/` 这一层（家具目录 667 条
-    placementModels、场景库 776 个分件都在里面）。索引存在时跳过它，否则会把 776 个场景
+    placementModels、场景 776 个分件都在里面）。索引存在时跳过它，否则会把 776 个场景
     分件和 110 个墙地板分件塞进目录，冷扫还会从 0.9 秒涨到 2.8 秒。玩家自建目录和
-    类型目录根部仍然照扫，所以"扔进 家具库/"照样能认。
+    类型目录根部仍然照扫，所以"扔进 普通家具库/"照样能认。
     """
     for path in sorted(root.iterdir()):
         if path.suffix.casefold() == ".glb":
@@ -239,7 +239,7 @@ def known_names(root=None):
     """名字表：包内自带的两份小表，再加素材根里正式索引登记过的条目。
 
     包内的 `cafe/furniture-catalog.json` 只有 2 条（chair_01、sidetable），拿它认家具
-    等于没有；真正的 667 条名字在 `家具库/索引/家具目录.json` 的 placementModels 里。
+    等于没有；真正的 667 条名字在 `普通家具库/索引/家具目录.json` 的 placementModels 里。
     不读它的话，玩家平铺进来的互动家具会被一律判成角色，进不了家具列表。
     """
     role_names = {}
@@ -255,7 +255,7 @@ def known_names(root=None):
             furniture_names[key] = {"label": row.get("name") or key}
     if root is None:
         return role_names, furniture_names
-    furniture = read_json(root / "家具库" / "索引" / "家具目录.json", {})
+    furniture = read_json(LIBRARY["module_path"](root, "furniture", "索引", "家具目录.json"), {})
     for row in (furniture.get("items", []) if isinstance(furniture, dict) else ()):
         if not isinstance(row, dict) or not isinstance(row.get("label"), str):
             continue
@@ -367,7 +367,7 @@ def unregistered(force=False):
         for root in active_roots:
             known = {relative for relative, _kind, _meta in portable_rows(root)}
             roles, furniture = known_names(root)
-            # 场景库/assets 里有一批和家具库同名的预制件副本（776 个里 666 个重名）。
+            # 咖啡厅场景库/assets 里有一批和普通家具库同名的预制件副本（776 个里 666 个重名）。
             # 只在"索引没登记过、且文件名也没出现过"时才收，避免同一件模型列两遍。
             registered = set(furniture) | set(roles)
             for kind, names in CATEGORY_NAMES.items():
