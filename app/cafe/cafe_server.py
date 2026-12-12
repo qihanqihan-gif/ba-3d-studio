@@ -17,7 +17,7 @@ import time
 from http.server import ThreadingHTTPServer
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import webbrowser
 
@@ -36,8 +36,13 @@ service_identity = _PORT_TOOLS["service_identity"]
 ASSET_CACHE_VERSION = 2
 GLB_MIME = "model/gltf-binary"
 ASSET_ROOT = PATHS["asset_root"]()
-ASSET_MAX_BYTES = 40 * 1024 * 1024
-MANIFEST_MAX_BYTES = 512 * 1024
+# One GLB may reach 256 MiB: community packs already ship models well past the
+# old 40 MiB guess, and the format's own length field allows far more.  Archives
+# keep a separate, smaller ceiling so a single import cannot expand into a
+# multi-hundred-MiB buffer on top of the compressed body.
+ASSET_MAX_BYTES = 256 * 1024 * 1024
+ASSET_ZIP_MAX_BYTES = 80 * 1024 * 1024
+MANIFEST_MAX_BYTES = 1024 * 1024
 ASSET_BATCH_LIMIT = 5
 ASSET_LOCK = threading.Lock()
 WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL",
@@ -368,9 +373,21 @@ FILES.update({
 })
 
 
+# A remote file may hop through unrelated public hosts on the way out: Hub
+# mirrors answer with a cache URL, Release pages point at object storage, and
+# self-hosted CDNs do the same.  Redirects are therefore followed, but under
+# our own control -- urllib is not allowed to chase them silently, because each
+# hop has to pass the same scheme and public/private test as the first request.
+_ASSET_MAX_REDIRECTS = 5
+
+
 class _NoAssetRedirect(HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, msg, headers, newurl):
-        raise ValueError("远程地址发生了未允许的跳转")
+    """Hand 3xx responses back to the caller instead of following them here."""
+
+    def http_error_302(self, request, fp, code, msg, headers):
+        return fp
+
+    http_error_301 = http_error_303 = http_error_305 = http_error_307 = http_error_308 = http_error_302
 
 
 _ASSET_OPENER = build_opener(_NoAssetRedirect)
@@ -412,26 +429,41 @@ def _check_asset_url(url, original=None):
 
 def _read_asset_url(url, limit, *, original=None):
     url = _check_asset_url(url, original)
-    request = Request(url, headers={"User-Agent": "BA-3D-Studio/0.2", "Accept": "application/json"})
-    try:
-        with _ASSET_OPENER.open(request, timeout=15) as response:
-            if response.geturl() != url:
-                raise ValueError("远程地址发生了未允许的跳转")
-            size = response.headers.get("Content-Length")
-            if size and int(size) > limit:
-                raise ValueError("远程内容超过大小限制")
-            chunks, total = [], 0
-            while True:
-                block = response.read(min(1024 * 1024, limit - total + 1))
-                if not block:
-                    break
-                total += len(block)
-                if total > limit:
+    seen = {url}
+    for _ in range(_ASSET_MAX_REDIRECTS + 1):
+        request = Request(url, headers={"User-Agent": "BA-3D-Studio/0.2", "Accept": "application/json"})
+        try:
+            # 45s per socket read: a 256 MiB model over a slow link, or a CDN that
+            # answers after a redirect, must not trip on the first byte alone.
+            with _ASSET_OPENER.open(request, timeout=45) as response:
+                location = response.headers.get("Location")
+                if 300 <= response.status < 400:
+                    if not location:
+                        raise ValueError("远程地址发生了未允许的跳转")
+                    # Same gate as the first request: absolute or relative, the
+                    # next hop must still be a plain public HTTP(S) address.
+                    target = _check_asset_url(urljoin(url, location), original)
+                    if target in seen:
+                        raise ValueError("远程地址发生了循环跳转")
+                    seen.add(target)
+                    url = target
+                    continue
+                size = response.headers.get("Content-Length")
+                if size and int(size) > limit:
                     raise ValueError("远程内容超过大小限制")
-                chunks.append(block)
-            return b"".join(chunks)
-    except (HTTPError, URLError, TimeoutError, OSError) as error:
-        raise ValueError("远程地址读取失败") from error
+                chunks, total = [], 0
+                while True:
+                    block = response.read(min(1024 * 1024, limit - total + 1))
+                    if not block:
+                        break
+                    total += len(block)
+                    if total > limit:
+                        raise ValueError("远程内容超过大小限制")
+                    chunks.append(block)
+                return b"".join(chunks)
+        except (HTTPError, URLError, TimeoutError, OSError) as error:
+            raise ValueError(f"远程地址读取失败：{error}") from error
+    raise ValueError("远程地址跳转次数过多")
 
 
 @lru_cache(maxsize=32)
@@ -1340,17 +1372,19 @@ class Handler(BASE["Handler"]):
                 kind, name = (parse_qs(urlsplit(self.path).query).get(key, [""])[0] for key in ("kind", "name"))
                 if kind not in {"role", "furniture", "scene"}:
                     raise ValueError("请选择角色、家具或场景")
-                limit = 2 * ASSET_MAX_BYTES if name.casefold().endswith(".zip") else ASSET_MAX_BYTES
+                limit = ASSET_ZIP_MAX_BYTES if name.casefold().endswith(".zip") else ASSET_MAX_BYTES
                 if not 0 < size <= limit:
-                    return self.cafe_json(413, {"error": "单个 GLB 上限 40 MiB，ZIP 上限 80 MiB"})
+                    return self.cafe_json(413, {"error": f"单个 GLB 上限 {ASSET_MAX_BYTES // 1048576} MiB，ZIP 上限 {ASSET_ZIP_MAX_BYTES // 1048576} MiB"})
                 if self.headers.get_content_type() != "application/octet-stream":
                     return self.cafe_json(415, {"error": "请选择本机 GLB 或 ZIP 文件"})
-                data = self.rfile.read(size)
-                if len(data) != size:
-                    raise ValueError("上传未读完，请重试")
                 import_models = runpy.run_path(str(APP / "asset_import.py"))["import_models"]
                 folder = PATHS["asset_category"](kind)
                 with ASSET_LOCK:
+                    # Buffer inside the lock: a second tab importing at the same
+                    # moment must not add a second full-size body to memory.
+                    data = self.rfile.read(size)
+                    if len(data) != size:
+                        raise ValueError("上传未读完，请重试")
                     folder.mkdir(parents=True, exist_ok=True)
                     if not folder.resolve().is_relative_to(ASSET_ROOT.resolve()):
                         raise ValueError("素材目标位置无效")

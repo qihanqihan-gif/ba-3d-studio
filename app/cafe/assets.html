@@ -25,6 +25,9 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
 .asset-row:last-child{border-bottom:0}.asset-row small{display:block}.asset-row span{overflow-wrap:anywhere}
 .asset-row:has(input:checked){background:#edf7f3}.asset-empty{padding:12px}
 #manifest-feedback,#asset-download-feedback,#source-feedback{min-height:1em}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
+.presets button{padding:6px 10px;font-size:.88rem}
+.preset-note{margin:0 0 10px;font-size:.82rem;color:#4c665f}
 .selfcheck-heading{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
 .selfcheck-heading h2{margin:0}
 .selfcheck-heading .hint{margin:0}
@@ -69,14 +72,16 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     <button type="button" class="secondary" id="more-assets" hidden>显示更多</button><p id="asset-status" class="status" role="status" aria-live="polite">等待素材库</p>
   </section>
   <section id="online-assets" aria-label="在线素材库">
+    <div id="asset-presets" class="presets" role="group" aria-label="预设来源快选"></div>
+    <p class="preset-note">预设只是公开的非商用二创索引；也可以直接粘贴任意清单或 GLB 链接，或改用上方本机目录。</p>
     <form id="asset-manifest-form">
       <label for="asset-manifest-source">素材库地址
-        <input id="asset-manifest-source" type="url" value="https://github.com/kotonbu/BlueArchiveModels" required>
+        <input id="asset-manifest-source" type="url" required>
       </label>
       <label id="direct-kind-field" hidden>保存为
         <select id="direct-kind"><option value="role">角色</option><option value="furniture">家具</option><option value="scene">场景</option></select>
       </label>
-      <div class="bar"><button type="submit">1. 读取清单（暂不下载）</button></div>
+      <div class="bar"><button type="submit" id="manifest-submit">1. 读取清单（暂不下载）</button></div>
       <p id="manifest-feedback" role="status"></p>
     </form>
     <div class="filters">
@@ -128,6 +133,31 @@ let downloading = false;
 let stop = false;
 let shown = [];
 
+// 预设来源集中在这一张表里：增删镜像、换清单或加自建站只改这里。
+const PRESETS = [
+  {label:'社区模型库（kotonbu）', url:'https://github.com/kotonbu/BlueArchiveModels'},
+  {label:'全量素材库（HF 镜像）', url:'https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets/resolve/main/manifest.json'},
+];
+
+function renderPresets() {
+  const box = el('asset-presets');
+  for (const preset of PRESETS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = preset.label;
+    button.title = preset.url;
+    button.addEventListener('click', () => {
+      if (reading || downloading) return;
+      source.value = preset.url;
+      sourceFields();
+      form.requestSubmit();
+    });
+    box.append(button);
+  }
+  if (!source.value.trim() && PRESETS.length) source.value = PRESETS[0].url;
+}
+
 function inlineSize(bytes) {
   return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
 }
@@ -145,7 +175,7 @@ function updateButtons() {
   const someUnknown = picked.some(row => !Number.isFinite(row.size));
   const size = anyKnown ? ' · ' + (someUnknown ? '至少 ' : '') + inlineSize(total) : '';
   el('asset-selection').textContent = '已勾选 ' + picked.length + ' 项' + size;
-  form.querySelector('button').disabled = reading || downloading;
+  el('manifest-submit').disabled = reading || downloading;
   selectAll.disabled = reading || downloading || !shown.some(row => !selected.has(row.url));
   clear.disabled = downloading || !picked.length;
   start.disabled = reading || downloading || !picked.length;
@@ -275,6 +305,7 @@ el('source-form').addEventListener('submit', event => {
     feedback.textContent = '请输入不含登录信息的 HTTP 或 HTTPS 地址。';
   }
 });
+renderPresets();
 sourceFields();
 render();
 </script>
