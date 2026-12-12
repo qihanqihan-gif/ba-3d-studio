@@ -32,7 +32,7 @@ BA 3D Studio is a local 3D animation workbench with motion retargeting, a café 
 
 ## 开箱与可选扩展
 
-**素材随附范围** · 源码仓库和 Windows 便携包只附少量原创示例 GLB，不提供官方 GLB 资源包或音频素材包。
+**素材随附范围** · 源码仓库和 Windows 便携包只附少量原创示例 GLB，不提供官方 GLB 资源包或音频素材包。要一次拿全，另有公开镜像的一次性压缩包（框架本体 + 三个素材包），见[镜像说明](https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets)。
 
 开箱即可用两只原创公仔在动作室换动作，也可以到自由舞台导入自己的 GLB。咖啡厅自带暖白墙、青色墙裙和错缝地砖，默认打开 20 × 20 的原创空房。墙面和地砖可单独换色，样例椅和边桌可直接摆放并保存。演示图里的主题墙纸、地板和互动家具需要本地配套素材。「素材库」用于按需下载。潜水池双人和 24 套小游戏属于需要配套演出资产的可选扩展。语音位置、中英文目录和所需扩展详见[首发目录与扩展](docs/directory-layout.md)。
 

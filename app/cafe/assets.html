@@ -28,6 +28,11 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
 .presets{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
 .presets button{padding:6px 10px;font-size:.88rem}
 .preset-note{margin:0 0 10px;font-size:.82rem;color:#4c665f}
+.first-run{margin:12px 0;padding:10px 14px;background:#fff;border:1px solid #ccded5;border-radius:12px}
+.first-run summary{cursor:pointer;font-weight:600;color:#125c53}
+.first-run ol{margin:8px 0 6px;padding-left:22px;line-height:1.6}
+.first-run li{margin-bottom:4px}
+.first-run p{margin:0;font-size:.84rem;color:#4c665f}
 .selfcheck-heading{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
 .selfcheck-heading h2{margin:0}
 .selfcheck-heading .hint{margin:0}
@@ -56,6 +61,15 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
     <h1>素材库</h1>
     <a id="asset-return" class="asset-return" href="/stages#studio">返回工作台</a>
   </header>
+  <details id="first-run-guide" class="first-run">
+    <summary>首次使用 3 步</summary>
+    <ol>
+      <li><strong>解压框架本体</strong>到任意目录。别放进 <code>C:\Program Files</code>，那里普通权限写不进存档。</li>
+      <li><strong>素材解压进 <code>素材库\</code></strong>：01 / 02 / 03 三个包全部解压到同一个 <code>素材库\</code>，各包自带顶层目录，不会互相覆盖。也可以先不下载，就在本页按需勾单个模型。</li>
+      <li><strong>双击 <code>start-studio.cmd</code></strong> 启动（需要 Python 3.13）。窗口里出现地址、浏览器自动打开即成功。</li>
+    </ol>
+    <p>整包下载比逐个勾快得多：<a href="https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets/tree/main/packs" target="_blank" rel="noopener noreferrer">素材镜像 packs 目录</a>（含框架本体）。国内线路走 hf-mirror 镜像。</p>
+  </details>
   <section id="selfcheck" class="selfcheck" aria-labelledby="selfcheck-title" hidden>
     <div class="selfcheck-heading"><h2 id="selfcheck-title">素材自检</h2><p class="hint">只核对素材目录与互动演出库的文件是否齐全，不加载模型。</p></div>
     <div id="selfcheck-lights" class="selfcheck-lights" role="list"></div>

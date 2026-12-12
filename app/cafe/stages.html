@@ -12,6 +12,10 @@ nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;colo
 nav a[aria-current=page]{color:#125c53;border-color:#167568;font-weight:700}
 main{min-height:0;flex:1}iframe{border:0;width:100%;height:100%;display:block}[hidden]{display:none!important}
 #frame-studio[data-loading=true]{visibility:hidden}
+.first-run{flex:0 0 auto;padding:0 clamp(6px,3vw,46px);background:#fffefa;border-bottom:1px solid #cbd8d0;font-size:13px}
+.first-run summary{cursor:pointer;padding:7px 0;color:#125c53;font-weight:600}
+.first-run ol{margin:0 0 4px;padding-left:22px;line-height:1.6;max-width:920px}
+.first-run p{margin:0 0 8px;color:#4c665f;max-width:920px}
 .opening-panel{display:flex;align-items:center;gap:8px;padding:6px 14px}
 .opening-panel button{min-height:36px;padding:6px 11px;border:1px solid #b3c6bd;border-radius:7px;background:#fffefa;color:#184d47;font:inherit;cursor:pointer}
 html[data-ani-layout=compact] header{padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right));gap:4px}
@@ -30,6 +34,12 @@ catch(error){
 }
 </script><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
 <a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="asset-launcher" aria-haspopup="dialog">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
+<details id="first-run-guide" class="first-run"><summary>首次使用 3 步</summary>
+<ol><li><strong>解压框架本体</strong>到任意目录，别放进 <code>C:\Program Files</code>。</li>
+<li><strong>素材</strong>：01 / 02 / 03 三个包全部解压进同一个 <code>素材库\</code>，各包自带顶层目录，不会互相覆盖；也可以不下载，在「素材库」按需勾单个模型。</li>
+<li><strong>双击 <code>start-studio.cmd</code></strong>（需要 Python 3.13），出现地址即成功。</li></ol>
+<p>整包更快：<a href="https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets/tree/main/packs" target="_blank" rel="noopener noreferrer">素材镜像 packs 目录</a>（含框架本体） · 国内线路走 hf-mirror 镜像。</p>
+</details>
 <div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
 <main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe><iframe id="frame-assets" data-src="/resources/" referrerpolicy="origin" title="素材库" hidden></iframe></main>
 <dialog id="asset-launcher" aria-labelledby="asset-launcher-title">

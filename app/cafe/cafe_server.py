@@ -42,7 +42,7 @@ ASSET_ROOT = PATHS["asset_root"]()
 # multi-hundred-MiB buffer on top of the compressed body.
 ASSET_MAX_BYTES = 256 * 1024 * 1024
 ASSET_ZIP_MAX_BYTES = 80 * 1024 * 1024
-MANIFEST_MAX_BYTES = 1024 * 1024
+MANIFEST_MAX_BYTES = 2 * 1024 * 1024
 ASSET_BATCH_LIMIT = 5
 ASSET_LOCK = threading.Lock()
 WINDOWS_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL",
@@ -517,15 +517,20 @@ def _asset_manifest(source, direct_kind="role"):
         return {"source": source, "assets": [{"name": name, "kind": direct_kind, "url": url}]}
     payload = json.loads(_read_asset_url(source, MANIFEST_MAX_BYTES, original=source))
     rows = payload.get("assets") if isinstance(payload, dict) else payload
-    if not isinstance(rows, list) or len(rows) > 2000:
+    if not isinstance(rows, list) or len(rows) > 5000:
         raise ValueError("清单格式无效")
     checked = []
     for row in rows:
         if not isinstance(row, dict) or row.get("kind") not in {"role", "furniture", "scene"}:
             raise ValueError("清单缺少有效类别")
+        # Any public host is fine here: the Hub, a mirror, a Release page or
+        # the user's own CDN.  Each URL still passes the private-host gate in
+        # _check_asset_url, so a public manifest cannot be turned into a
+        # probe of this machine.  Only the scheme is pinned: an HTTPS
+        # manifest must not hand out models a network attacker could swap.
         url = _check_asset_url(row.get("url"), source)
-        if _asset_scope(url) != _asset_scope(source) or urlsplit(url).scheme != parsed.scheme:
-            raise ValueError("JSON 清单中的素材须与清单使用同一个资源服务器")
+        if parsed.scheme == "https" and urlsplit(url).scheme != "https":
+            raise ValueError("HTTPS 清单不能引用 HTTP 素材")
         name = _asset_name(row.get("name") or Path(urlsplit(url).path).name)
         item = {"name": name, "kind": row["kind"], "url": url}
         for key in ("size", "sha256"):
