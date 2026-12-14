@@ -36,6 +36,7 @@
           alt="出镜角色的实时三维模型。触屏单指旋转、双指缩放，鼠标拖动旋转并滚轮缩放"></model-viewer>
         <div id="studio-camera-stick" class="studio-camera-stick" hidden aria-label="镜头平移摇杆"><span></span></div>
         <div id="ensemble-overlay"></div>
+        <p id="ensemble-props-help" class="small-library-hint" hidden>合演席位可分别隐藏动作道具；只影响当前席位，换人或移除合演会恢复。</p>
         <div class="frame-controls">
           <div id="frame-options" role="group" aria-label="取景范围" hidden>
             <button id="frame-actor" type="button" aria-pressed="true">人物</button>
@@ -54,6 +55,7 @@
         <div class="transport-foot">
           <div class="facts"><span id="binding" role="status">等待素材</span><span class="camera-hint"><span class="pointer-hint">拖动旋转 · 滚轮缩放</span><span class="touch-hint">单指旋转 · 双指缩放</span></span></div>
           <small id="glb-export-status" role="status"></small>
+          <button type="button" id="transport-motion" aria-haspopup="dialog" aria-controls="motion-picker" aria-expanded="false" disabled>换动作</button>
           <button type="button" id="studio-export-open" popovertarget="studio-exports">导出 <span aria-hidden="true">▾</span></button>
         </div>
         <div id="studio-exports" popover tabindex="-1" aria-label="录制与导出">
@@ -92,12 +94,30 @@
         <label class="scope"><input id="donorHalo" type="checkbox" disabled>使用动作角色的光环</label>
         <label class="scope" hidden><input id="alternateOutfit" type="checkbox">使用出镜角色的另一套装束</label>
         <label class="scope" hidden><input id="hideMotionBags" type="checkbox" disabled>隐藏动作箱包</label>
+        <label class="scope" hidden title="取消勾选后跟随动作原有显隐。原始素材保持不变。"><input id="hideMotionProps" type="checkbox" disabled>隐藏动作道具</label>
+        <small id="motion-prop-note" hidden>隐藏会影响导出画面。如需保留道具，请先恢复默认。</small>
+        <details id="motion-prop-picker" hidden>
+          <summary id="motion-prop-count">分组隐藏</summary>
+          <div id="motion-prop-choices"></div>
+          <button type="button" id="restore-motion-props">恢复动作默认</button>
+        </details>
         <label class="scope" hidden><input id="showUnusedEquipment" type="checkbox">显示供体的未驱动装备</label>
           <label class="scope" hidden><input id="seatSkirt" type="checkbox" checked>坐姿裙摆修正</label>
-        <label class="scope"><input id="toon" type="checkbox">原站风格着色与描边</label>
       </details>
       <details id="studio-lighting" class="interactions studio-lighting">
-        <summary>打光</summary>
+        <summary>打光 <span id="light-status">默认材质</span></summary>
+        <label class="lighting-style">角色着色
+          <select id="toon-style" aria-describedby="toon-hint">
+            <option value="neutral">中性 · 彩色细描边（试验）</option>
+            <option value="clean">中性 · 无描边（试验）</option>
+            <option value="legacy">旧版风格 · 描边</option>
+          </select>
+        </label>
+        <small id="toon-hint">打光会保留在 PNG 和短片中，不写入 GLB。调节时自动开启着色，重置只恢复光向与滑杆。</small>
+        <div class="lighting-tools">
+          <button type="button" id="lighting-compare">切换到默认材质</button>
+          <button type="button" class="stage-lighting-reset">重置打光</button>
+        </div>
         <div class="stage-lighting-presets" role="group" aria-label="灯光预设"></div>
         <label class="stage-lighting-slider">
           <span>主光方向</span><output></output>
@@ -107,7 +127,30 @@
           <span>主光抬高</span><output></output>
           <input type="range" data-axis="elevation" aria-label="主光抬高" min="0" max="90" step="1">
         </label>
-        <button type="button" class="stage-lighting-reset">复位</button>
+        <label class="stage-lighting-slider">
+          <span>冷暖</span><output></output>
+          <input type="range" data-tone="temperature" aria-label="冷暖" min="-100" max="100" value="0">
+        </label>
+        <details class="lighting-tune">
+          <summary>阴影、高光与描边</summary>
+          <label class="stage-lighting-slider">
+            <span>阴影深度</span><output></output>
+            <input type="range" data-tone="shadow" aria-label="阴影深度" min="0" max="200" value="100">
+          </label>
+          <label class="stage-lighting-slider">
+            <span>边缘光</span><output></output>
+            <input type="range" data-tone="rim" aria-label="边缘光" min="0" max="200" value="100">
+          </label>
+          <label class="stage-lighting-slider">
+            <span>头发高光增强</span><output></output>
+            <input type="range" data-tone="hair" aria-label="头发高光增强" min="0" max="100" value="0">
+          </label>
+          <label class="stage-lighting-slider">
+            <span>描边粗细</span><output></output>
+            <input type="range" data-tone="outline" aria-label="描边粗细" min="20" max="200" value="100">
+          </label>
+          <small>百分比相对当前风格。高光增强仅作用于已识别的头发，0 保留原效果。</small>
+        </details>
       </details>
       <details id="studio-voices" class="interactions" hidden>
         <summary>出镜角色语音</summary>

@@ -58,6 +58,18 @@ export async function createPairedFurniture({world,definition,seats,loadModel,se
       }
     }
     return {duration,footprint:measureFootprint(loaded[0].child.model,world),dispose,
+      // Keep the actual visible target root per seat.  A paired group has one
+      // world root, so returning only actorRoot makes every occupied actor look
+      // like the first one to scene-control callers.
+      get actorRoots(){
+        const out={};
+        for(const entry of loaded){
+          const id=seats[entry.asset.role];
+          if(!id)continue;
+          out[id]=entry.replacement?.root??entry.child.model;
+        }
+        return out;
+      },
       sample(time){
         localTime=loop?time%duration:Math.min(time,duration);
         tracks=loaded.map(({asset,player,child,meshes,probe,replacement})=>{

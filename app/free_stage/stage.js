@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '/vendor/OrbitControls.js';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
+import { repairHaloMaterials } from '/shared/halo-material.js';
 import { installStageTouch } from './touch-stage.js';
 import { bindStageTransform, normalizeStagePose, patchStagePose, readStagePose,
   stageTransformFields, writeStagePose } from '/shared/stage-transform.js';
@@ -57,6 +58,7 @@ const picker = element('objects');
 let serial = 0, frameRequest = 0, lastFrame = 0;
 let nextMotionAt = 0, pendingMotionTime = 0;
 const LOW_POWER_INTERVAL = 1000 / 30;
+const timelineState = {active:false,playing:false,time:0,duration:0};
 let graphicsLost = false, stageVisible = true;
 function refresh() {
   if (!frameRequest && stageVisible && !document.hidden && !graphicsLost) frameRequest=requestAnimationFrame(renderFrame);
@@ -101,6 +103,110 @@ window.addEventListener('storage',event=>{
 
 function current() {return rows.get(picker.value);}
 function report(message) {element('status').textContent = message;}
+const timelineRange = element('timelineRange');
+const timelineTime = element('timelineTime');
+const timelineFieldset = element('timeline');
+const timelineDelay = element('timelineDelay');
+const currentObjectLabel = element('currentObject');
+const timelineDelayLabel = element('timelineDelayLabel');
+function rowDelay(row) { return Math.max(0, Number(row.startDelay) || 0); }
+function playableDuration(row) {
+  const seconds = row.clips[row.clip]?.duration;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+}
+function rowDuration(row) {
+  const seconds = playableDuration(row);
+  return seconds ? rowDelay(row) + seconds : 0;
+}
+function updateTimelineBounds() {
+  const row=current();
+  const count=rows.size;
+  document.body.dataset.stageEmpty = count ? 'no' : 'yes';
+  picker.disabled=!count;
+  currentObjectLabel.textContent=count ? '当前对象 '+(picker.selectedIndex+1)+' / '+count : '当前对象';
+  timelineDelayLabel.textContent=row ? row.name+' · 起播延迟（秒）' : '当前对象起播延迟（秒）';
+  timelineState.duration = Math.max(0, ...[...rows.values()].map(rowDuration));
+  timelineState.time = Math.min(timelineState.time, timelineState.duration);
+  timelineRange.max = String(timelineState.duration);
+  timelineRange.value = String(timelineState.time);
+  timelineFieldset.disabled = timelineState.duration <= 0;
+  // Delay belongs to the selected time-based clip, play controls belong to the scene.
+  const canDelay = Boolean(row && playableDuration(row));
+  timelineDelay.disabled = !canDelay;
+  timelineDelay.closest('label').hidden = !canDelay;
+  const hint = timelineFieldset.querySelector('.hint');
+  hint.hidden = !canDelay && timelineState.duration > 0;
+  if (!hint.hidden) {
+    hint.textContent = canDelay ? '等待时显示首帧，动作结束后保持尾帧。'
+      : [...rows.values()].some(r=>r.clips.some(c=>c.duration>0))
+        ? '给对象选择有时长的动作后，就能播放全场。' : '添加带动作的角色或模型后，就能排演。';
+  }
+  timelineDelay.value = row ? String(rowDelay(row)) : '0';
+  timelineTime.value = `${timelineState.time.toFixed(2)} / ${timelineState.duration.toFixed(2)} s`;
+  timelineTime.textContent = timelineTime.value;
+}
+function applyTimelineTime(time, schedule=true) {
+  timelineState.time = Math.max(0, Math.min(Number(time) || 0, timelineState.duration));
+  for (const row of rows.values()) {
+    const clipDuration = playableDuration(row);
+    if (row.clip >= 0 && clipDuration > 0) {
+      const localTime = timelineState.time - rowDelay(row);
+      const action=row.nativeAction || row.mixer.clipAction(row.clips[row.clip]);
+      // Unified rehearsal samples every selected clip once. This preserves
+      // R19's tail-pose convention; ordinary single-object playback keeps
+      // the native LoopRepeat/LoopOnce rule configured by startClip().
+      action.setLoop(THREE.LoopOnce,1);
+      action.clampWhenFinished=true;
+      if (localTime <= 0) {
+        action.enabled=true;
+        action.reset();
+        action.paused=true;
+        row.mixer.setTime(0);
+        continue;
+      }
+      // A backward seek must wake a clamped action.
+      action.enabled=true;
+      action.paused=false;
+      row.mixer.setTime(Math.min(localTime,clipDuration));
+    }
+  }
+  timelineRange.value = String(timelineState.time);
+  timelineTime.value = `${timelineState.time.toFixed(2)} / ${timelineState.duration.toFixed(2)} s`;
+  timelineTime.textContent = timelineTime.value;
+  if (schedule) refresh();
+}
+function setDelay(id,seconds) {
+  const row=byId(id);
+  if(!Number.isFinite(seconds)||seconds<0||seconds>3600)throw Error('动作延迟需在 0 到 3600 秒之间');
+  row.startDelay=seconds;
+  updateTimelineBounds();
+  // Editing a start point while in independent playback enters paused
+  // rehearsal so every object shows its correct pose at the playhead.
+  if(!timelineState.active){
+    timelineState.active=true;
+    timelineState.playing=false;
+  }
+  applyTimelineTime(timelineState.time);
+  return rowDelay(row);
+}
+function beginTimeline({restart=false}={}) {
+  updateTimelineBounds();
+  if(timelineState.duration<=0)return;
+  if (restart || timelineState.time >= timelineState.duration) applyTimelineTime(0);
+  timelineState.active = true;
+  timelineState.playing = true;
+  for (const row of rows.values()) if (playableDuration(row)) row.mixer.clipAction(row.clips[row.clip]).play();
+  refresh();
+}
+function pauseTimeline() {
+  if(!timelineState.active){
+    const row=current();
+    const seconds=row&&row.clip>=0?rowDelay(row)+row.mixer.clipAction(row.clips[row.clip]).time:0;
+    applyTimelineTime(seconds);
+  }
+  timelineState.active=true;timelineState.playing=false;refresh();
+}
+function restartTimeline() { applyTimelineTime(0); beginTimeline(); }
 const SCHEMA = 'ani002-free-stage';
 const SCENE_VERSION = 1;
 const stageParentOrigin = (()=>{try{return document.referrer ? new URL(document.referrer).origin : '';}catch{return '';}})();
@@ -132,8 +238,96 @@ function displayPose(row) {
   const pose = readPose(row);
   for (const id of transforms) element(id).value = Number(pose[id].toFixed(6));
 }
+// Shared by the inspector and the optional local rehearsal adapter. No
+// permanent scene changes, network access, mesh vertices or file paths.
+const bonePanel=element('bonePanel'), bonePicker=element('bonePicker');
+const rigCache=new WeakMap();
+function rigOf(row){
+  if(rigCache.has(row))return rigCache.get(row);
+  const entries=[];
+  row.root.traverse(node=>{if(node.isBone)entries.push(node)});
+  rigCache.set(row,entries);
+  return entries;
+}
+function listBones(id){
+  return rigOf(byId(id)).map((n,index)=>({index,name:n.name}));
+}
+const keyOfBone=s=>s.toLowerCase().replace(/[\s_.:-]/g,'');
+const majorBones=new Map([['head','头部'],['neck','颈部'],['pelvis','骨盆'],['lhand','左手'],['rhand','右手'],['lfoot','左脚'],['rfoot','右脚'],['lthigh','左大腿'],['rthigh','右大腿']]);
+const shortBone=n=>keyOfBone(n.name).replace(/^bip001/,'');
+function inspectBones(id, requests=null){
+  const row=byId(id),nodes=rigOf(row);
+  const keys=requests??nodes.flatMap((n,i)=>majorBones.has(shortBone(n))?[i]:[]).slice(0,32);
+  if(!Array.isArray(keys)||keys.length>32)throw Error('一次最多读取 32 个骨骼');
+  row.root.updateWorldMatrix(true,false);
+  const inverse=row.root.matrixWorld.clone().invert();
+  const point=new THREE.Vector3();
+  const bones=keys.map(key=>{
+    if(typeof key!=='string'&&!Number.isInteger(key))throw Error('需要骨骼索引或名称');
+    let index=key;
+    if(typeof key==='string'){
+      if(!key.trim()||key.length>256)throw Error('骨骼名为空或过长');
+      const matches=[];
+      nodes.forEach((n,i)=>{if(keyOfBone(n.name)===keyOfBone(key))matches.push(i)});
+      if(matches.length>1)return {key,error:'ambiguous',indices:matches.slice(0,32)};
+      index=matches[0];
+    }
+    const n=nodes[index];
+    if(!n)return {key,error:'missing'};
+    n.getWorldPosition(point);
+    const world=point.toArray(), local=point.applyMatrix4(inverse).toArray();
+    if(!world.concat(local).every(Number.isFinite))return {key,error:'invalid'};
+    return {index,name:n.name,world,local};
+  });
+  const action=row.clip<0?null:row.nativeAction||row.mixer.existingAction(row.clips[row.clip]);
+  return {id,clip:row.clip,clipTime:action?.time??0,timelineTime:timelineState.active?timelineState.time:null,
+    unit:'m',localFrame:'object root',boneCount:nodes.length,bones};
+}
+function focusBone(id,index){
+  const b=inspectBones(id,[index]).bones[0];
+  if(!b?.world)throw Error('所选骨骼位置不可用');
+  const offset=camera.position.clone().sub(orbit.target);
+  orbit.target.fromArray(b.world);
+  camera.position.copy(orbit.target).add(offset);
+  orbit.update();
+  refresh();
+  return b.world;
+}
+function syncBoneList(row){
+  if(!bonePanel.open)return;
+  const nodes=row?rigOf(row):[];
+  const preferred=bonePicker.selectedOptions[0]?.dataset.name;
+  const options=nodes.map((n,index)=>{
+    const label=majorBones.get(shortBone(n));
+    const option=new Option((label?label+' · ':'')+(n.name||'未命名')+'  #'+index,String(index));
+    option.dataset.name=n.name;
+    return option;
+  });
+  bonePicker.replaceChildren(...options);
+  bonePicker.disabled=element('boneFocus').disabled=!nodes.length;
+  let chosen=preferred?nodes.findIndex(n=>n.name===preferred):-1;
+  if(chosen<0)chosen=nodes.findIndex(n=>shortBone(n)==='head');
+  if(nodes.length)bonePicker.value=String(Math.max(0,chosen));
+  readBonePanel();
+}
+function readBonePanel(){
+  if(!bonePanel.open)return;
+  const row=current(),out=element('boneCoords');
+  if(!row||bonePicker.disabled){out.textContent=row?'此对象没有可读骨骼。':'请先放入带骨骼的对象。';return;}
+  const data=inspectBones(row.id,[Number(bonePicker.value)]),b=data.bones[0];
+  out.textContent=b.world?'X '+b.world[0].toFixed(3)+'   Y '+b.world[1].toFixed(3)+'   Z '+b.world[2].toFixed(3)+' m':'当前骨骼位置不可用';
+}
+bonePicker.onchange=readBonePanel;
+bonePanel.ontoggle=()=>syncBoneList(current());
+element('boneFocus').onclick=()=>{
+  try{focusBone(current().id,Number(bonePicker.value));}
+  catch(e){report(e.message);}
+};
+
 function updateInspector() {
   const row = current();
+  syncBoneList(row);
+  updateTimelineBounds();
   refresh();
   element('touchMove').disabled = !row;
   if(!row) element('touchMove').checked = false;
@@ -146,7 +340,7 @@ function updateInspector() {
   displayPose(row);
   if(row.clips.length) clips.add(new Option('静止','-1'));
   row.clips.forEach((c,i)=>{
-    const option=new Option(c.name || '片段 '+(i+1),String(i));
+    const option=new Option((c.name || '片段 '+(i+1)) + (c.duration === 0 ? '（单帧姿势）' : ''),String(i));
     option.dataset.index='#'+i;
     option.dataset.duration=Number.isFinite(c.duration)?c.duration.toFixed(2)+' s':'';
     clips.add(option);
@@ -196,14 +390,29 @@ function startClip(row, index) {
   row.mixer.stopAllAction();
   row.clip = index;
   row.nativeAction = null;
-  if (index < 0) return;
+  if (index < 0) { updateTimelineBounds(); return; }
   const action = row.mixer.clipAction(row.clips[index]).reset();
+  // A GLB may encode a held pose as a single key at t=0. LoopRepeat
+  // would divide by zero on the first tick and corrupt saved clip times.
+  if (!playableDuration(row)) {
+    action.setLoop(THREE.LoopOnce,1);
+    action.clampWhenFinished=true;
+    action.paused=true;
+    row.nativeAction=action;
+    action.play();
+    row.mixer.setTime(0);
+    updateTimelineBounds();
+    return;
+  }
+  action.setLoop(THREE.LoopRepeat,Infinity);
+  action.clampWhenFinished=false;
   if (row.nativeRig?.rule(index)?.loop===false) {
     action.setLoop(THREE.LoopOnce,1);
     action.clampWhenFinished=true;
   }
   if (row.nativeRig) row.nativeAction=action;
   action.play();
+  updateTimelineBounds();
 }
 function clipPosition(row) {
   return row.nativeAction?.time ?? row.mixer.time;
@@ -211,7 +420,18 @@ function clipPosition(row) {
 function play(id, index) {
   const row = byId(id);
   if (!Number.isInteger(index) || index < -1 || index >= row.clips.length) throw Error('动作编号无效');
+  const wasActive=timelineState.active, wasPlaying=timelineState.playing, oldTime=timelineState.time;
   startClip(row,index);
+  if (wasActive) {
+    timelineState.active=true;
+    timelineState.playing=wasPlaying;
+    updateTimelineBounds();
+    applyTimelineTime(oldTime);
+  } else {
+    timelineState.active = false;
+    timelineState.playing = false;
+    timelineState.time=0;updateTimelineBounds();
+  }
   if (row === current()) {
     element('clip').value = String(index);
     clipTrigger.refresh();
@@ -252,15 +472,25 @@ function readHeader(buffer) {
   for (const entry of [...(json.buffers??[]),...(json.images??[])]) {
     if (entry.uri && !entry.uri.startsWith('data:')) throw Error('请导出内嵌贴图及缓冲的自包含 GLB');
   }
+  const chunk=20+length;
+  if (!json.buffers?.[0]?.uri && chunk+8<=buffer.byteLength && view.getUint32(chunk+4,true)===0x004e4942) {
+    return new Uint8Array(buffer,chunk+8,view.getUint32(chunk,true));
+  }
 }
 async function buildRow(buffer, name, assetRef = null, id = createLocalId()) {
-  readHeader(buffer);
+  const bin=readHeader(buffer);
   const manager = new THREE.LoadingManager();
   manager.setURLModifier(url=>{
     if (/^(blob:|data:)/.test(url)) return url;
     throw Error('自包含模型无法读取外部资源');
   });
-  const gltf = await new GLTFLoader(manager).parseAsync(buffer,'');
+  const loader = new GLTFLoader(manager);
+  // Register before the loader resolves extensions and caches materials.
+  if (bin) loader.register(parser=>{
+    repairHaloMaterials(parser.json,bin);
+    return {name:'StudioHaloCompatibility'};
+  });
+  const gltf = await loader.parseAsync(buffer,'');
   const root = new THREE.Group();
   root.add(gltf.scene);
   root.userData.freeStageId = id;
@@ -301,10 +531,23 @@ function commitRows(nextRows, fitView = false) {
   });
   if (nextRows.length) { picker.value=nextRows[nextRows.length-1].id; updateInspector(); }
   if (fitView && nextRows.length) { const box=new THREE.Box3(); nextRows.forEach(row=>box.union(bounds(row))); viewAll(box); }
+  updateTimelineBounds();
   refresh();
 }
 async function place(buffer, name, assetRef = null) {
+  if (rows.size >= 100) throw Error('舞台最多可保存 100 个对象');
   const row=await buildRow(buffer,name,assetRef);
+  const decor = assetRef?.kind === 'furniture';
+  if (element('autoArrange').checked && (decor || [...rows.values()].some(item=>item.assetRef?.kind==='furniture'))) {
+    const box=bounds(row), anchor=current();
+    if (decor) row.root.position.y-=box.min.y;
+    if (anchor) {
+      const occupied=new THREE.Box3();
+      for (const item of rows.values()) occupied.union(bounds(item));
+      row.root.position.x+=occupied.max.x+0.12-box.min.x;
+      row.root.position.z+=bounds(anchor).getCenter(new THREE.Vector3()).z-box.getCenter(new THREE.Vector3()).z;
+    }
+  }
   commitRows([row],rows.size===0);
   return row.id;
 }
@@ -314,16 +557,44 @@ function enqueue(name, bytes, assetRef = null) {
   queue = queue.then(async()=>{
     report('正在读取 '+name);
     await place(await bytes(),name,assetRef);
-    report('已放入 '+name);
+    report('已放入 '+name+(assetRef?.kind==='furniture' && rows.size>1?'。点「全景」查看所有对象。':''));
+  }).catch(error=>report('导入失败 · '+error.message));
+}
+function arrangeImported(rowsToArrange) {
+  if (!element('autoArrange').checked || rowsToArrange.length < 2) return;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(rowsToArrange.length)));
+  const spacing = Math.max(1.5, ...rowsToArrange.map(row=>{const size=bounds(row).getSize(new THREE.Vector3()); return Math.max(size.x,size.z)*1.35;}));
+  rowsToArrange.forEach((row,index)=>{
+    const col = index % columns, line = Math.floor(index / columns);
+    writeStagePose(row.root, normalizeStagePose({...readStagePose(row.root), tx:(col-(columns-1)/2)*spacing, tz:line*spacing}));
+  });
+}
+function enqueueBatch(items) {
+  queue = queue.then(async()=>{
+    const added=[];
+    try{
+      if(rows.size+items.length>100)throw Error('本次导入将超过可保存的 100 个对象');
+      for (const item of items) {
+        report('正在读取 '+item.name);
+        added.push(await buildRow(await item.bytes(),item.name,item.assetRef));
+      }
+      arrangeImported(added);
+    }catch(error){added.forEach(dispose);throw error;}
+    commitRows(added,rows.size===0);
+    report('已放入 '+added.length+' 个对象');
   }).catch(error=>report('导入失败 · '+error.message));
 }
 const galleryAssetSelect = element('assetChoices');
 hidePickerSelect(galleryAssetSelect);
+const furnitureAssetSelect = element('furnitureChoices');
+hidePickerSelect(furnitureAssetSelect);
 const gallery = createGalleryPicker({id:'libraryPicker',inputId:'assetSearch'});
 const nativeClipPicker = createOptionPicker({id:'nativeClipPicker'});
 const clipTrigger = bindPickerButton(element('clip'),element('clipPicker'),{
   fallback:'选择模型自带动作',
-  available:()=>Boolean(current()),
+  available:()=>Boolean(current()?.clips.length),
+  getLabel:()=>!current() ? '请先添加角色或模型'
+    : current().clips.length ? undefined : '无内置动作，可移动、旋转和缩放',
   open:trigger=>{
     const row=current();
     if(!row)return;
@@ -332,7 +603,7 @@ const clipTrigger = bindPickerButton(element('clip'),element('clipPicker'),{
   },
 });
 const libraryPicker = element('libraryPicker');
-let catalog = [], catalogRequest = 0, assetCatalogRevision = 0;
+let catalog = [], furnitureCatalog = [], catalogRequest = 0, furnitureRequest = 0, assetCatalogRevision = 0;
 async function readActorCatalog() {
   const request=++catalogRequest;
   try {
@@ -358,7 +629,9 @@ async function readActorCatalog() {
     if (request===catalogRequest) report(error.message);
   }
 }
+let choosingFurniture = false;
 element('openLibrary').onclick=()=>{
+  choosingFurniture = false;
   gallery.open(galleryAssetSelect,{title:'角色图鉴 · 添加到自由舞台',trigger:element('openLibrary'),onChoose:id=>{
     const entry=catalog.find(actor=>actor.id===id);
     if(!entry)return;
@@ -371,6 +644,42 @@ element('openLibrary').onclick=()=>{
   void readActorCatalog();
 };
 element('openLibrary').disabled=false;
+async function readFurnitureCatalog() {
+  const request=++furnitureRequest;
+  try {
+    const response=await fetch('/api/stage-furniture',{cache:'no-store'});
+    if (!response.ok) throw Error('家具库暂时不可用');
+    const result=await response.json();
+    if (request!==furnitureRequest) return;
+    furnitureCatalog=(Array.isArray(result.furniture)?result.furniture:[]).map(item=>({
+      ...item,id:String(item.id),label:String(item.label||item.sourceName||item.id),
+    }));
+    furnitureAssetSelect.replaceChildren(...furnitureCatalog.map(item=>{
+      const option=new Option(item.label,item.id);
+      option.dataset.label=item.label;
+      if(item.icon) option.dataset.icon=item.icon;
+      option.title=item.sourceName||'';
+      return option;
+    }));
+    gallery.refresh();
+  } catch(error) {
+    if (request===furnitureRequest) report(error.message);
+  }
+}
+element('openFurniture').onclick=()=>{
+  choosingFurniture = true;
+  gallery.open(furnitureAssetSelect,{kind:'furniture',title:'家具图鉴 · 添加布景',trigger:element('openFurniture'),onChoose:id=>{
+    const entry=furnitureCatalog.find(item=>item.id===id);
+    if(!entry)return;
+    enqueue(entry.label,async()=>{
+      const response=await fetch('/furnish/'+encodeURIComponent(entry.id)+'.glb');
+      if(!response.ok)throw Error('无法读取该家具，请重新打开家具图鉴');
+      return response.arrayBuffer();
+    },{kind:'furniture',id:entry.id,label:entry.label,sourceName:entry.sourceName||''});
+  }});
+  void readFurnitureCatalog();
+};
+element('openFurniture').disabled=false;
 element('files').onchange = async event=>{
   const files=[...event.target.files]; event.target.value='';
   if (localRelinkRequest) {
@@ -384,32 +693,37 @@ element('files').onchange = async event=>{
     } catch(error) { request.reject(error); }
     return;
   }
-  for (const file of files) {
+  const items=files.map(file=>{
     const ref={kind:'local',name:file.name,size:file.size,lastModified:file.lastModified};
-    enqueue(file.name,async()=>{const bytes=await file.arrayBuffer(); ref.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''); localAssetBuffers.set(ref.sha256,{buffer:bytes,name:file.name,ref}); return bytes;},ref);
-  }
+    return {name:file.name,assetRef:ref,bytes:async()=>{const bytes=await file.arrayBuffer(); ref.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''); localAssetBuffers.set(ref.sha256,{buffer:bytes,name:file.name,ref}); return bytes;}};
+  });
+  if (items.length) enqueueBatch(items);
 };
 function scenePayload() {
   return {schema:SCHEMA,version:SCENE_VERSION,createdAt:new Date().toISOString(),
+    ...(timelineState.active?{timeline:{time:timelineState.time}}:{}),
     grid:!!element('grid').checked,selected:picker.value||null,
     camera:{position:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov},
-    objects:[...rows.values()].map(row=>({id:row.id,name:row.name,asset:row.assetRef||{kind:'unknown',name:row.name},pose:readPose(row),clip:row.clip,time:clipPosition(row)}))};
+    objects:[...rows.values()].map(row=>({id:row.id,name:row.name,asset:row.assetRef||{kind:'unknown',name:row.name},pose:readPose(row),clip:row.clip,time:clipPosition(row),...(rowDelay(row)>0?{startDelay:rowDelay(row)}:{})}))};
 }
 function validateScene(data) {
   if (!data || data.schema!==SCHEMA || data.version!==SCENE_VERSION) throw Error('仅支持 ani002-free-stage v1 场景');
   if (!Array.isArray(data.objects) || data.objects.length>100) throw Error('场景对象数量无效');
+  if(data.timeline!=null&&(!Number.isFinite(data.timeline.time)||data.timeline.time<0))throw Error('排演时间无效');
   finiteArray(data.camera?.position,3,'相机位置'); finiteArray(data.camera?.target,3,'相机目标');
   if (!Number.isFinite(data.camera.fov) || data.camera.fov<10 || data.camera.fov>120) throw Error('相机视角无效');
   const ids=new Set();
   data.objects.forEach((item,index)=>{
-    if (!item || typeof item.name!=='string' || !item.asset || !['catalog','local'].includes(item.asset.kind)) throw Error('第 '+(index+1)+' 个对象资源无效');
+    if (!item || typeof item.name!=='string' || !item.asset || !['catalog','furniture','local'].includes(item.asset.kind)) throw Error('第 '+(index+1)+' 个对象资源无效');
     if (typeof item.id!=='string' || !/^[\w-]{1,80}$/.test(item.id) || ids.has(item.id))
       throw Error('第 '+(index+1)+' 个对象编号缺失或重复');
     ids.add(item.id);
     try {normalizeStagePose(item.pose);}
     catch {throw Error('第 '+(index+1)+' 个对象摆位无效');}
     if (!Number.isInteger(item.clip) || item.clip < -1 || !Number.isFinite(item.time) || item.time<0) throw Error('第 '+(index+1)+' 个对象动作时间无效');
+    if (Object.hasOwn(item,'startDelay') && (!Number.isFinite(item.startDelay) || item.startDelay<0 || item.startDelay>3600)) throw Error('第 '+(index+1)+' 个对象动作延迟无效');
     if (item.asset.kind==='catalog' && !String(item.asset.id||'')) throw Error('第 '+(index+1)+' 个角色缺少稳定 ID');
+    if (item.asset.kind==='furniture' && !/^preview-[0-9a-f]{13}$/.test(String(item.asset.id||''))) throw Error('第 '+(index+1)+' 个家具缺少稳定 ID');
     if (item.asset.kind==='local' && (!String(item.asset.sha256||'').match(/^[a-f0-9]{64}$/i) || !Number.isFinite(item.asset.size))) throw Error('第 '+(index+1)+' 个本机 GLB 缺少稳定哈希');
   });
   return data;
@@ -431,7 +745,7 @@ let savedSceneKey = null;
 function sceneShape(data) {
   return {schema:data.schema,version:data.version,grid:!!data.grid,selected:data.selected||null,
     camera:data.camera,objects:(data.objects||[]).map(item=>({id:item.id,name:item.name,asset:item.asset,
-      pose:normalizeStagePose(item.pose),clip:item.clip})).sort((a,b)=>a.id.localeCompare(b.id))};
+    pose:normalizeStagePose(item.pose),clip:item.clip,startDelay:rowDelay(item)})).sort((a,b)=>a.id.localeCompare(b.id))};
 }
 function stableSceneKey(data) { return JSON.stringify(sceneShape(data)); }
 function sceneDirty() { return savedSceneKey !== null && stableSceneKey(scenePayload()) !== savedSceneKey; }
@@ -530,6 +844,8 @@ updateNamedSceneButton.onclick=()=>updateNamedScene();
 function clearScene() {
   cancelDrag();
   [...rows.values()].forEach(dispose); rows.clear(); picker.replaceChildren(); poseHistory.length=0; serial=0; updateInspector();
+  timelineState.active=false; timelineState.playing=false; timelineState.time=0; timelineState.duration=0;
+  updateTimelineBounds();
 }
 function requestLocalFiles(refs) {
   return new Promise((resolve,reject)=>{ localRelinkRequest={refs,resolve,reject}; report('请选择 '+refs.length+' 个本机 GLB 以重新关联场景'); element('files').click(); });
@@ -548,11 +864,15 @@ async function loadScene(data) {
         buffer=localAssetBuffers.get(item.asset.sha256)?.buffer;
         if (!buffer || buffer.byteLength!==item.asset.size) throw Error('缺少匹配的本机 GLB '+item.asset.name);
       } else {
-        const response=await fetch('/stage-models/'+encodeURIComponent(item.asset.id));
-        if (!response.ok) throw Error('无法读取角色 '+item.asset.id);
+        const resource=item.asset.kind==='furniture'
+          ? '/furnish/'+encodeURIComponent(item.asset.id)+'.glb'
+          : '/stage-models/'+encodeURIComponent(item.asset.id);
+        const response=await fetch(resource);
+        if (!response.ok) throw Error((item.asset.kind==='furniture'?'无法读取家具 ':'无法读取角色 ')+item.asset.id);
         buffer=await response.arrayBuffer();
       }
       const row=await buildRow(buffer,item.name,item.asset,item.id);
+      row.startDelay=Math.max(0,Number(item.startDelay)||0);
       candidates.push(row);
       if (item.clip>=row.clips.length) throw Error('角色 '+item.name+' 的动作编号不存在');
       writeStagePose(row.root,normalizeStagePose(item.pose));
@@ -561,6 +881,10 @@ async function loadScene(data) {
     }
   } catch(error) { candidates.forEach(dispose); throw error; }
   clearScene(); commitRows(candidates,false);
+  if(data.timeline!=null&&timelineState.duration>0){
+    timelineState.active=true;
+    applyTimelineTime(data.timeline.time);
+  }
   if(rows.has(data.selected)){picker.value=data.selected;updateInspector();}
   element('grid').checked=!!data.grid; grid.visible=!!data.grid;
   camera.position.fromArray(data.camera.position); orbit.target.fromArray(data.camera.target); camera.fov=data.camera.fov; camera.updateProjectionMatrix(); orbit.update(); refresh();
@@ -675,6 +999,16 @@ for (const id of transforms) element(id).onchange = event=>{
   catch(error){updateInspector();report(error.message);}
 };
 element('clip').onchange = e=>play(picker.value,Number(e.target.value));
+element('timelinePlay').onclick=()=>beginTimeline();
+element('timelinePause').onclick=pauseTimeline;
+element('timelineRestart').onclick=restartTimeline;
+timelineRange.oninput=()=>{timelineState.active=true;timelineState.playing=false;applyTimelineTime(timelineRange.value);};
+timelineDelay.onchange=()=>{
+  const row=current();if(!row)return;
+  const delay=timelineDelay.valueAsNumber;
+  try {setDelay(row.id,delay);}
+  catch(error){timelineDelay.value=String(rowDelay(row));report(error.message);}
+};
 element('remove').onclick = ()=>{
   const row=current();
   if (!row) return;
@@ -686,6 +1020,7 @@ element('remove').onclick = ()=>{
   picker.remove(picker.selectedIndex);
   if (picker.options.length) picker.selectedIndex = picker.options.length-1;
   updateInspector();
+  updateTimelineBounds();
   report(rows.size?'已移出 '+row.name:'空场就绪');
   refresh();
 };
@@ -701,9 +1036,12 @@ window.addEventListener('keydown',event=>{
 });
 // UI and future adapters can address exactly the same loaded instances; no network listener.
 window.aniFreeStage = Object.freeze({
-  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:clipPosition(r)})),
-    camera:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov}),
-  setTransform, play,
+  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:clipPosition(r),startDelay:rowDelay(r)})),
+    camera:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov,
+    timeline:{time:timelineState.time,duration:timelineState.duration,playing:timelineState.playing}}),
+  setTransform, play, listBones, inspectBones, focusBone,
+  listMotions:id=>byId(id).clips.map((clip,index)=>({index,name:clip.name,duration:clip.duration})),
+  timeline:{play:()=>beginTimeline(),pause:()=>pauseTimeline(),restart:()=>restartTimeline(),seek:time=>{timelineState.active=true;timelineState.playing=false;applyTimelineTime(time);},setDelay},
 });
 camera.position.set(4,3.2,5);
 viewAll();
@@ -716,8 +1054,15 @@ function renderFrame(now) {
   const dt=lastFrame ? Math.min(0.1,Math.max(0,(now-lastFrame)/1000)) : 0;
   lastFrame=now;
   gizmo.update(!touch.isRoaming());
-  const animated = [...rows.values()].filter(row => row.clip >= 0 && (!row.nativeAction || row.nativeAction.isRunning()));
-  if (animated.length) {
+  let animated = [...rows.values()].filter(row => playableDuration(row) && (!row.nativeAction || row.nativeAction.isRunning()));
+  if (timelineState.active) {
+    if (timelineState.playing) {
+      timelineState.time=Math.min(timelineState.duration,timelineState.time+dt);
+      if (timelineState.time>=timelineState.duration) timelineState.playing=false;
+      applyTimelineTime(timelineState.time,false);
+    }
+    animated=[];
+  } else if (animated.length) {
     pendingMotionTime += dt;
     const due = nextMotionAt || now;
     if (!lowRender || now + 1 >= due) {
@@ -730,7 +1075,8 @@ function renderFrame(now) {
     nextMotionAt = 0;
   }
   renderer.render(scene,camera);
-  if(animated.length) refresh();
+  if(bonePanel.open)readBonePanel();
+  if(animated.length || (timelineState.active && timelineState.playing)) refresh();
   if(!frameRequest) lastFrame=0;
 }
 function stopDrawing() {
@@ -769,7 +1115,7 @@ window.addEventListener('message',event=>{
     const revision=event.data.revision;
     if (Number.isSafeInteger(revision) && revision>assetCatalogRevision) {
       assetCatalogRevision=revision;
-      if (libraryPicker.open) void readActorCatalog();
+      if (libraryPicker.open) void (choosingFurniture ? readFurnitureCatalog() : readActorCatalog());
     }
     return;
   }

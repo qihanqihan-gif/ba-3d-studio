@@ -35,6 +35,8 @@
 #asset-launcher button:disabled { opacity: .55; cursor: default; }
 #asset-launcher :focus-visible { outline: 2px solid #147568; outline-offset: 2px; }
 #asset-launcher #asset-launcher-pick:not(:disabled) { color: white; background: #125f56; border-color: #125f56; }
+#asset-launcher.sample-library #asset-launcher-pick:not(:disabled) {color:#125f56;background:white}
+#asset-launcher.sample-library [data-asset-page=community] {color:white;background:#125f56;border-color:#125f56}
 #asset-launcher .asset-launcher-link {
   min-height: 28px;
   padding: 2px 0;

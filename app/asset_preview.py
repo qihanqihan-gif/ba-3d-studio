@@ -7,8 +7,10 @@ cache version, asset kind and image digest, so no sidecar/index is required.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
+import struct
 import threading
 from pathlib import Path
 from typing import Any, Iterable
@@ -17,6 +19,10 @@ from typing import Any, Iterable
 VERSION = "asset-preview-v2"
 STATIC_VERSION = "asset-preview-v1"
 MAX_IMAGE_BYTES = 512 * 1024
+FOLDERS = {"role": "角色", "furniture": "家具", "scene": "场景"}
+# A shared atlas on this export contains cutout alpha only for the foliage mesh.
+# Never override a custom model merely because it has the same name.
+SOFA_BODY = "bc475d19115f39563314769a63696d49eb0d501156c2b15b97a76c9cca14e86d"
 _SAFE_TOKEN = re.compile(r"^[0-9a-f]{64}-asset-preview-v[12]-[a-z0-9_-]+-[0-9a-f]{64}\.webp$", re.I)
 
 
@@ -68,7 +74,7 @@ class AssetPreview:
         self._stamps: dict[str, tuple[int, int] | None] = {}
         self._hashes: dict[str, tuple[tuple[int, int], str]] = {}
         self._cache_hits: dict[str, Path] = {}
-        self._directory_stamp: tuple[int, int] | None = None
+        self._directory_stamp = None
         self._previews_by_prefix: dict[str, list[Path]] = {}
         self._generation = 0
 
@@ -141,8 +147,27 @@ class AssetPreview:
 
     @staticmethod
     def _cache_prefix(source_hash: str, kind: str) -> str:
-        version = VERSION if kind == "role" else STATIC_VERSION
+        version = VERSION if kind == "role" or (kind == "furniture" and source_hash == SOFA_BODY) else STATIC_VERSION
         return f"{source_hash}-{version}-{_safe_component(kind)}-"
+
+    @staticmethod
+    def decor_variant(stream, size: int) -> bytes | None:
+        """Preview only. The source GLB, shared image, and leaf cutout stay intact."""
+        if size != 574992:
+            return None
+        data = stream.read()
+        stream.seek(0)
+        if hashlib.sha256(data).hexdigest() != SOFA_BODY:
+            return None
+        end = 20 + struct.unpack_from("<I", data, 12)[0]
+        model = json.loads(data[20:end])
+        body = model["materials"][0]
+        body["alphaMode"] = "OPAQUE"
+        body.pop("alphaCutoff", None)
+        chunk = json.dumps(model, ensure_ascii=False, separators=(",", ":")).encode("utf8")
+        chunk += b" " * (-len(chunk) % 4)
+        length = 20 + len(chunk) + len(data) - end
+        return data[:8] + struct.pack("<II", length, len(chunk)) + b"JSON" + chunk + data[end:]
 
     def _cache_name(self, source_hash: str, kind: str, body_hash: str) -> str:
         return f"{self._cache_prefix(source_hash, kind)}{body_hash}.webp"
@@ -152,26 +177,63 @@ class AssetPreview:
         size, mtime_ns = record["stamp"]
         return f"{size:x}-{mtime_ns:x}"
 
-    def _cached_for_hash(self, source_hash: str, kind: str) -> Path | None:
-        prefix = self._cache_prefix(source_hash, kind)
-        with self._lock:
+    @staticmethod
+    def sidecar(path: Path) -> Path | None:
+        for ext in (".png", ".webp"):
+            candidate = path.with_suffix(ext)
             try:
-                stat = self.cache_root.stat()
-                stamp = (stat.st_mtime_ns, stat.st_ino)
-                if stamp != self._directory_stamp:
-                    index: dict[str, list[Path]] = {}
-                    for path in sorted(self.cache_root.iterdir()):
-                        if _SAFE_TOKEN.fullmatch(path.name):
+                if candidate.is_file() and not candidate.is_symlink() and candidate.resolve().parent == path.parent:
+                    return candidate
+            except OSError:
+                continue
+        return None
+
+    def sidecar_for_id(self, asset_id: str) -> Path | None:
+        with self._lock:
+            record = self._records.get(asset_id)
+        if record and record["kind"] == "role" and _stamp(record["path"]) == record["stamp"]:
+            return self.sidecar(record["path"])
+        return None
+
+    def _folder(self, kind: str) -> Path:
+        folder = self.cache_root / FOLDERS.get(kind, "其他")
+        if folder.is_symlink() or folder.is_junction() or folder.resolve().parent != self.cache_root:
+            raise OSError("缩略图分类目录指向外部位置")
+        return folder
+
+    def _folders(self):
+        # Retain read support for v0.3.4 flat caches. Never follow a redirected category.
+        for kind in (*FOLDERS, "other"):
+            try:
+                folder = self._folder(kind)
+                if folder.is_dir():
+                    yield folder
+            except OSError:
+                continue
+        yield self.cache_root
+
+    def _index(self):
+        with self._lock:
+            if self._directory_stamp is None:
+                index: dict[str, list[Path]] = {}
+                for directory in self._folders():
+                    for path in sorted(directory.iterdir()):
+                        if _SAFE_TOKEN.fullmatch(path.name) and not path.is_symlink():
                             key = path.name.rsplit("-", 1)[0].casefold() + "-"
                             index.setdefault(key, []).append(path)
-                    self._previews_by_prefix = index
-                    self._directory_stamp = stamp
-                candidates = self._previews_by_prefix.get(prefix.casefold(), ())
-            except OSError:
-                return None
+                self._previews_by_prefix = index
+                self._directory_stamp = True
+            return self._previews_by_prefix
+
+    def _cached_for_hash(self, source_hash: str, kind: str) -> Path | None:
+        prefix = self._cache_prefix(source_hash, kind)
+        try:
+            candidates = self._index().get(prefix.casefold(), ())
+        except OSError:
+            return None
         for path in candidates:
             try:
-                if path.is_file() and path.resolve().parent == self.cache_root and path.stat().st_size <= MAX_IMAGE_BYTES:
+                if path.is_file() and not path.is_symlink() and path.resolve().parent == path.parent and path.stat().st_size <= MAX_IMAGE_BYTES:
                     return path
             except OSError:
                 continue
@@ -188,18 +250,36 @@ class AssetPreview:
         with self._lock:
             self._records = records
             generation = self._generation
+            self._directory_stamp = None
+            if force:
+                self._cache_hits.clear()
+        matcher = self.repository.get("match_preview_files") if isinstance(self.repository, dict) else None
+        if force and callable(matcher) and self._index():
+            matcher(record["path"] for record in records.values())
         output = []
         for record in records.values():
-            preview = self.cached(record["path"], record["kind"])
-            token = preview.name if preview else None
+            sidecar = self.sidecar(record["path"]) if record["kind"] == "role" else None
+            preview = None if sidecar else self.cached(record["path"], record["kind"])
+            url = f"/api/local-assets/thumbnail/{preview.name}" if preview else None
+            if sidecar:
+                url = f"/api/local-assets/sidecar/{record['id']}?v={sidecar.stat().st_mtime_ns:x}"
             version = self._version_token(record)
             output.append({"id": record["id"], "kind": record["kind"], "label": record["label"],
                            "bytes": record["bytes"],
-                           "previewUrl": f"/api/local-assets/thumbnail/{token}" if token else None,
+                           "previewUrl": url, "previewSource": "sidecar" if sidecar else "cache" if preview else None,
                            "modelUrl": f"/api/local-assets/model/{record['id']}?v={version}",
                            "previewGeneration": generation,
                            **({"unregistered": True} if record.get("unregistered") else {})})
         return output
+
+    def needs_match(self) -> bool:
+        known = self.repository.get("known_fingerprint") if isinstance(self.repository, dict) else None
+        if not callable(known):
+            return False
+        try:
+            return bool(self._index()) and any(not known(r["path"]) for r in self._records.values())
+        except OSError:
+            return False
 
     def model(self, asset_id: str, token: str | None = None) -> Path | None:
         with self._lock:
@@ -246,14 +326,17 @@ class AssetPreview:
         if _stamp(record["path"]) != before:
             raise ValueError("asset changed while fingerprinting")
         body_hash = hashlib.sha256(bytes(data)).hexdigest()
-        destination = self.cache_root / self._cache_name(source_hash, record["kind"], body_hash)
+        directory = self._folder(record["kind"])
+        destination = directory / self._cache_name(source_hash, record["kind"], body_hash)
         with self._lock:
             if generation is not None and generation != self._generation:
                 return None
+            directory.mkdir(exist_ok=True)
             if not destination.exists():
-                temporary = destination.with_suffix(".tmp")
-                temporary.write_bytes(bytes(data))
-                os.replace(temporary, destination)
+                from tempfile import NamedTemporaryFile
+                with NamedTemporaryFile(dir=directory, delete=False) as temporary:
+                    temporary.write(bytes(data))
+                os.replace(temporary.name, destination)
                 self._directory_stamp = None
             self._cache_hits[_key(record["path"])] = destination
         return f"/api/local-assets/thumbnail/{destination.name}"
@@ -266,21 +349,30 @@ class AssetPreview:
             self._directory_stamp = None
             self._previews_by_prefix.clear()
             removed = 0
-            for path in self.cache_root.glob("*.webp"):
-                if _SAFE_TOKEN.fullmatch(path.name) and not path.is_symlink() and path.is_file():
-                    path.unlink(missing_ok=True)
-                    removed += 1
+            for directory in self._folders():
+                for path in directory.glob("*.webp"):
+                    if _SAFE_TOKEN.fullmatch(path.name) and not path.is_symlink() and path.is_file():
+                        path.unlink(missing_ok=True)
+                        removed += 1
             return removed
 
     def image(self, token: str) -> Path | None:
         name = Path(str(token)).name
         if name != str(token) or not _SAFE_TOKEN.fullmatch(name):
             return None
-        path = self.cache_root / name
+        kind = name[65:].split("-", 3)[3].rsplit("-", 1)[0]
         try:
-            return path if path.is_file() and path.resolve().parent == self.cache_root and path.stat().st_size <= MAX_IMAGE_BYTES else None
+            folders = (self._folder(kind), self.cache_root)
         except OSError:
-            return None
+            folders = (self.cache_root,)
+        for folder in folders:
+            path = folder / name
+            try:
+                if path.is_file() and not path.is_symlink() and path.resolve().parent == folder and path.stat().st_size <= MAX_IMAGE_BYTES:
+                    return path
+            except OSError:
+                continue
+        return None
 
     def cached(self, path: Path, kind: str) -> Path | None:
         """Find a current preview, hashing only when the source stamp changed."""
@@ -290,7 +382,8 @@ class AssetPreview:
             return None
         key = _key(source)
         hit = self._cache_hits.get(key)
-        if hit and hit.is_file() and self._stamps.get(key) == current:
+        if (hit and self._stamps.get(key) == current and hit.is_file()
+                and not hit.is_symlink() and hit.resolve().parent == hit.parent):
             return hit
         # A cold restart must not hash every large source merely to draw the
         # gallery.  asset_library may expose a persistent known_fingerprint;

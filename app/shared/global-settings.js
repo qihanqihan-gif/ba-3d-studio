@@ -15,15 +15,18 @@ export function createLocalId() {
 // Display and input capabilities belong to this viewport and are never persisted.
 export function bindDeviceInput() {
   const root = document.documentElement;
+  if (root.dataset.aniInput) return;
   const coarse = matchMedia('(any-pointer: coarse)');
   const fine = matchMedia('(any-pointer: fine)');
   const portrait = matchMedia('(orientation: portrait)');
   const narrow = matchMedia('(max-width: 720px)');
   const short = matchMedia('(max-height: 540px)');
-  let touchObserved = false;
+  let touchObserved = false, lastInput = '';
   function update() {
     const touch = coarse.matches || navigator.maxTouchPoints > 0 || touchObserved;
     const compact = portrait.matches || narrow.matches || (touch && short.matches);
+    // The current hint follows the last input. Hit targets still follow device capabilities.
+    root.dataset.aniInput = lastInput || (touch && (!fine.matches || compact) ? 'touch' : 'mouse');
     const detail = {
       touch, fine: fine.matches,
       layout: compact ? 'compact' : 'wide',
@@ -43,18 +46,31 @@ export function bindDeviceInput() {
     query.addEventListener('change', update);
   }
   // Some hybrid browsers only reveal touch capability on first real contact.
-  function detectTouch(event) {
-    if (event.pointerType !== 'touch') return;
-    touchObserved = true;
-    window.removeEventListener('pointerdown', detectTouch, true);
+  function detectInput(event) {
+    const next = event.pointerType === 'touch' || event.pointerType === 'pen' ? 'touch' : 'mouse';
+    if (lastInput === next) return;
+    lastInput = next;
+    if (next === 'touch') touchObserved = true;
     update();
   }
-  window.addEventListener('pointerdown', detectTouch, {capture:true, passive:true});
+  window.addEventListener('pointerdown', detectInput, {capture:true, passive:true});
   window.addEventListener('pageshow', update);
   update();
 }
 
 const group = (label, options) => ({label, options});
+export const cameraFields = {
+  cameraSpeed: {label:'平移速度',initial:2.4,range:{min:.2,max:8,step:.1,unit:' 米/秒'},storage:'r13.cafe.camera.panSpeed',
+    hint:'WASD 和摇杆共用。自由舞台可再调速。'},
+  orbitSpeed: {label:'转动灵敏度',initial:1,range:{min:.1,max:3,step:.1,unit:'×'},storage:'ba.camera.orbit',
+    hint:'拖动旋转镜头，或在漫游时转头。'},
+  zoomSpeed: {label:'缩放灵敏度',initial:1,range:{min:.1,max:3,step:.1,unit:'×'},storage:'ba.camera.zoom',
+    hint:'滚轮缩放，或在自由漫游时改变视角。'},
+  nearPrecision: {label:'咖啡厅近景减速',initial:true,storage:'ba.camera.precision',
+    hint:'近距离时按取景范围自动放慢平移，关闭后使用固定速度。'},
+  cameraBounds: {label:'限制咖啡厅平移范围',initial:false,storage:'ba.camera.bounds',
+    hint:'关闭后可移到室外。点「全室取景」回到房间。'}
+};
 export const roomFields = {
   motionEffects: {
     label:'动作特效', initial:false, storage:'baStudio.motion.effects',
@@ -62,7 +78,6 @@ export const roomFields = {
   },
   wander: {label:'学生随机走动与寻路', initial:false, storage:'r13.cafe.wanderEnabled'},
   castLimit: {...group('手动添加的演员上限',[['2','2 位'],['4','4 位'],['8','8 位'],['0','不限']]), initial:'4', storage:'ba-room-manual-actor-limit', selector:'#cast-limit'},
-  cameraSpeed: {...group('镜头平移速度',[['1.2','慢速'],['2.4','标准'],['4.8','快速']]), initial:'2.4', storage:'r13.cafe.camera.panSpeed', selector:'#camera-speed'},
   keepCamera: {label:'重开房间时保持保存的视角', initial:true, storage:'r13.cafe.keepCamera'}
 };
 export const motionExperimentFields = {
@@ -112,7 +127,7 @@ export const voiceFields = {
   lineMode:{...group('台词选择',[['random','随机，尽量避开上一句'],['first','固定第一句']]),initial:'random',selector:'.voice-line-mode'},
   videoAudio:{label:'短片包含演出声', initial:true, selector:'.voice-video-audio'}
 };
-const fields = {...roomFields,...motionExperimentFields,...voiceFields};
+const fields = {...cameraFields,...roomFields,...motionExperimentFields,...voiceFields};
 function valid(key, value) {
   if (!Object.hasOwn(fields,key)) return false;
   const def=fields[key];

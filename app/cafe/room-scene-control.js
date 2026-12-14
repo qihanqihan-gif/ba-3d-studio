@@ -39,11 +39,11 @@ function worldBoxSize(root){
 
 // Read-only spatial truth. A PNG alone cannot tell "the room is empty" apart from
 // "the camera is far away", so every capture can be paired with these numbers.
-function worldBoxBounds(root){
+function worldBoxBounds(root,include=node=>true){
   let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
   try{root.updateWorldMatrix(true,true);}catch{}
   root.traverse(node=>{
-    if(!node.isMesh||!node.geometry)return;
+    if(!node.isMesh||!node.geometry||!include(node))return;
     const geo=node.geometry;
     if(!geo.boundingBox&&typeof geo.computeBoundingBox==='function')geo.computeBoundingBox();
     const bb=geo.boundingBox;
@@ -60,6 +60,24 @@ function worldBoxBounds(root){
   });
   if(!Number.isFinite(minX))return null;
   return {min:{x:minX,y:minY,z:minZ},max:{x:maxX,y:maxY,z:maxZ}};
+}
+
+function hasTaggedFurniture(root){
+  let found=false;
+  root?.traverse(node=>{if(node.isMesh&&node.userData?.cafeFurnitureGeometry)found=true;});
+  return found;
+}
+
+function visibleMeshes(root,{ignoreBackdrop=false,furnitureOnly=false}={}){
+  const meshes=[],ignored=[];
+  if(!root)return {meshes,ignored};
+  root.traverseVisible(node=>{
+    if(!node.isMesh||node.userData.viewerDerivedNode)return;
+    if(ignoreBackdrop&&BACKDROP_MESH.test(node.name||'')){ignored.push(node.name||'');return;}
+    if(furnitureOnly&&!node.userData.cafeFurnitureGeometry)return;
+    meshes.push(node);
+  });
+  return {meshes,ignored};
 }
 
 const round4=v=>Number(Number(v).toFixed(4));
@@ -157,8 +175,10 @@ function meshExtents(root,limit){
   return {meshes:rows.length,largest:rows.slice(0,limit)};
 }
 
-function describeSubject(kind,id,root,camera,width,height){
-  const box=worldBoxBounds(root);
+function describeSubject(kind,id,root,camera,width,height,options={}){
+  if(!root)return {kind,id,note:'该实例当前没有可见模型根'};
+  const furnitureOnly=options.furnitureOnly===true&&hasTaggedFurniture(root);
+  const box=worldBoxBounds(root,node=>!furnitureOnly||node.userData?.cafeFurnitureGeometry===true);
   if(!box)return {kind,id,note:'没有可测量的网格'};
   const center={x:(box.min.x+box.max.x)/2,y:(box.min.y+box.max.y)/2,z:(box.min.z+box.max.z)/2};
   const pos=camera?.position;
@@ -171,7 +191,49 @@ function describeSubject(kind,id,root,camera,width,height){
     distanceToCamera, screen:screenRectOf(box,camera,width,height)};
 }
 
-function inspectObject(root){
+// capture_frame only. Use the same skinned vertices and morphs as this draw.
+// This is a geometric projection, not a visibility/segmentation pass.
+function projectedSubject(kind,id,root,camera,width,height){
+  const info=describeSubject(kind,id,root,camera,width,height,{furnitureOnly:kind==='item'});
+  if(!root)return info;
+  const {meshes}=visibleMeshes(root,{furnitureOnly:kind==='item'&&hasTaggedFurniture(root)});
+  camera.updateMatrixWorld();
+  const point=camera.position.clone();
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity,nearClipped=false;
+  for(const mesh of meshes){
+    const geometry=mesh.geometry,index=geometry.index,count=geometry.getAttribute('position')?.count;
+    if(!count)continue;
+    const draw=geometry.drawRange,end=Math.min(index?.count??count,draw.start+draw.count);
+    const groups=Array.isArray(mesh.material)?geometry.groups.filter(group=>mesh.material[group.materialIndex]?.visible)
+      :mesh.material?.visible?[{start:0,count:end}]:[];
+    const seen=new Uint8Array(count);
+    for(const group of groups){
+      const stop=Math.min(end,group.start+group.count);
+      for(let i=Math.max(draw.start,group.start);i<stop;i++){
+        const j=index?index.getX(i):i;
+        if(seen[j])continue;
+        seen[j]=1;
+        mesh.getVertexPosition(j,point).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        if(-point.z<camera.near){nearClipped=true;continue;}
+        if(-point.z>camera.far)continue;
+        point.applyMatrix4(camera.projectionMatrix);
+        if(!Number.isFinite(point.x+point.y))continue;
+        const x=(point.x+1)/2,y=(1-point.y)/2;
+        x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+      }
+    }
+  }
+  const clamp=v=>Math.max(0,Math.min(v,1));
+  const x=clamp(x0),y=clamp(y0),w=Math.max(0,clamp(x1)-x),h=Math.max(0,clamp(y1)-y);
+  const inside=Number.isFinite(x0)&&!nearClipped&&x0>=0&&y0>=0&&x1<=1&&y1<=1;
+  info.screen={x:round4(x),y:round4(y),w:round4(w),h:round4(h),areaFraction:round4(w*h),
+    fullyInside:inside,intersectsView:w>0&&h>0,nearClipped};
+  const left=Math.floor(x*width),top=Math.floor(y*height);
+  info.pixelRect=w>0&&h>0?{x:left,y:top,width:Math.ceil(clamp(x1)*width)-left,height:Math.ceil(clamp(y1)*height)-top}:null;
+  return info;
+}
+
+function inspectObject(root,include=node=>true){
   const materials=new Map();
   const materialFixes=[];
   let meshes=0,skinnedMeshes=0,bones=0,triangles=0,meshesWithoutGeometry=0;
@@ -180,7 +242,7 @@ function inspectObject(root){
     // 材质纠正表命中后会把证据挂在加载根上，这里原样读出来，便于核对"规则真的生效了"。
     if(Array.isArray(node.userData?.materialFixesApplied))
       for(const hit of node.userData.materialFixesApplied)materialFixes.push(hit);
-    if(!node.isMesh)return;
+    if(!node.isMesh||!include(node))return;
     meshes++;
     if(node.isSkinnedMesh)skinnedMeshes++;
     const geo=node.geometry;
@@ -229,33 +291,41 @@ function inspectObject(root){
   };
 }
 
-// All scene reads and camera writes run in the tab which the player connected.
-export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCamera,applyTransform,rehearsal,cast,items,kinds,roomSpec,selection,pick,clock,ready}){
-  const button=el('scene-connect'),status=el('scene-status');
-  let connection=null;
-  function inspect(){
-    const actors=cast.choices().map(({id,seatId})=>{
-      const row=cast.row(id),seat=items.get(seatId);
-      const anchor=seat?.row??row,performance=seat?.group?.inspect();
-      return {id,name:cast.actorName(id),model:row.model,seatId,anchor:seat?'item':'actor',
-        x:anchor.x,y:anchor.y??0,z:anchor.z,pitch:anchor.pitch??0,yaw:anchor.yaw,roll:anchor.roll??0,
-        scale:anchor.scale??1,sx:anchor.sx??1,sy:anchor.sy??1,sz:anchor.sz??1,personalScale:row.scale??1,
-        motion:performance?{itemId:seatId,source:performance.donor,segment:performance.segment,
-          time:performance.localTime}:cast.playback(id)};
-    });
-    return {session:connection.session,workspace:connection.workspace,roomSpec:roomSpec(),selected:selection(),actors,
-      items:[...items.values()].map(({row})=>({...row,scale:row.scale??1,name:kinds.get(row.kind)?.name})),
-      camera:readCamera(),...clock()};
-  }
+// UI focus and MCP share the same visible actor roots and framing calculation.
+// Calling this helper never opens a session or grants any scene access.
+export function createSceneFraming({stage,scene,cast,items,frameRoom,cameraPose,restoreCamera}){
   function rootFor(kind,id){
     const item=items.get(id);
     if(kind==='item' && item)return item.world;
     const actor=kind==='actor' && cast.row(id);
     if(actor){
-      if(actor.seatId)return items.get(actor.seatId)?.group?.actorRoot;
+      if(actor.seatId){
+        const group=items.get(actor.seatId)?.group;
+        const roots=group?.actorRoots;
+        if(roots?.[id])return roots[id];
+        return group?.actorRoot;
+      }
       return cast.sceneRoots().find(it=>it.id===id)?.root;
     }
     throw Error('场景中找不到指定的'+(kind==='actor'?'演员':'家具')+'实例');
+  }
+  function sceneActorRoots(){
+    const found=[];
+    const seen=new Set();
+    if(typeof cast.sceneRoots==='function')for(const entry of cast.sceneRoots()){
+      if(entry?.root&&!seen.has(entry.id)){seen.add(entry.id);found.push({id:entry.id,root:entry.root});}
+    }
+    for(const [itemId,item] of items){
+      const occupant=item.row?.occupant;
+      const single=occupant&&item.group?.actorRoot;
+      if(single&&!seen.has(occupant)){seen.add(occupant);found.push({id:occupant,root:single,itemId});}
+      const roots=item.group?.actorRoots;
+      if(!roots)continue;
+      for(const [id,root] of Object.entries(roots))if(root&&!seen.has(id)){
+        seen.add(id);found.push({id,root,itemId});
+      }
+    }
+    return found;
   }
   function frame(args){
     const {kind,id,alsoItemId,yawDegrees,ignoreBackdrop}=args;
@@ -266,18 +336,17 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
       frameRoom();
       return {kind,id:null,radius:null,ignoredBackgroundMeshes:[],mode:'room preset'};
     }
-    const roots=[rootFor(kind,id)];
-    if(alsoItemId!==undefined)roots.push(rootFor('item',alsoItemId));
+    const roots=[{root:rootFor(kind,id),furnitureOnly:kind==='item'}];
+    if(alsoItemId!==undefined)roots.push({root:rootFor('item',alsoItemId),furnitureOnly:true});
     const meshes=new Set();
     const ignored=[];
     scene.model.updateWorldMatrix(true,true);
-    for(const root of roots){
-      if(!root)throw Error('此刻没有显示该对象');
-      root.traverseVisible(node=>{
-        if(!node.isMesh || node.userData.viewerDerivedNode)return;
-        if(ignoreBackdrop && BACKDROP_MESH.test(node.name||'')){ignored.push(node.name||'');return;}
-        meshes.add(node);
-      });
+    for(const entry of roots){
+      if(!entry.root)throw Error('此刻没有显示该对象');
+      const filtered=visibleMeshes(entry.root,{ignoreBackdrop,
+        furnitureOnly:entry.furnitureOnly&&hasTaggedFurniture(entry.root)});
+      filtered.ignored.forEach(name=>ignored.push(name));
+      filtered.meshes.forEach(node=>meshes.add(node));
     }
     if(!meshes.size)throw Error('过滤外景后没有可用于取景的可见网格');
     const box=characterBounds(scene,meshes);
@@ -286,8 +355,10 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
     const aspect=stage.clientWidth/Math.max(1,stage.clientHeight);
     const halfAngle=Math.atan(Math.tan(scene.camera.fov*Math.PI/360)*Math.min(1,aspect));
     const radius=Math.max(.65,box.max.distanceTo(box.min)*.55/Math.sin(halfAngle));
-    const theta=yawDegrees===undefined?readCamera().theta:yawDegrees*Math.PI/180;
-    restoreCamera({x:center.x,y:center.y,z:center.z,theta,phi:Math.PI*.36,radius});
+    const currentCamera=cameraPose();
+    const theta=yawDegrees===undefined?currentCamera.theta:yawDegrees*Math.PI/180;
+    restoreCamera({x:center.x,y:center.y,z:center.z,theta,phi:Math.PI*.36,radius,
+      ...(Number.isFinite(currentCamera.fov)?{fov:currentCamera.fov}:{})});
     // One mesh can still dominate the box (an over-sized skinned bind pose in the
     // furniture itself). Flag it instead of inventing more name patterns.
     const rows=[];
@@ -309,6 +380,97 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
       oversizedBox:{flagged:ratio!==null&&ratio>1.6,ratio,
         note:ratio===null?'只有一个网格，无法比较':'最大网格最长边/其余网格联合最长边，>1.6 视为单网格撑大包围盒'}};
   }
+  return {rootFor,sceneActorRoots,frame};
+}
+
+// All scene reads and camera writes run in the tab which the player connected.
+export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCamera,applyTransform,rehearsal,cast,items,kinds,roomSpec,selection,pick,clock,ready,getCameraBounds}){
+  const button=el('scene-connect'),status=el('scene-status');
+  let connection=null;
+  const cameraPose=()=>{
+    const pose=typeof readCamera==='function'?(readCamera()||{}):{};
+    const fov=scene.camera?.fov;
+    return {...pose,...(Number.isFinite(fov)?{fov:round4(fov)}:{})};
+  };
+  function cameraDiagnostics({requested=null,actual=cameraPose(),subjectBoxes=[]}={}){
+    const bounds=typeof getCameraBounds==='function'?(getCameraBounds()||null):null;
+    const finiteBounds=bounds&&bounds.mode!=='open'&&['minX','maxX','minY','maxY','minZ','maxZ']
+      .every(key=>Number.isFinite(bounds[key]))?bounds:null;
+    const focus={x:actual.x,y:actual.y,z:actual.z};
+    const within=finiteBounds?(
+      focus.x>=finiteBounds.minX&&focus.x<=finiteBounds.maxX&&
+      focus.y>=finiteBounds.minY&&focus.y<=finiteBounds.maxY&&
+      focus.z>=finiteBounds.minZ&&focus.z<=finiteBounds.maxZ):null;
+    const distance=(value,min,max)=>({min:round4(value-min),max:round4(max-value)});
+    const result={
+      bounds:finiteBounds?{mode:finiteBounds.mode??'room',minX:finiteBounds.minX,maxX:finiteBounds.maxX,
+        minY:finiteBounds.minY,maxY:finiteBounds.maxY,minZ:finiteBounds.minZ,maxZ:finiteBounds.maxZ}
+        :(bounds?.mode==='open'?{mode:'open'}:null),
+      focusWithinRecommendedRange:within,
+      translationLimitDistance:finiteBounds?{
+        x:distance(focus.x,finiteBounds.minX,finiteBounds.maxX),
+        y:distance(focus.y,finiteBounds.minY,finiteBounds.maxY),
+        z:distance(focus.z,finiteBounds.minZ,finiteBounds.maxZ)}:null
+    };
+    // The viewer moves the model to orbit a new target. Its camera space
+    // therefore differs from the room frame used by set_transform.
+    if(scene.model?.worldToLocal&&scene.camera?.getWorldPosition){
+      const point=scene.camera.getWorldPosition(scene.camera.position.clone());
+      scene.model.worldToLocal(point);
+      if([point.x,point.y,point.z].every(Number.isFinite))
+        result.roomPosition={x:round4(point.x),y:round4(point.y),z:round4(point.z)};
+    }
+    if(requested&&typeof requested==='object'){
+      const deviation={};
+      for(const key of ['x','y','z','theta','phi','radius','fov'])
+        if(Number.isFinite(requested[key])&&Number.isFinite(actual[key]))
+          deviation[key]=round4(actual[key]-requested[key]);
+      result.requestedVsActual={requested:{...requested},deviation};
+      if(finiteBounds){
+        const requestedFocus={x:Number.isFinite(requested.x)?requested.x:focus.x,
+          y:Number.isFinite(requested.y)?requested.y:focus.y,z:Number.isFinite(requested.z)?requested.z:focus.z};
+        result.requestedFocusWithinRecommendedRange=
+          requestedFocus.x>=finiteBounds.minX&&requestedFocus.x<=finiteBounds.maxX&&
+          requestedFocus.y>=finiteBounds.minY&&requestedFocus.y<=finiteBounds.maxY&&
+          requestedFocus.z>=finiteBounds.minZ&&requestedFocus.z<=finiteBounds.maxZ;
+      }
+    }
+    if(scene.camera&&Number.isFinite(scene.camera.near)&&subjectBoxes.length){
+      scene.camera.updateMatrixWorld();
+      let nearest=Infinity,atRisk=false;
+      for(const box of subjectBoxes){
+        if(!box?.min||!box?.max)continue;
+        let lo=Infinity,hi=-Infinity;
+        for(let i=0;i<8;i++){
+          const p=scene.camera.position.clone().set(
+            (i&1)?box.max.x:box.min.x,(i&2)?box.max.y:box.min.y,(i&4)?box.max.z:box.min.z);
+          p.applyMatrix4(scene.camera.matrixWorldInverse);
+          lo=Math.min(lo,-p.z);hi=Math.max(hi,-p.z);
+        }
+        if(hi>=0){
+          nearest=Math.min(nearest,Math.max(0,lo));
+          if(lo<=scene.camera.near)atRisk=true;
+        }
+      }
+      if(Number.isFinite(nearest))result.nearClipRisk={near:round4(scene.camera.near),nearestSubjectDistance:round4(nearest),atRisk,method:'geometry bounds only'};
+    }
+    return result;
+  }
+  function inspect(){
+    const actors=cast.choices().map(({id,seatId})=>{
+      const row=cast.row(id),seat=items.get(seatId);
+      const anchor=seat?.row??row,performance=seat?.group?.inspect();
+      return {id,name:cast.actorName(id),model:row.model,seatId,anchor:seat?'item':'actor',
+        x:anchor.x,y:anchor.y??0,z:anchor.z,pitch:anchor.pitch??0,yaw:anchor.yaw,roll:anchor.roll??0,
+        scale:anchor.scale??1,sx:anchor.sx??1,sy:anchor.sy??1,sz:anchor.sz??1,personalScale:row.scale??1,
+        motion:performance?{itemId:seatId,source:performance.donor,segment:performance.segment,
+          time:performance.localTime}:cast.playback(id)};
+    });
+    return {session:connection.session,workspace:connection.workspace,roomSpec:roomSpec(),selected:selection(),actors,
+      items:[...items.values()].map(({row})=>({...row,scale:row.scale??1,name:kinds.get(row.kind)?.name})),
+      camera:cameraPose(),...clock()};
+  }
+  const {rootFor,sceneActorRoots,frame}=createSceneFraming({stage,scene,cast,items,frameRoom,cameraPose,restoreCamera});
   async function drawCurrentView(active){
     const previous=scene.renderCount;
     if(!stage.modelIsVisible)stage.scrollIntoView({block:'center',behavior:'instant'});
@@ -332,35 +494,41 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
         const it=items.get(id);
         if(!it)throw Error('场景中找不到指定的家具实例');
         const row=it.row||{};
-        return {session:active.session,kind,id,...inspectObject(it.world),
+        const explicit=row.racingSeats??row.groupSeats;
+        const occupiedActors=[row.occupant,
+          ...Object.values(row.groupSeats||{}),...Object.values(row.racingSeats||{})]
+          .filter(Boolean).filter((id,index,list)=>list.indexOf(id)===index);
+        const tagged=hasTaggedFurniture(it.world);
+        return {session:active.session,kind,id,...inspectObject(it.world,
+          node=>!tagged||node.userData?.cafeFurnitureGeometry===true),
           label:row.name??row.kind??null,
           seated:{
-            occupied:Boolean(row.actor),
+            occupied:occupiedActors.length>0||Boolean(row.actor),
+            occupant:row.occupant??null,
             actor:row.actor??null,
             seatTime:row.seatTime??null,
             seatPaused:Boolean(row.seatPaused),
             // 多人组的席位在 groupSeats / racingSeats 里，单看 row.actor 会误报"没人"。
             groupSeats:row.groupSeats?{...row.groupSeats}:null,
             racingSeats:row.racingSeats?{...row.racingSeats}:null,
-            occupiedActors:[...(row.actor?[row.actor]:[]),
-              ...Object.values(row.groupSeats||{}),...Object.values(row.racingSeats||{})].filter(Boolean)
+            occupiedActors,
+            seatMap:explicit?{...explicit}:null
           },
-          ...clock(),camera:readCamera()};
+          ...clock(),camera:cameraPose()};
       }
       if(kind==='actor'){
         const row=cast.row(id);
         if(!row)throw Error('场景中找不到指定的演员实例');
-        const unseated=(typeof cast.sceneRoots==='function'?cast.sceneRoots():[])
-          .find(entry=>entry.id===id);
-        const base=unseated&&unseated.root?inspectObject(unseated.root)
+        const root=rootFor('actor',id);
+        const base=root?inspectObject(root)
           :{meshes:null,skinnedMeshes:null,materialCount:null,size:null,
-            note:'该演员已入席，网格统计仅覆盖未入席演员；其余字段照常返回。'};
+            note:'该演员当前没有可见模型根；其余字段照常返回。'};
         return {session:active.session,kind,id,...base,
           name:typeof cast.actorName==='function'?cast.actorName(id):null,
           playback:typeof cast.playback==='function'?cast.playback(id):null,
           performance:typeof cast.performance==='function'?cast.performance(id):null,
           footprint:typeof cast.actorFootprint==='function'?cast.actorFootprint(id):null,
-          ...clock(),camera:readCamera()};
+          ...clock(),camera:cameraPose()};
       }
       throw Error('inspect_instance 的 kind 必须是 actor 或 item');
     }
@@ -381,18 +549,21 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
           position:camera?.position?{x:round4(camera.position.x),y:round4(camera.position.y),
             z:round4(camera.position.z)}:null},
         viewport:{width,height},
-        counts:{actors:cast.choices().length,items:items.size},...clock()};
+        counts:{actors:cast.choices().length,items:items.size},cameraDiagnostics:cameraDiagnostics(),...clock()};
       if(kind&&id){
         const root=rootFor(kind,id);
-        const extra=args.detail==='meshes'?{meshExtents:meshExtents(root,8)}:{};
-        return {...base,subjects:[describeSubject(kind,id,root,camera,width,height)],...extra};
+        const extra=root&&args.detail==='meshes'?{meshExtents:meshExtents(root,8)}:{};
+        const subject=describeSubject(kind,id,root,camera,width,height,{furnitureOnly:kind==='item'});
+        return {...base,subjects:[subject],cameraDiagnostics:cameraDiagnostics({subjectBoxes:subject.worldBox?[subject.worldBox]:[]}),...extra};
       }
       const found=[];
-      for(const [itemId,it] of items)found.push(describeSubject('item',itemId,it.world,camera,width,height));
-      if(typeof cast.sceneRoots==='function')for(const entry of cast.sceneRoots())
-        if(entry&&entry.root)found.push(describeSubject('actor',entry.id,entry.root,camera,width,height));
+      for(const [itemId,it] of items)found.push(describeSubject('item',itemId,it.world,camera,width,height,
+        {furnitureOnly:true}));
+      for(const entry of sceneActorRoots())
+        found.push(describeSubject('actor',entry.id,entry.root,camera,width,height));
       found.sort((a,b)=>(b.screen?.areaFraction??0)-(a.screen?.areaFraction??0));
-      return {...base,total:found.length,subjects:found.slice(0,Math.min(limit??20,40))};
+      const subjects=found.slice(0,Math.min(limit??20,40));
+      return {...base,total:found.length,subjects,cameraDiagnostics:cameraDiagnostics({subjectBoxes:subjects.map(s=>s.worldBox).filter(Boolean)})};
     }
     if(!stage.getBoundingClientRect().width)throw Error('请切回咖啡厅舞台');
     if(document.hidden || !ready())throw Error('请在咖啡厅显示且资源加载完成后重试');
@@ -412,7 +583,7 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
       pick({type:'actor',id:actorId});
       const selected=selection();
       if(selected?.kind!=='actor'||selected.id!==actorId)throw Error('当前无法选中指定演员，请稍后重试');
-      return {session:active.session,selected,camera:readCamera(),...clock()};
+      return {session:active.session,selected,camera:cameraPose(),...clock()};
     }
     if(tool==='remove_instance'||tool==='clear_scene'){
       if(connection!==active)throw Error('窗口已断开');
@@ -429,17 +600,18 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
         if(items.has(id))throw Error('移除该家具实例失败');
         removed.push(id);
       }
-      return {session:active.session,selected:selection(),camera:readCamera(),removed,...clock()};
+      return {session:active.session,selected:selection(),camera:cameraPose(),removed,...clock()};
     }
     if(tool==='frame_subject')framed=frame(args);
     else if(tool==='set_camera'){
       if(connection!==active)throw Error('窗口已断开');
       if(typeof restoreCamera!=='function')throw Error('当前咖啡厅没有开放镜头入口');
-      const pose=readCamera();
-      const next={x:pose.x,y:pose.y,z:pose.z,theta:pose.theta,phi:pose.phi,radius:pose.radius};
+      const pose=cameraPose();
+      const next={x:pose.x,y:pose.y,z:pose.z,theta:pose.theta,phi:pose.phi,radius:pose.radius,
+        ...(Number.isFinite(pose.fov)?{fov:pose.fov}:{})};
       for(const key of ['x','y','z','theta','phi','radius'])
         if(Number.isFinite(args[key]))next[key]=args[key];
-      if(Number.isFinite(args.fov))stage.fieldOfView=args.fov+'deg';
+      if(Number.isFinite(args.fov)){stage.fieldOfView=args.fov+'deg';next.fov=args.fov;}
       restoreCamera(next);
       placed={camera:next};
     }
@@ -453,15 +625,31 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
     else if(tool!=='capture_frame')throw Error('未知场景命令');
     await drawCurrentView(active);
     if(connection!==active)throw Error('窗口已断开');
-    const metadata={session:active.session,selected:selection(),camera:readCamera(),...clock()};
+    const metadata={session:active.session,selected:selection(),camera:cameraPose(),...clock()};
     if(tool==='frame_subject')return {...metadata,subject:args,framed};
-    if(tool==='set_camera')return {...metadata,requested:args};
+    if(tool==='set_camera')return {...metadata,requested:args,cameraDiagnostics:cameraDiagnostics({requested:args})};
     if(tool==='set_transform')return {...metadata,placed};
     const data=stage.toDataURL('image/png');
     if(!data.startsWith('data:image/png;base64,'))throw Error('当前舞台未生成 PNG');
     const png=data.slice(data.indexOf(',')+1);
     if(png.length>15*1024*1024)throw Error('截图过大，请缩小窗口后重试');
-    return {...metadata,png};
+    // PNG IHDR is authoritative even with fractional CSS widths or a capped draw buffer.
+    const header=atob(png.slice(0,32));
+    const u32=i=>new DataView(Uint8Array.from(header.slice(i,i+4),c=>c.charCodeAt(0)).buffer).getUint32(0);
+    const pixelSize={width:u32(16),height:u32(20)};
+    let bbox;
+    if(args.includeBbox===true){
+      const {width,height}=pixelSize;
+      if(Boolean(args.bboxKind)!==Boolean(args.bboxId))throw Error('请同时给出 bboxKind 和 bboxId');
+      if(args.bboxKind&&args.bboxId){
+        const root=rootFor(args.bboxKind,args.bboxId);
+        bbox=projectedSubject(args.bboxKind,args.bboxId,root,scene.camera,width,height);
+      }else{
+        bbox=sceneActorRoots().map(entry=>projectedSubject('actor',entry.id,entry.root,scene.camera,width,height));
+      }
+    }
+    const boxes=(Array.isArray(bbox)?bbox:[bbox]).map(s=>s?.worldBox).filter(Boolean);
+    return {...metadata,pixelSize,png,cameraDiagnostics:cameraDiagnostics({subjectBoxes:boxes}),...(bbox===undefined?{}:{bbox,bboxMode:'projected posed vertices, top-left origin, no occlusion test'})};
   }
   async function post(route,body,active,extra={}){
     const headers={'Content-Type':'application/json'};

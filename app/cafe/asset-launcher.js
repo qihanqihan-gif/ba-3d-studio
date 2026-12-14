@@ -33,13 +33,22 @@ async function readLibrary(payload) {
   ]);
   readable = models.writable !== false;
   const assets = models.assets ?? [];
+  const samples = actors.filter(actor=>/^sample_bot_(mint|apricot)$/i.test(actor.sourceName || ''));
+  const demoOnly = samples.length > 0 && samples.length === actors.length && !assets.length;
+  dialog.classList.toggle('sample-library',readable && demoOnly);
   missingPreviews = assets.filter(asset=>!asset.previewUrl).length;
   node('count').textContent = readable
-    ? `${actors.length} 个角色造型 · ${assets.length} 个可扫描 GLB`
+    ? demoOnly ? `${samples.length} 个内置示例公仔 · 可直接在动作室试玩`
+      : `${actors.length} 个可选造型${samples.length ? '（含 '+samples.length+' 个内置公仔）':''} · ${assets.length} 个素材文件`
     : `${actors.length} 个角色造型 · 请在工作台所在电脑上管理素材`;
+  const counts = models.performancePreviews || {};
+  const own = assets.filter(a=>a.previewSource==='sidecar').length;
   node('previews').textContent = readable
-    ? `已有 ${assets.length-missingPreviews} 张 · 待生成 ${missingPreviews} 张`
+    ? `模型已有 ${assets.length-missingPreviews} / ${assets.length} 张${own?'（含 '+own+' 张随附图）':''}`
     : '请在工作台所在电脑上生成';
+  node('extra').textContent = readable && (counts.furniture || counts.victory)
+    ? `另有演出配图 · 家具 ${counts.furniture} 张 · 联合胜利 ${counts.victory} 张` : '';
+  node('match').hidden = !(readable && models.previewMatchPending && missingPreviews);
   if (models.settings?.warning) feedback(models.settings.warning,'error');
 }
 
@@ -66,13 +75,13 @@ dialog.addEventListener('ba-asset-launcher-open', () => {
   run(()=>readLibrary());
 });
 node('refresh').addEventListener('click', () => run(async () => {
-  feedback('正在刷新角色库…');
+  feedback(node('match').hidden ? '正在刷新素材库…' : '正在按模型内容匹配已有缩略图，首次读取可能需要一点时间…');
   const refreshed = await request('/api/local-assets/refresh', {
     method:'POST', headers:{...headers,'Content-Type':'application/json'}, body:'{}',
   });
   notifyChanged();
   await readLibrary(refreshed);
-  if (!refreshed.settings?.warning) feedback('角色库已刷新。');
+  if (!refreshed.settings?.warning) feedback('素材库已刷新。');
 }));
 node('pick').addEventListener('click', () => node('files').click());
 node('files').addEventListener('change',event=>{

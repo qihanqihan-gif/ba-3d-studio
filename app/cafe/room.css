@@ -10,6 +10,8 @@ label{display:block;font-size:13px;margin:8px 0 4px}p{margin:7px 0}.transport,.p
 .performance{background:#edf4ed}.performance>div{flex:1;min-width:0}.performance strong,.performance small{display:block}.performance select{width:auto;max-width:40%}.visitor-state{background:#f9f2e4}.visitor-state span{flex:1}
 .transport .camera-speed{display:inline-flex;align-items:center;gap:5px;margin:0;white-space:nowrap}
 .camera-speed select{width:auto}
+.transport .camera-fov{display:inline-flex;align-items:center;gap:5px;margin:0;white-space:nowrap}
+.camera-fov select{width:auto}
 .camera-move-controls{position:absolute;z-index:3;left:.65rem;bottom:.65rem;display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;pointer-events:none}
 .camera-move-controls>button,.camera-move-controls>.camera-stick{pointer-events:auto}
 .camera-move-controls>button{background:var(--surface,#fffef9)}
@@ -128,12 +130,12 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
 :root[data-ani-touch=true] #tools-open,
 :root[data-ani-touch=true] #visit,
 :root[data-ani-touch=true] #save{min-height:44px}
+#camera-help-desktop{display:inline}
 #camera-help-touch{display:none}
-:root:not([data-ani-touch=true]) #camera-help-desktop{display:inline}
-:root[data-ani-touch=true] #camera-help-desktop{display:none}
-:root[data-ani-touch=true] #camera-help-touch{display:inline}
-:root[data-ani-touch=true][data-ani-fine=true] #camera-help-desktop{display:inline}
-:root[data-ani-touch=true][data-ani-fine=true] #camera-help-touch{display:inline}
+/* Hybrid laptops report both pointer types. The shared input observer marks
+   the last interaction as touch or mouse so only one hint remains visible. */
+:root[data-ani-input=touch] #camera-help-desktop{display:none}
+:root[data-ani-input=touch] #camera-help-touch{display:inline}
 
 /* R13 compact navigation. Existing controls and state IDs remain unchanged. */
 .cafe-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:-3px 0 12px;padding:3px;background:#eaf1ec;border-radius:9px}
@@ -164,6 +166,13 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
 .furniture-card--no-preview .furniture-card__meta,.furniture-card--no-preview>.hint{max-width:28%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .furniture-card--no-preview button,.furniture-card--no-preview select,.furniture-card--no-preview a{flex:none;width:auto;max-width:26%;margin:0}
 #furniture-library .furniture-gallery{grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr))}
+.furniture-card--interaction{display:flex;flex-direction:column;gap:4px}
+.furniture-card--interaction .furniture-card__preview--empty{height:auto;align-self:flex-start;padding:2px 6px;background:#edf1ef;color:#576c63;font-size:11px}
+.furniture-card--interaction .furniture-card__title{margin:0;font-size:13px;line-height:1.45}
+.furniture-card--interaction .hint{font-size:12px;overflow-wrap:anywhere}
+.furniture-card--interaction :is(button,a){margin-top:0;overflow-wrap:anywhere}
+.furniture-card--interaction :not(button,a)+:is(button,a){margin-top:auto}
+@media(max-width:760px){.furniture-card--interaction :is(button,a){min-height:40px;display:grid;place-items:center}}
 @media(max-width:760px){
  .cafe-tabs{position:sticky;top:0;z-index:5;margin:-3px -3px 9px}
  #inventory[open]{top:auto;bottom:0;max-height:78vh;border-radius:12px 12px 0 0;width:100vw}
@@ -210,8 +219,9 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
  body>header,body>header nav{flex-wrap:wrap}
  main{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
  aside{display:contents}
- .room-selection{grid-row:1;background:var(--paper);border:1px solid var(--line);border-radius:10px 10px 0 0;padding:8px 12px}
- .scene{grid-row:2;border-radius:0 0 10px 10px}
+ .scene{grid-row:1;border-radius:10px 10px 0 0}
+ .cafe-tabs{grid-row:2}
+ .room-selection{grid-row:3;background:var(--paper);border:1px solid var(--line);border-radius:0 0 10px 10px;padding:8px 12px}
  aside>:not(.room-selection){background:var(--paper);padding:8px 12px;margin:0}
 }
 

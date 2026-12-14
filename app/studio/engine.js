@@ -1431,6 +1431,7 @@ export class MotionPlayer {
     this.useDonorHalo = false;
     this.motionBagsHidden = false;
     this.toonEnabled = false;
+    this.toonStyle = 'legacy';
     this.lightDirection = undefined;
     // Extension players own their cloth pass (including the archived A/B
     // players). They may explicitly request the built-in pass as a base.
@@ -1601,7 +1602,7 @@ export class MotionPlayer {
       sameDescriptor(this.session.donor, donor),
     );
     this.session?.effects?.dispose();
-    this.session?.toon?.dispose();
+    this.session?.toon?.dispose(this.toonEnabled && sameDescriptor(this.session.target, target));
     this.session?.face?.dispose();
     this.session?.props?.dispose();
     this.session?.attachments?.dispose();
@@ -1745,7 +1746,7 @@ export class MotionPlayer {
       if (mode === 'retarget' && mapping.pairs.length) applyRetarget(session);
       else updateScene(destination.scene);
       applyVisiblePose(session);
-      if(this.toonEnabled)session.toon=createToon(destination.scene,this.lightDirection);
+      if(this.toonEnabled)session.toon=createToon(destination.scene,this.lightDirection,this.toonStyle,this.tone);
       session.effects=createMotionEffects({
         model:destination.scene.model,sourceId:session.donor?.id,targetId:session.target?.id,
         clips:[session.clip],redraw:()=>destination.scene.queueRender?.(),
@@ -1789,21 +1790,24 @@ export class MotionPlayer {
     }
   }
 
-  setToonEnabled(value) {
+  setToonEnabled(value,style='legacy') {
     this.toonEnabled = Boolean(value);
+    this.toonStyle = style;
     const session = this.session;
-    if(!session || Boolean(session.toon)===this.toonEnabled)return;
+    if(!session || (this.toonEnabled ? session.toon?.style===style : !session.toon))return;
     session.effects?.restore();
-    if(this.toonEnabled)session.toon=createToon(session.destination.scene,this.lightDirection);
-    else {session.toon.dispose();session.toon=null;}
+    session.toon?.dispose();
+    session.toon=null;
+    if(this.toonEnabled)session.toon=createToon(session.destination.scene,this.lightDirection,style,this.tone);
     this._render();
   }
 
-  setLightDirection(direction) {
+  setLightDirection(direction,tone) {
     this.lightDirection = direction;
+    this.tone=tone;
     const session = this.session;
     if (!session?.toon) return false;
-    session.toon.setLightDirection?.(this.lightDirection);
+    session.toon.setLightDirection?.(this.lightDirection,tone);
     this._render();
     return true;
   }
@@ -1860,6 +1864,15 @@ export class MotionPlayer {
     const session = this.session;
     if (!session) return;
     session.props.setMotionBagsHidden(this.motionBagsHidden);
+    session.props.apply(session.time);
+    session.face?.apply();
+    this._render();
+  }
+
+  setMotionPropsHidden(value, id=null) {
+    const session = this.session;
+    if (!session) return;
+    session.props.setMotionPropsHidden(value, id);
     session.props.apply(session.time);
     session.face?.apply();
     this._render();

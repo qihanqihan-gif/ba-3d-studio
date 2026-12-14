@@ -190,7 +190,7 @@ function payload(data){
 }
 async function request(url,opts={}){const r=await fetch(url,opts);let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||`请求失败（${r.status}）`);return d}
 async function refresh(){
-  setStatus('正在刷新素材清单…');
+  setStatus('正在刷新素材清单并匹配已有缩略图…');
   payload(await request('/api/local-assets/refresh',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:'{}'}));
   notifyCatalogChanged();
   setStatus(state.settings.warning||`已读取 ${state.assets.length} 项`,state.settings.warning?'warn':'ready');
@@ -234,7 +234,8 @@ function updatePreviewSummary() {
   const assets = visible();
   const saved = assets.filter(asset=>asset.previewUrl).length;
   const remaining = assets.length-saved;
-  $('#preview-summary').textContent = assets.length ? `当前范围已保存 ${saved} 张 · 待补 ${remaining} 张` : '';
+  const own=assets.filter(a=>a.previewSource==='sidecar').length;
+  $('#preview-summary').textContent = assets.length ? `当前范围已有 ${saved} 张${own?'（含 '+own+' 张随附图）':''} · 待补 ${remaining} 张` : '';
   return remaining;
 }
 function render() {
@@ -254,7 +255,7 @@ function render() {
     art.className = 'asset-art';
     const badge = document.createElement('span');
     badge.className = 'badge ' + (a.previewUrl ? 'ready' : '');
-    badge.textContent = a.previewUrl ? '已有预览' : '待生成';
+    badge.textContent = a.previewSource==='sidecar' ? '随附图' : a.previewUrl ? '已有预览' : '待生成';
     art.append(badge);
     if (a.previewUrl) {
       showThumbnail(art, a);

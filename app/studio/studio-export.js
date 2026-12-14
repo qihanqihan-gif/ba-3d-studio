@@ -1,4 +1,5 @@
 import {prepareExtras} from "./studio-export-extras.js";
+import {repairHaloMaterials} from "/shared/halo-material.js";
 
 const widths = {SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
 const tick = () => new Promise(resolve=>setTimeout(resolve,0));
@@ -17,6 +18,7 @@ function readModel(buffer) {
 
 function glbWriter(json, bytes, times, name) {
   const parts=[bytes], tracks={name,samplers:[],channels:[]};
+  const appended=new Map();
   let length=bytes.byteLength;
   function pad() {
     const n=(4-length%4)%4;
@@ -25,6 +27,7 @@ function glbWriter(json, bytes, times, name) {
   function addView(data) {
     pad();
     const i=json.bufferViews.push({buffer:0,byteOffset:length,byteLength:data.byteLength})-1;
+    appended.set(i,data);
     parts.push(data); length+=data.byteLength;
     return i;
   }
@@ -64,6 +67,7 @@ function glbWriter(json, bytes, times, name) {
       tracks.channels.push({sampler,target:{node,path}});
     },
     file() {
+      repairHaloMaterials(json,bytes,appended);
       json.animations=[tracks];
       json.buffers[0].byteLength=length;
       const encoded=new TextEncoder().encode(JSON.stringify(json));

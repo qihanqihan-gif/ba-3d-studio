@@ -384,6 +384,22 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
   function details(s){return s?{propMeshes:s.items.filter(r=>r.prop).map(r=>r.m.name),optionalMeshes:s.items.filter(r=>r.root).map(r=>r.m.name),
     split:s.splits,currentCollapsed:s.items.filter(r=>r.collapsed).map(r=>r.m.name)}:null;}
   let useDonorHalo=false;
+  // Masks live on this one clip instance. Retain the authored collapse, cue and
+  // optional-mesh logic and never make a mesh visible just to undo a mask.
+  const groups = new Map();
+  for (const r of source.items) {
+    if (!r.prop || r.halo || cue?.shells.has(r.m)) continue;
+    if (!theirs && (!r.visible || (!r.originalMesh &&
+        materials(r.m).some(m => faceMaterial.test(m?.name ?? '') ||
+          /(?:^|[_. -])(?:body|cloth|skirt|dress|coat|tail|ear|sleeve|jacket)(?:$|[_. 0-9-])/i.test(m?.name ?? ''))))) continue;
+    groups.set(r.m, {id:groups.size, name:r.m.name || '道具 '+(groups.size+1), hidden:false});
+  }
+  const propList=[...groups.values()];
+  function propVisibility(){
+    const n=propList.filter(g=>g.hidden).length;
+    return {available:propList.length>0,hidden:n>0&&n===propList.length,hiddenCount:n,
+      meshes:propList.map(g=>g.name),groups:propList.map(g=>({...g}))};
+  }
   return {get actorHidden(){return actorHidden;},borrowedPropMeshes:()=>[...new Set(clones.filter(c=>!c.shell).map(c=>c.m))],
   setAlternateOutfit(value){
     if(!outfit || alternateOutfit===Boolean(value))return false;
@@ -391,7 +407,11 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     outfit.set(alternateOutfit);
     return true;
   },
-  setDonorHalo(value){useDonorHalo=Boolean(value);},setMotionBagsHidden:bags.setHidden,
+  setDonorHalo(value){useDonorHalo=Boolean(value);},
+  setMotionPropsHidden(value,id=null){
+    for(const g of propList)if(id===null||id===g.id)g.hidden=Boolean(value);
+  },
+  setMotionBagsHidden:bags.setHidden,
   showUnusedEquipment(value){if(guest)guest.showUnused=Boolean(value);},
   refreshDonorVisibility(){if(theirs)updateMasks(theirs,false,true);},apply(time,clips){
     currentTime=time;const active=clips??(clip?[clip]:[]);
@@ -401,9 +421,12 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     if(theirs)updateMasks(theirs,false,true);
     actorHidden=Boolean(cue?.shouldHide());
     updateMasks(mine,Boolean(theirs),!theirs,borrowHalo,actorHidden);
-    if(!theirs){bags.applyVisibility();return;}
+    if(!theirs){
+      for(const [mesh,group] of groups)if(group.hidden)mesh.visible=false;
+      bags.applyVisibility();return;
+    }
     donor.target.updateWorldMatrix(true,false);scratch.copy(donor.target.matrixWorld).invert();
-    for(const {m,copy,shell,grip,branch} of clones){copy.visible=ancestryVisible(m)&&(!shell||cue.body.every(r=>r.collapsed));copy.matrix.copy(scratch).multiply(m.matrixWorld);
+    for(const {m,copy,shell,grip,branch} of clones){copy.visible=(shell||!groups.get(m)?.hidden)&&ancestryVisible(m)&&(!shell||cue.body.every(r=>r.collapsed));copy.matrix.copy(scratch).multiply(m.matrixWorld);
       if (copy.visible && grip) grip.apply(copy.matrix,scratch);
       if (copy.visible && branch) branch.apply(copy.matrix,scratch);
       copy.matrixWorldNeedsUpdate=true;copy.updateMatrixWorld(true);}
@@ -431,7 +454,7 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     heldEquipment:clones.flatMap(c=>c.branch?[c.branch.inspect()]:[]),
     guestEquipment:guest ? {performer:guest.performer,unused:[...guest.unused].map(m=>m.name),splits:guest.splits,shown:guest.showUnused} : null,
     actorCue:{active:Boolean(cue),hidden:actorHidden,shellTriangles:shellGeometry.reduce((n,g)=>n+g.index.count/3,0)},
-    bags:bags.inspect(),halo:{canBorrow:haloCopies.length>0,borrowed:useDonorHalo&&haloCopies.length>0,donorMeshes:haloCopies.map(c=>c.m.name)},
+    bags:bags.inspect(),propVisibility:propVisibility(),halo:{canBorrow:haloCopies.length>0,borrowed:useDonorHalo&&haloCopies.length>0,donorMeshes:haloCopies.map(c=>c.m.name)},
     visibleClones:clones.filter(c=>c.copy.visible).map(c=>c.copy.name),currentCollapsed:{target:t.currentCollapsed,donor:s?.currentCollapsed??[]}};},
     dispose(){if(alternateOutfit)outfit.set(false);bags.dispose();for(const c of [...clones,...haloCopies])c.copy.removeFromParent();for(const g of [...shellGeometry,...gearGeometry])g.dispose();mine.dispose();theirs?.dispose();}
   };

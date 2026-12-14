@@ -37,7 +37,17 @@ export async function createRacingRoomGroup({world,seats,loadModel,getJSON}){
     const footprint=measureFootprint(device,world);
     let local=0;
     let sampled=[];
-    return {footprint,duration:scene.seconds,sample(time){
+    return {footprint,duration:scene.seconds,
+    // Racing seats are separate model roots inside one group world.  Expose
+    // them by actor id so scene control can frame or describe one seat.
+    get actorRoots(){
+      const out={};
+      for(const {track,child} of acquired){
+        const id=seats[track.asset];
+        if(id)out[id]=child.model;
+      }
+      return out;
+    },sample(time){
       local=time%scene.seconds;
       sampled=acquired.map(({track,player})=>{
         const clip=player.sample(local);

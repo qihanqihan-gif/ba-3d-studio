@@ -38,7 +38,7 @@ CatalogCache = runpy.run_path(str(APP_ROOT / "shared/catalog_cache.py"))["Catalo
 
 def catalog_dependencies(directories=(), *, use_assets=True):
     user = _PATHS["user_root"]()
-    files = [user / "asset-sources.json", user / "performance-sources.json", user / "thumbnails",
+    files = [user / "asset-sources.json", user / "performance-sources.json", *ASSET_PREVIEWS._folders(),
              APP_ROOT / "cafe/furniture-catalog.json", APP_ROOT / "cafe/furniture-labels.json"]
     trees = [*directories, APP_ROOT / "cafe/performances", APP_ROOT / "cafe/victory",
              *PERFORMANCES.seat_roots(_asset_category("furniture"))]
@@ -60,7 +60,7 @@ def catalog_dependencies(directories=(), *, use_assets=True):
                     trees.append(path)
     return files, trees
 
-SHARED_UI = ("asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js")
+SHARED_UI = ("asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js")
 
 ARCHIVE = APP_ROOT / "archive"
 MOTION_PACK_FILE = HERE / "motion_pack" / "motion_pack.py"
@@ -604,6 +604,7 @@ class Library:
                     self.library_motion_entries = {}
                     self.library_motion_error = str(error)
             path_ids = {path: ident for ident, paths in found.items() for path in paths}
+            registered_hashes = {}
             for record in ASSET_LIBRARY["scan"]():
                 if record["kind"] != "role":
                     continue
@@ -612,6 +613,9 @@ class Library:
                 metadata_key = (path.parent, key)
                 metadata = dict(self.model_labels.get(metadata_key, {}))
                 metadata.update(record.get("metadata") or {})
+                expected = metadata.pop("indexSha256", None)
+                if isinstance(expected, str) and re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+                    registered_hashes[path] = expected.lower()
                 if record.get("label") and (record["label"] != path.stem or "label" not in metadata):
                     metadata["label"] = record["label"]
                 declared = record.get("assetId") or metadata.get("id")
@@ -632,6 +636,16 @@ class Library:
                 if len(paths) < 2:
                     continue
                 try:
+                    # Some packages keep the previous GLB in the parent folder.
+                    # Prefer a unique verified, explicitly indexed child. Never choose
+                    # between multiple indexed versions or unrelated extra libraries.
+                    indexed = [p for p in paths if p in registered_hashes]
+                    if len(indexed) == 1:
+                        candidate = indexed[0]
+                        if (all(p == candidate or p == candidate.parent.parent / candidate.name for p in paths)
+                                and ASSET_LIBRARY["fingerprint"](candidate) == registered_hashes[candidate]):
+                            found[ident] = [candidate]
+                            continue
                     digests = {ASSET_LIBRARY["fingerprint"](path) for path in paths}
                     if None not in digests and len(digests) == 1:
                         found[ident] = paths[:1]
@@ -682,17 +696,12 @@ class Library:
         }
 
     def add_sidecar_icon(self, row, path, icons):
-        for ext in (".png", ".webp"):
-            icon = path.with_suffix(ext)
-            if icon.is_file() and icon.resolve().parent == path.parent:
-                icons[row["id"]] = icon
-                row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
-                return
-        if self.use_asset_library:
+        icon = ASSET_PREVIEWS.sidecar(path)
+        if not icon and self.use_asset_library:
             icon = ASSET_PREVIEWS.cached(path, "role")
-            if icon:
-                icons[row["id"]] = icon
-                row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
+        if icon:
+            icons[row["id"]] = icon
+            row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
 
     def prepare_actor(self, ident, paths, files, icons, motion_files):
         actor = self.identity(ident, paths)

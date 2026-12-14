@@ -16,6 +16,11 @@ main{min-height:0;flex:1}iframe{border:0;width:100%;height:100%;display:block}[h
 .first-run summary{cursor:pointer;padding:7px 0;color:#125c53;font-weight:600}
 .first-run ol{margin:0 0 4px;padding-left:22px;line-height:1.6;max-width:920px}
 .first-run p{margin:0 0 8px;color:#4c665f;max-width:920px}
+.first-run{max-height:50dvh;overflow:auto}
+.first-run li{margin:4px 0}
+.first-run a,.first-run button{color:#125c53;font:inherit}
+.first-run button{cursor:pointer;background:#edf6f1;border:1px solid #a8c7ba;padding:5px 10px;border-radius:6px;margin-right:10px}
+@media(max-width:370px){header strong{display:none}header{grid-template-columns:minmax(0,1fr) auto}header nav{justify-content:flex-start}}
 .opening-panel{display:flex;align-items:center;gap:8px;padding:6px 14px}
 .opening-panel button{min-height:36px;padding:6px 11px;border:1px solid #b3c6bd;border-radius:7px;background:#fffefa;color:#184d47;font:inherit;cursor:pointer}
 html[data-ani-layout=compact] header{padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right));gap:4px}
@@ -34,11 +39,13 @@ catch(error){
 }
 </script><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
 <a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="asset-launcher" aria-haspopup="dialog">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
-<details id="first-run-guide" class="first-run"><summary>首次使用 3 步</summary>
-<ol><li><strong>解压框架本体</strong>到任意目录，别放进 <code>C:\Program Files</code>。</li>
-<li><strong>素材</strong>：01 / 02 / 03 三个包全部解压进同一个 <code>素材库\</code>，各包自带顶层目录，不会互相覆盖；也可以不下载，在「素材库」按需勾单个模型。</li>
-<li><strong>双击 <code>start-studio.cmd</code></strong>（需要 Python 3.13），出现地址即成功。</li></ol>
-<p>整包更快：<a href="https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets/tree/main/packs" target="_blank" rel="noopener noreferrer">素材镜像 packs 目录</a>（含框架本体） · 国内线路走 hf-mirror 镜像。</p>
+<details id="first-run-guide" class="first-run"><summary>新手引导 · 3 步开始排演</summary>
+<ol>
+  <li><strong>试一次动作互换。</strong>在「动作室」选择出镜角色和动作来源。没有安装角色包也能用杏橙、薄荷两只公仔试玩。</li>
+  <li><strong>添加喜欢的角色。</strong>打开「素材库」获取社区模型，或导入本地 GLB、ZIP。</li>
+  <li><strong>排一场演出。</strong>去「咖啡厅」布置房间，或在「自由舞台」让多个对象错开播放。</li>
+</ol>
+<p><button id="guide-dismiss" type="button" title="可从素材库重新打开">知道了，不再显示</button><a href="https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets/tree/main/packs" target="_blank" rel="noopener noreferrer">下载整套素材 ↗</a></p>
 </details>
 <div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
 <main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe><iframe id="frame-assets" data-src="/resources/" referrerpolicy="origin" title="素材库" hidden></iframe></main>
@@ -46,7 +53,7 @@ catch(error){
   <div class="asset-launcher-heading"><h2 id="asset-launcher-title">素材库</h2><form method="dialog"><button>关闭</button></form></div>
   <section class="asset-launcher-row">
     <div><h3>当前素材库</h3><p id="asset-launcher-count">正在读取清单…</p></div>
-    <button id="asset-launcher-refresh" type="button" disabled>刷新角色库</button>
+    <button id="asset-launcher-refresh" type="button" disabled>刷新素材库</button>
   </section>
   <section class="asset-launcher-import">
     <h3>导入本地素材</h3>
@@ -65,10 +72,14 @@ catch(error){
     <button type="button" data-asset-page="community">获取社区模型</button>
   </section>
   <section class="asset-launcher-row">
-    <div><h3>缩略图</h3><p id="asset-launcher-previews">正在读取预览状态…</p><button class="asset-launcher-link" type="button" data-asset-page="previews">查看预览清单</button></div>
+    <div><h3>缩略图</h3><p id="asset-launcher-previews">正在读取预览状态…</p>
+      <p id="asset-launcher-extra"></p>
+      <p id="asset-launcher-match" hidden>发现已有缓存，先点上方刷新按钮匹配，无需重新生成。</p>
+      <button class="asset-launcher-link" type="button" data-asset-page="previews">查看预览清单</button></div>
     <button id="asset-launcher-generate" type="button" data-asset-page="generate" disabled>补全缩略图</button>
   </section>
   <p id="asset-launcher-feedback" role="status" hidden></p>
+  <button id="guide-show" class="asset-launcher-link" type="button">查看新手引导</button>
 </dialog>
 <script>
 const opening=document.getElementById('opening');
@@ -80,6 +91,19 @@ const frames=sections.map(id=>document.getElementById('frame-'+id));
 const [studioFrame,cafeFrame,freeFrame,assetsFrame]=frames;
 const assetsLink=document.getElementById('asset-library');
 const assetLauncher=document.getElementById('asset-launcher');
+const guide=document.getElementById('first-run-guide'), guideKey='ba.studio.guide.dismissed';
+try {guide.hidden=localStorage.getItem(guideKey)==='1';} catch {}
+document.getElementById('guide-dismiss').onclick=()=>{
+  guide.open=false; guide.hidden=true;
+  try {localStorage.setItem(guideKey,'1');} catch {}
+  assetsLink.focus({preventScroll:true});
+};
+document.getElementById('guide-show').onclick=()=>{
+  assetLauncher.close();
+  guide.hidden=false; guide.open=true;
+  guide.querySelector('summary').focus();
+  try {localStorage.removeItem(guideKey);} catch {}
+};
 let currentSection='studio', focusStageOnReturn=false, assetRevision=0;
 let assetPageAction=null;
 function assetReturnStage(){

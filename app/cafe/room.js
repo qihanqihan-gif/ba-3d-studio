@@ -33,6 +33,7 @@ if (parent !== window && document.referrer && new URL(document.referrer).origin 
 }
 const stage=el('stage'), map=el('map'), items=new Map();
 let scene, config, catalog, actors, kinds, selected, cast, busy=false, clock=0, playing=true, previous=0;
+let previousCamera=null;
 let assetCatalogRefresh=null, assetRefreshPromise=null, pendingAssetRevision=0, assetRevision=0;
 function scheduleAssetRefresh(revision){
   if(!assetCatalogRefresh){pendingAssetRevision=Math.max(pendingAssetRevision,revision);return;}
@@ -111,6 +112,7 @@ function setupCafeTabs(){
   };
   for(const [button] of tabs){
     const b=el(button);if(!b)continue;
+    b.disabled=false;
     b.onclick=()=>activate(button);
     b.onkeydown=e=>{
       if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
@@ -316,14 +318,30 @@ async function loadModel(url,name){
   }catch(error){viewer.remove();throw error;}
 }
 const frame=()=>{
+  if(cast&&readCamera)previousCamera=readCamera(stage);
   frameRoom(stage,config);
   // The camera component applies the programmatic overview on its next
   // render. Refresh the selected object's screen handles after that render.
   if(placeHandles)requestAnimationFrame(()=>requestAnimationFrame(updateMarker));
 };
 const cameraPose=()=>readCamera(stage);
-const restoreCamera=pose=>applyCamera(stage,pose);
-const panCamera=(side,forward)=>panStage(stage,config.step,side,forward,config);
+const restoreCamera=pose=>applyCamera(stage,constrainCameraTarget(pose,config,limited()));
+const cameraPrefs=readGlobal();
+const limited=()=>cameraPrefs.cameraBounds;
+const panCamera=(side,forward)=>panStage(stage,config.step,side,forward,config,limited());
+function applyCameraPreferences(values){
+  const wasLimited=limited();
+  for(const k of ['cameraBounds','nearPrecision','cameraSpeed','orbitSpeed','zoomSpeed']){
+    if(typeof values[k]===typeof cameraPrefs[k])cameraPrefs[k]=values[k];
+  }
+  stage.orbitSensitivity=cameraPrefs.orbitSpeed;
+  stage.zoomSensitivity=cameraPrefs.zoomSpeed;
+  if(!wasLimited&&limited()&&config&&constrainCameraTarget){
+    const {x,y,z}=constrainCameraTarget(stage.getCameraTarget(),config);
+    stage.cameraTarget=x+'m '+y+'m '+z+'m';
+  }
+}
+window.addEventListener('ani002:global-applied',e=>applyCameraPreferences(e.detail));
 function bounds(row, footprint) {
   let pts;
   const low=footprint.minY, high=footprint.maxY;
@@ -791,7 +809,9 @@ function startVisitors(){
   autoSeatControls();navigationChanged();requestTick();
 }
 function autoSeatControls(){
-  el('visit').disabled=!cast || busy || visitors.size>0;
+  const noActors=cast?.choices().length===0;
+  el('visit').disabled=!cast || busy || visitors.size>0 || noActors;
+  el('visit').title=noActors?'先添加至少一名演员，再使用找空席。':'让未入席且可走动的演员自动寻找空席。';
   el('visit').setAttribute('aria-pressed',String(visitors.size>0));
   el('visiting').hidden=!visitors.size;
   el('auto-seat-state').textContent=autoSeat?autoSeat.name+(autoSeat.phase==='waiting'?'正在等座。'+autoSeat.reason:'正在走向「'+autoSeat.destination+'」。'):'正在检查可达空席。';
@@ -1207,6 +1227,8 @@ function controls(){
   const selectedItem=items.get(selected);
   if(moveTarget && (moveTarget!==keyOfSelection() || locked || actor?.seatId))setMoveMode(null);
   const hasSelection=Boolean(selectedItem||actor);
+  const cameraFocusButton=el('camera-focus');
+  if(cameraFocusButton)cameraFocusButton.disabled=!hasSelection;
   const selectedSeated=Boolean(actor?.seatId);
   el('selection-transform-actions').hidden=!hasSelection;
   el('place-selected').disabled=busy||!hasSelection||selectedSeated;
@@ -1358,7 +1380,7 @@ function setupFurniturePicker(loadRows){
       choices.unshift(favorite);
     }
     const photo=photos[row.ready];
-    const preview=row.previewImage??(singleScenes.some(scene=>!scene.previewOnly)?'/furniture-previews/'+key+'.webp':photo?'/furniture-previews/'+photo+'.png':null);
+    const preview=row.previewImage??(photo?'/furniture-previews/'+photo+'.png':null);
     const dedicatedPreview=row.independentPreview;
     const sourcePreviews=singleScenes.filter(scene=>scene.previewOnly).map(scene=>({
       href:'/interaction/source-furniture/?scene='+encodeURIComponent(scene.id),
@@ -1436,17 +1458,22 @@ function setupFurniturePicker(loadRows){
         (mode==='wall'&&wall)||(mode==='trophy'&&r.type==='Trophy'&&kinds.has(r.ready))||(mode==='catalog'&&r.typeLabel==='仅目录'));
     })
       .sort((a,b)=>{
-        const score=r=>((r.typeLabel==='可互动')?4:0)+(r.multiPreviews.length?2:0)+(r.preview?1:0);
+        // Keep the other filters' order. A multi-person link says nothing about a single slot.
+        const score=r=>mode==='single-performance'
+          ? (r.preview?4:0)+(r.singleChoices.length?2:0)+(r.sourcePreviews.length?1:0)
+          : (r.typeLabel==='可互动'?4:0)+(r.multiPreviews.length?2:0)+(r.preview?1:0);
         return score(b)-score(a)||String(a.name||a.prefab).localeCompare(String(b.name||b.prefab),'zh');
       });
     match.textContent=cards.length?'匹配 '+result.length+' 项'+(result.length>visible?'，已显示 '+visible+' 项':''):'';
+    const interactionGrid=!recipe && (mode==='single-performance' || mode==='multi-performance');
     const elements=result.slice(0,visible).map(r=>{
       const card=document.createElement('article');card.className='furniture-card';card.setAttribute('role','listitem');
+      if(interactionGrid)card.classList.add('furniture-card--interaction');
       const preview=document.createElement('div');preview.className='furniture-card__preview';
       function omitPreview(){
         preview.classList.add('furniture-card__preview--empty');
-        preview.textContent='暂无预览';
-        card.classList.add('furniture-card--no-preview');
+        preview.textContent='暂无预览图';
+        if(!interactionGrid)card.classList.add('furniture-card--no-preview');
       }
       if(r.preview){
         const img=document.createElement('img');
@@ -1457,7 +1484,10 @@ function setupFurniturePicker(loadRows){
       const title=document.createElement('strong');title.className='furniture-card__title';title.title=r.name||r.prefab;title.textContent=r.name||kinds.get(r.ready)?.name||r.prefab.split('/').at(-1);
       const meta=document.createElement('small');meta.className='furniture-card__meta';meta.textContent=(r.id?'#'+r.id+' · ':'')+(r.placementNote??r.typeLabel)+(r.choices.length>1?' · '+r.choices.length+' 段演出':'');
       card.append(preview,title,meta);
-      if(r.roomGroupActors?.length && kinds.get(r.ready)?.pairedRoles){
+      if(mode==='single-performance' && r.singleChoices.length===1 && r.singleChoices[0].studentLabel){
+        const note=document.createElement('small');note.className='hint';
+        note.textContent='适用角色 · '+r.singleChoices[0].studentLabel;card.append(note);
+      }else if(r.roomGroupActors?.length && kinds.get(r.ready)?.pairedRoles){
         const note=document.createElement('small');note.className='hint';
         note.textContent='原班入席 · '+r.roomGroupActors.join('、');card.append(note);
       }
@@ -1477,7 +1507,7 @@ function setupFurniturePicker(loadRows){
       for(const choice of actions){
         const btn=document.createElement('button');btn.type='button';
         btn.textContent=recipe?(choice.studentLabel||choice.name)+(placements.has(choice.id)?' · 房内已有':' · 可摆入')
-          : choice.victory?'摆入咖啡厅':(actions.length>1?'放置 · '+(choice.studentLabel||choice.name):'摆入家具');
+          : choice.victory?'摆入咖啡厅':(actions.length>1?'摆入家具 · '+(choice.studentLabel||choice.name):'摆入家具');
         btn.setAttribute('aria-label',title.textContent+' · '+btn.textContent);
         if(r.id!=null)btn.dataset.catalogId=String(r.id);
         if(recipe)btn.setAttribute('aria-pressed',String(choice.id===context.selected));
@@ -1497,7 +1527,9 @@ function setupFurniturePicker(loadRows){
         const link=document.createElement('a');
         link.className='furniture-card__multi-preview';
         link.href=performance.href;link.target='_blank';link.rel='noopener';
-        link.textContent=performance.label;link.title=performance.detail;
+        link.textContent=performance.label+' ↗';
+        link.setAttribute('aria-label',performance.label+'，在新窗口打开');
+        link.title=performance.detail;
         card.append(link);
       }
       return card;
@@ -1656,8 +1688,9 @@ async function main(){
   kinds=new Map([...(config.decor??[]),...catalog.scenes.filter(scene=>!scene.previewOnly)].map(s=>[s.id,s]));
   if(initial.items.some(row=>row.kind.startsWith('victory--')))await loadVictoryGroups();
   frame();
-  bindCameraPanBounds(stage,config);
-  if(initial.camera && (demoCafe || layoutName || imported || readGlobal().keepCamera))restoreCamera(constrainCameraTarget(initial.camera,config));
+  applyCameraPreferences(cameraPrefs);
+  bindCameraPanBounds(stage,config,limited);
+  if(initial.camera && (demoCafe || layoutName || imported || readGlobal().keepCamera))restoreCamera(initial.camera);
   const f=config.floor;map.height=Math.round(map.width*(f.maxZ-f.minZ)/(f.maxX-f.minX));
   function fillPresetActors(preferred){
     const select=el('actor');
@@ -1689,6 +1722,7 @@ async function main(){
     candidateWander.release(id);
   };
   cast=setupCast({stage,scene,models:actors,config,gallery,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
+    rememberCamera:()=>{previousCamera=cameraPose();updateCameraActions();},
     onPlacementChange:(id,before,after)=>recordPlacementEdit('actor',id,before,after),
     onLayoutEdit:markLayoutEdited,
     onManualActor:manualActor,canInterrupt:id=>visitors.has(id)||Boolean(candidateWander?.owns(id)),
@@ -1738,19 +1772,46 @@ async function main(){
   for(const [id,dir] of [['cam-left',-1],['cam-right',1]]){
     el(id).disabled=false;el(id).onclick=()=>panCamera(dir);
   }
-  const cameraSpeed=el('camera-speed');
-  const speedKey='r13.cafe.camera.panSpeed';
-  try {
-    const savedSpeed=localStorage.getItem(speedKey);
-    if(Array.from(cameraSpeed.options).some(option=>option.value===savedSpeed))cameraSpeed.value=savedSpeed;
-  } catch {}
-  let panSpeed=Number(cameraSpeed.value);
-  cameraSpeed.disabled=false;
-  cameraSpeed.onchange=()=>{
-    panSpeed=Number(cameraSpeed.value);
-    try {localStorage.setItem(speedKey,cameraSpeed.value);} catch {}
+  const cameraRestore=el('camera-restore'),cameraFocus=el('camera-focus'),cameraFov=el('camera-fov');
+  const updateCameraActions=()=>{
+    cameraRestore.disabled=!previousCamera;
+    cameraFocus.disabled=!Boolean(cast?.current()||items.has(selected));
+    const fov=Number(String(stage.fieldOfView??'').replace(/[^0-9.]/g,''));
+    if(Number.isFinite(fov)){
+      const value=String(Math.round(fov*100)/100);
+      let extra=cameraFov.querySelector('option[data-custom]');
+      if(!Array.from(cameraFov.options).some(item=>item.value===value)){
+        if(!extra){extra=new Option();extra.dataset.custom='';cameraFov.add(extra);}
+        extra.value=value;extra.textContent=value+'°';
+      }
+      if(cameraFov.value!==value)cameraFov.value=value;
+    }
   };
-  bindRoomCameraInput(stage,{readSpeed:()=>panSpeed,roomConfig:config,scene,
+  cameraRestore.disabled=true;cameraFocus.disabled=true;cameraFov.disabled=false;
+  cameraRestore.onclick=()=>{
+    if(!previousCamera)return;
+    const pose=previousCamera;previousCamera=null;restoreCamera(pose);updateCameraActions();message('已恢复上一机位。');
+  };
+  cameraFocus.onclick=async()=>{
+    try{
+      const {createSceneFraming}=await import('./room-scene-control.js');
+      const actor=cast?.current(),id=actor?.id??selected;
+      if(!id)return;
+      const before=cameraPose();
+      createSceneFraming({stage,scene,cast,items,frameRoom:frame,cameraPose,restoreCamera})
+        .frame({kind:actor?'actor':'item',id,ignoreBackdrop:true});
+      previousCamera=before;updateCameraActions();message('已聚焦选中对象，可用“恢复上一机位”返回。');
+    }catch(error){message(error.message);}
+  };
+  cameraFov.onchange=()=>{
+    const fov=Number(cameraFov.value);if(!Number.isFinite(fov))return;
+    previousCamera=cameraPose();restoreCamera({...previousCamera,fov});updateCameraActions();
+    message('视角已调整为 '+fov+'°。');
+  };
+  updateCameraActions();
+  stage.addEventListener('camera-change',updateCameraActions);
+  bindRoomCameraInput(stage,{readSpeed:()=>camera.panSpeedForView(stage,cameraPrefs.cameraSpeed,cameraPrefs.nearPrecision),
+    limited,roomConfig:config,scene,
     toggle:el('camera-stick-toggle'),pad:el('camera-stick'),knob:el('camera-stick-knob')});
   if(partialLayout){
     if(!exportOnly){
@@ -1790,6 +1851,7 @@ async function main(){
   });
   const furniturePicker=setupFurniturePicker(readFurnitureIndex);
   const {dialog:libraryDialog}=furniturePicker;
+  el('tools-open').disabled=false;
   el('tools-open').onclick=()=>{
     const active=el('room-tools').hidden;
     activateCafeTab(active?'cafe-tab-advanced':'cafe-tab-object');
@@ -2072,7 +2134,7 @@ async function main(){
     if(walk && autoWork)cancelWalk();
     visitDirty=false;autoSeatControls();message('已取消访客找座。');
   };
-  el('frame').onclick=frame;el('frame').disabled=false;el('play').onclick=()=>toggle(!playing);el('play').disabled=false;toggle(playing);
+  el('frame').onclick=()=>{frame();updateCameraActions();};el('frame').disabled=false;el('play').onclick=()=>toggle(!playing);el('play').disabled=false;toggle(playing);
   async function addItem(kind,assertActive){
     const def=kinds.get(kind);
     if(!def)throw Error('此家具尚不可摆入。');
@@ -2549,6 +2611,7 @@ async function main(){
       const {installSceneControl}=await import('./room-scene-control.js');
       const control=installSceneControl({stage,scene,frameRoom:frame,readCamera:cameraPose,applyTransform,rehearsal,
         restoreCamera,cast,items,kinds,pick,roomSpec:()=>roomSpec,
+        getCameraBounds:()=>camera.cameraBounds(config,limited()),
         selection:()=>cast.current()?{kind:'actor',id:cast.current().id}:selected?{kind:'item',id:selected}:null,
         clock:()=>({time:clock,scenePaused:!playing}),ready:()=>!busy&&!motionBusy});
       await control.enable();

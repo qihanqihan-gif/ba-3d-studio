@@ -1,4 +1,5 @@
-import {bindDeviceInput, readGlobal, writeGlobal, applyGlobal, isGlobalStorage, roomFields, motionExperimentFields, voiceFields, settingsGroup} from './global-settings.js';
+import {bindDeviceInput, readGlobal, writeGlobal, applyGlobal, isGlobalStorage, cameraFields, roomFields, motionExperimentFields, voiceFields, settingsGroup} from './global-settings.js';
+import {build, installVersionCheck} from '/shared/studio-version.js';
 bindDeviceInput();
 const channel = 'ani002:stage-appearance:v1';
 const storageKey = 'ani002.stageAppearance.v1';
@@ -97,11 +98,19 @@ html[data-ani-touch=true] #motion-experiment-options > button { min-height: 44px
 .stage-remote-settings select,.stage-remote-settings input[type=range] { box-sizing: border-box; width: 50%; min-width: 0; min-height: 38px; }
 .global-sections{display:flex;gap:4px;position:sticky;top:0;background:#f4f8f4;padding:6px 0;z-index:2}
 .global-sections button{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:5px 2px;color:#185950;background:transparent;border:1px solid #b9cec6;border-radius:6px;cursor:pointer}
+.stage-remote-settings output{display:inline-block;font-variant-numeric:tabular-nums;color:#096e64;font-weight:600}
+.stage-remote-settings input[type=range]{accent-color:#116f62;flex:0 0 43%}
+.stage-remote-settings .stage-appearance-button{justify-self:start;border:1px solid #b9cec6;border-radius:7px;background:white;color:#165c55;cursor:pointer;padding:7px 12px}
 .global-sections button[aria-selected="true"]{background:#137b72;border-color:#137b72;color:#fff;font-weight:700}
 .settings-tab-panel[hidden]{display:none!important}
 .settings-about{display:grid;gap:10px;font-size:13px}
 .settings-about a{color:#126b65}
 .settings-about button{justify-self:start}
+.settings-about .update-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px}
+.settings-about .update-row label{display:flex;align-items:center;gap:5px}
+.settings-about #version-result{margin:0;color:#326258;min-height:1.5em}
+.version-dot{position:relative}
+.version-dot::after{content:"";position:absolute;top:2px;right:2px;width:7px;height:7px;border-radius:50%;background:#eb9534;box-shadow:0 0 0 1px white}
 .stage-appearance-expansion{padding:10px 0;border-top:1px solid #d5e1da}
 .stage-appearance-expansion summary{color:#145c54;font-weight:650;cursor:pointer}
 html[data-ani-touch=true] #stage-appearance-dialog :is(.global-sections button,.stage-remote-settings select,.stage-remote-settings input[type=range],.stage-opacity-row input[type=range]){min-height:44px}
@@ -477,6 +486,16 @@ function installSettings() {
   window.ANI002Settings = api;
   window.dispatchEvent(new CustomEvent('ani002:settings-ready', {detail: api}));
   const roomSection=api.appendSection('房间与演出',settingsGroup(roomFields,changeGlobal));
+  const cameraOptions=settingsGroup(cameraFields,changeGlobal);
+  const resetCamera=document.createElement('button');
+  resetCamera.type='button';
+  resetCamera.textContent='恢复镜头默认值';
+  resetCamera.className='stage-appearance-button';
+  resetCamera.addEventListener('click',()=>{
+    for(const [key,def] of Object.entries(cameraFields)) changeGlobal(key,def.initial);
+  });
+  cameraOptions.append(resetCamera);
+  api.appendSection('镜头',cameraOptions);
   const experiment=document.createElement('section');
   experiment.id='motion-experiment-settings';
   experiment.setAttribute('aria-labelledby','motion-experiment-title');
@@ -506,8 +525,9 @@ function installSettings() {
   api.appendSection('语音与录制',settingsGroup(voiceFields,changeGlobal));
   const about = document.createElement('div');
   about.className = 'settings-about';
-  about.innerHTML = `<p><strong>BA 3D Studio</strong><br><span>本地候选版本：v1.0 · 公开发布基线：v0.2.0</span></p>
-    <p>开源许可：MIT · <a href="https://github.com/qihanqihan-gif/ba-3d-studio" target="_blank" rel="noopener">GitHub 项目主页 ↗</a></p>
+  about.innerHTML = `<p><strong>BA 3D Studio · v${build}</strong>　MIT · <a href="https://github.com/qihanqihan-gif/ba-3d-studio" target="_blank" rel="noopener noreferrer">GitHub 项目主页 ↗</a></p>
+    <div class="update-row"><button type="button" id="check-version">检查更新</button><label><input type="checkbox" id="daily-version">启动时自动检查（每天一次）</label></div>
+    <p id="version-result" role="status">仅读取 GitHub 主页的正式版号，不会下载或替换程序。</p>
     <label class="selector">界面语言（预留）<select disabled aria-label="界面语言"><option>简体中文（多语言预留）</option></select></label>
     <button type="button" id="stage-settings-reset-defaults">恢复默认设置</button>
     <button type="button" id="stage-settings-clear-previews">清理本地缩略图缓存</button>
@@ -518,7 +538,7 @@ function installSettings() {
   nav.setAttribute('aria-label','全局设置分组');
   nav.setAttribute('role','tablist');
   const sections=[...dialog.querySelectorAll('.stage-appearance-settings-section')];
-  const order=['房间与演出','语音与录制','性能与外观','关于与杂项'];
+  const order=['房间与演出','镜头','语音与录制','性能与外观','关于与杂项'];
   sections.sort((a,b)=>order.indexOf(a.querySelector('h3')?.textContent)-order.indexOf(b.querySelector('h3')?.textContent));
   sections.forEach(section=>{
     section.classList.add('settings-tab-panel');
@@ -558,10 +578,12 @@ function installSettings() {
     nav.append(button);
   }
   dialog.querySelector('.stage-appearance-heading').after(nav);
+  installVersionCheck(about);
   setCurrent(sections[0]);
   dialog.addEventListener('close',()=>setCurrent(sections[0]));
   dialog.querySelector('#stage-settings-reset-defaults').addEventListener('click',()=>{
-    for(const [key,def] of Object.entries({...roomFields,...motionExperimentFields,...voiceFields})) changeGlobal(key,def.initial);
+    if (about.querySelector('#daily-version').checked) about.querySelector('#daily-version').click();
+    for(const [key,def] of Object.entries({...cameraFields,...roomFields,...motionExperimentFields,...voiceFields})) changeGlobal(key,def.initial);
     persistPreference({...defaults});
     refreshGlobals();
     dialog.querySelector('#stage-settings-maintenance-feedback').textContent='工作台设置已恢复默认；模型、布局和存档未改动。';

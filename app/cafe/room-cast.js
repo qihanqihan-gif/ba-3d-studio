@@ -20,7 +20,7 @@ function modelOption(def, text = def.name) {
   return option;
 }
 
-export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange}) {
+export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange, rememberCamera}) {
   const live = new Map();
   const unavailable = new Map();
   const defs = new Map(models.filter(m => m.id.startsWith('r11:')).map(m => [m.id, m]));
@@ -920,9 +920,11 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     const head=visibleActor(it).head;
     const height=head ? Math.abs(it.world.worldToLocal(head.getWorldPosition(head.position.clone())).y) : .8;
     const h=Math.max(.45,Math.min(2.6,height))*(it.row.scale??1);
+    rememberCamera?.();
     stage.cameraTarget=it.row.x+'m '+((config.floorY??0)+(it.row.y??0)+h*(it.row.sy??1)*.58)+'m '+it.row.z+'m';
     const orbit=stage.getCameraOrbit();
     stage.cameraOrbit=orbit.theta+'rad 73deg '+(3.2*h)+'m';stage.jumpCameraToGoal();
+    message('已切到演员特写，可用「恢复上一机位」返回。');
   };
   window.addEventListener('ani002:global-applied',({detail})=>{
     borrowOptions=motionBorrowOptions({...borrowOptions,...detail});

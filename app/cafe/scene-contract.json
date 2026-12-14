@@ -1,10 +1,10 @@
 {
   "kind": "cafe",
-  "contractVersion": 6,
+  "contractVersion": 7,
   "tools": [
     {
       "name": "inspect_scene",
-      "description": "Read this workspace's kind, contract version and available commands, selected instance, actors, furniture, camera, and clock.",
+      "description": "Read this workspace's kind, contract version and available commands, selected instance, actors, furniture, camera, camera diagnostics (actual FOV, focus range and signed limit distances), and clock.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -62,7 +62,7 @@
     },
     {
       "name": "describe_view",
-      "description": "Read-only spatial truth: where the camera actually is, and where a subject (or everything on stage) lands on screen. Use it whenever a PNG looks empty, because an empty room and a camera parked far away look identical in pixels but not in these numbers. Answers even while the tab is in the background.",
+      "description": "Read cameraDiagnostics.roomPosition for the lens in room metres. camera.position and worldBox use the renderer frame. camera.target is the orbit focus in room metres. Reports on-screen bounds and camera diagnostics including actual FOV, recommended focus-range status, signed distances to room pan limits, and near-clip risk only when measurable. Use it whenever a PNG looks empty, because an empty room and a camera parked far away look identical in pixels but not in these numbers. Answers even while the tab is in the background.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -94,7 +94,7 @@
     },
     {
       "name": "set_camera",
-      "description": "Move the scene camera to an absolute pose in room coordinates. Omitted fields keep their current value: x/y/z are the orbit target, theta/phi are orbit angles in radians, radius is metres from that target, fov is vertical degrees. Pair with capture_frame; use frame_subject when you only need to aim at a subject.",
+      "description": "Move the scene camera to an absolute pose in room coordinates. Omitted fields keep their current value: x/y/z are the orbit target, theta/phi are orbit angles in radians, radius is metres from that target, fov is vertical degrees. When the user enables room bounds, the orbit target is clamped to them. The viewer clamps FOV to 18–55 degrees and radius to at least 0.6m. The response reports requested-versus-actual deviations, focus-range status, and signed pan-limit distances. Read camera for the actual pose. Pair with capture_frame; use frame_subject when you only need to aim at a subject.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -129,10 +129,25 @@
     },
     {
       "name": "capture_frame",
-      "description": "Capture the current scene camera as a PNG.",
+      "description": "Capture the current scene camera as a PNG. The response includes the actual canvas pixel size, camera diagnostics, and, when includeBbox is true, a screen-space subject bbox measured from the same frame. Pass bboxKind and bboxId for one actor or item. Without them, bbox contains the seated and unseated actor subjects. screen is normalized, pixelRect is in PNG pixels, top-left origin. These are projected geometry bounds without occlusion testing; near-clip risk is reported only when measurable from the selected subject boxes and camera near plane.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "includeBbox": {
+            "type": "boolean"
+          },
+          "bboxKind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "item"
+            ]
+          },
+          "bboxId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "additionalProperties": false
       }
     },

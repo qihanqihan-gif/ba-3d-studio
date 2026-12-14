@@ -805,6 +805,11 @@ def _validate_layout(data, kinds, seat_kinds=None):
         if not isinstance(cam,dict) or not all(finite(cam.get(k)) for k in keys) or cam["radius"] <= 0:
             raise ValueError("机位无效")
         result["camera"] = {k:cam[k] for k in keys}
+        # Legacy layouts contain only the orbit and the target.
+        if "fov" in cam:
+            if not finite(cam["fov"]) or not 18 <= cam["fov"] <= 55:
+                raise ValueError("咖啡厅视角需在 18° 到 55° 之间")
+            result["camera"]["fov"] = cam["fov"]
     return result
 
 def validate(data, kinds, seat_kinds=None):
@@ -1194,6 +1199,9 @@ class Handler(BASE["Handler"]):
         def vector(value):
             return isinstance(value,list) and len(value) == 3 and all(finite(x) for x in value)
 
+        timeline = data.get("timeline")
+        if timeline is not None and (not isinstance(timeline,dict) or not finite(timeline.get("time")) or timeline["time"] < 0):
+            raise ValueError("排演时间无效")
         camera, objects = data.get("camera"), data.get("objects")
         if (not isinstance(camera,dict) or not vector(camera.get("position")) or not vector(camera.get("target"))
                 or not finite(camera.get("fov")) or not 10 <= camera["fov"] <= 120
@@ -1203,6 +1211,8 @@ class Handler(BASE["Handler"]):
         for item in objects:
             if not isinstance(item,dict) or not isinstance(item.get("name"),str):
                 raise ValueError("自由舞台的对象名称无效。")
+            if "startDelay" in item and (not finite(item["startDelay"]) or not 0 <= item["startDelay"] <= 3600):
+                raise ValueError("对象动作延迟需为 0 到 3600 秒。")
             ident, asset, pose = item.get("id"), item.get("asset"), item.get("pose")
             if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",ident) or ident in ids:
                 raise ValueError("自由舞台的对象编号无效。")
@@ -1217,6 +1227,9 @@ class Handler(BASE["Handler"]):
                 raise ValueError("自由舞台的对象摆位或动作无效。")
             if isinstance(asset,dict):
                 if asset.get("kind") == "catalog" and isinstance(asset.get("id"),str) and asset["id"]:
+                    continue
+                if (asset.get("kind") == "furniture" and isinstance(asset.get("id"), str)
+                        and re.fullmatch(r"preview-[0-9a-f]{13}", asset["id"])):
                     continue
                 if (asset.get("kind") == "local" and isinstance(asset.get("sha256"),str)
                         and re.fullmatch(r"[a-fA-F0-9]{64}",asset["sha256"])
@@ -1333,6 +1346,8 @@ class Handler(BASE["Handler"]):
         return {
             "settings": ASSET_LIBRARY["settings"](), "writable": True,
             "assets": assets, "voicePacks": voice_packs,
+            "previewMatchPending": ASSET_PREVIEWS.needs_match(),
+            "performancePreviews": PERFORMANCES.preview_counts(),
             "audioFiles": ASSET_LIBRARY.get("raw_audio_count", lambda: 0)() if force else None,
             "selfcheck": self.asset_selfcheck(counts, voice_packs),
         }
@@ -1563,11 +1578,13 @@ class Handler(BASE["Handler"]):
         localized_file = HERE / "furniture-labels.json"
         rows = BASE["read_json"](catalog_file) if catalog_file.is_file() else []
         local_rows = {}
+        preview_by_path = {}
         for path, row, catalog_id in self.server.preview_furniture.values():
             exported = {"id": catalog_id, "name": row["name"], "prefab": row["id"],
                         "type": "Decoration", "ready": row["id"]}
             if USE_SHARED_ASSETS and ASSET_PREVIEWS.cached(path, "furniture"):
                 exported["previewImage"] = "/generated-furniture-preview/" + row["id"] + ".webp"
+                preview_by_path[path] = exported["previewImage"]
             rows.append(exported)
             local_rows[path.stem.casefold()] = exported
         localized = BASE["read_json"](localized_file) if localized_file.is_file() else {}
@@ -1628,6 +1645,22 @@ class Handler(BASE["Handler"]):
                 row["roomUnavailableNote"] = unavailable[str(row["id"])]
         if getattr(self.server, "expanded_catalog", False):
             add_content_to_inventory(rows, self.server.original_kinds)
+        if USE_SHARED_ASSETS:
+            # Match by the registered catalog ID, never by translated label.
+            model_previews = {}
+            for record in ASSET_LIBRARY["scan"]():
+                if record["kind"] == "furniture" and record["path"] in preview_by_path:
+                    source_id = record["metadata"].get("catalogId")
+                    if isinstance(source_id, int):
+                        model_previews.setdefault(source_id, preview_by_path[record["path"]])
+            covers = PERFORMANCES.furniture_preview_names()
+            covers.update(p.stem.casefold() for p in (HERE / "rooms" / "previews").glob("*.webp"))
+            for row in rows:
+                prefab = row["prefab"].rsplit("/", 1)[-1].casefold()
+                if prefab in covers and re.fullmatch(r"[a-z0-9_-]+", prefab):
+                    row.setdefault("previewImage", f"/furniture-previews/{prefab}.webp")
+                elif row["id"] in model_previews:
+                    row.setdefault("previewImage", model_previews[row["id"]])
         if USE_SHARED_ASSETS and (root := PERFORMANCES.furniture_override_root()):
             refreshed = {path.stem for path in root.glob("*.webp") if path.is_file()}
             for row in rows:
@@ -1673,6 +1706,11 @@ class Handler(BASE["Handler"]):
             if route.startswith("/api/local-assets/model/"):
                 token = parse_qs(request.query).get("v", [""])[0]
                 return self.serve_glb(ASSET_PREVIEWS.model(ident, token))
+            if route.startswith("/api/local-assets/sidecar/"):
+                image = ASSET_PREVIEWS.sidecar_for_id(ident)
+                if image is None:
+                    return self.send_error(404)
+                return self.serve_static_file(image, "image/png" if image.suffix.lower() == ".png" else "image/webp")
             if route.startswith("/api/local-assets/thumbnail/"):
                 image = ASSET_PREVIEWS.image(ident)
                 return self.serve_static_file(image, "image/webp") if image else self.send_error(404)
@@ -1803,6 +1841,15 @@ class Handler(BASE["Handler"]):
             return self.cafe_json(200,{"app":"ANI-002/R12","version":12,"freeActors":1,"localModels":1,"localMotionSources":1,"seatLinks":1,"walkToSeat":1,"actorIndex":1,"objectPerformances":1,"roomTransport":1,"placementHandles":1,"instanceScale":1,"spatialHandles":1,"r11Lazy":1,"emptyStudio":1,"sceneControl":1,"assetCache":ASSET_CACHE_VERSION,"stagesPath":"/stages","workbench":self.server.workbench,"launcherIdentity":self.server.launcher_identity})
         if route == "/shared/device-input.js":
             return self.reply((SHARED / "global-settings.js").read_bytes(), "text/javascript; charset=utf-8")
+        if route == "/api/stage-furniture":
+            # Only loadable decor. Never expose source paths or bind cafe performances here.
+            furniture = []
+            for path, row, _ in self.server.preview_furniture.values():
+                entry = {"id": row["id"], "label": row["name"], "sourceName": path.stem}
+                if USE_SHARED_ASSETS and ASSET_PREVIEWS.cached(path, "furniture"):
+                    entry["icon"] = "/generated-furniture-preview/" + row["id"] + ".webp"
+                furniture.append(entry)
+            return self.cafe_json(200, {"furniture": furniture})
         if route == "/api/stage-actors":
             return self.cafe_json(200, {"actors": [
                 {"id": row["id"].removeprefix("r11:"), "label": row["name"], "sourceName": row["sourceName"],
@@ -1969,7 +2016,8 @@ class Handler(BASE["Handler"]):
                 stat = os.fstat(stream.fileno())
                 material = self.server.library.material_info(ident, stat) if ident is not None else None
                 version = material[0] if material else asset_version(file_stamp(stat))
-                tag = f'"r12-glb-{version}"'
+                decor = ASSET_PREVIEWS.decor_variant(stream, stat.st_size) if ident is None else None
+                tag = f'"r12-glb-{version}-decor2"' if decor else f'"r12-glb-{version}"'
                 cache = "private, no-cache"
                 if ident is not None and query == f"v={version}":
                     cache = "private, max-age=3600, immutable"
@@ -1978,9 +2026,10 @@ class Handler(BASE["Handler"]):
                 if tag in tags or "*" in tags:
                     return self.glb_headers(304, tag, cache)
                 variant = self.server.library.material_variant(ident, path, material) if material else None
-                self.glb_headers(200, tag, cache, len(variant[1]) if variant else stat.st_size)
-                if variant:
-                    self.wfile.write(variant[1])
+                payload = decor or (variant[1] if variant else None)
+                self.glb_headers(200, tag, cache, len(payload) if payload else stat.st_size)
+                if payload:
+                    self.wfile.write(payload)
                 else:
                     shutil.copyfileobj(stream, self.wfile)
         except (FileNotFoundError, IsADirectoryError):

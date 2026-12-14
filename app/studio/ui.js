@@ -72,6 +72,40 @@ function emitStudioVoiceIfReady(state) {
 }
 const outfitToggle = byId("alternateOutfit");
 const equipmentToggle = byId("showUnusedEquipment");
+const propToggle = byId("hideMotionProps");
+const propChoices = byId("motion-prop-choices");
+const propPicker = byId("motion-prop-picker");
+function clearPropPicker() {
+  if (!propToggle) return;
+  propToggle.checked = propToggle.indeterminate = false;
+  propToggle.disabled = propToggle.parentElement.hidden = true;
+  propPicker.open = false;
+  propPicker.hidden = true;
+  byId("motion-prop-note").hidden = true;
+  propChoices.replaceChildren();
+}
+function syncPropPicker(state) {
+  propToggle.checked = state.hidden;
+  propToggle.indeterminate = state.hiddenCount > 0 && !state.hidden;
+  byId("motion-prop-note").hidden = state.hiddenCount === 0;
+  byId("motion-prop-count").textContent = "分组隐藏 · "+state.hiddenCount+" / "+state.groups.length;
+  for (const box of propChoices.querySelectorAll("input"))
+    box.checked = state.groups[Number(box.value)].hidden;
+}
+function buildPropPicker(state) {
+  if (!propToggle || !state?.available) return;
+  propToggle.disabled = propToggle.parentElement.hidden = false;
+  propPicker.hidden = state.groups.length < 2;
+  if (!propPicker.hidden) for (const group of state.groups) {
+    const label = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = String(group.id);
+    label.className = "scope";
+    label.append(box, document.createTextNode((group.id+1)+" · "+group.name));
+    propChoices.append(label);
+  }
+  syncPropPicker(state);
+}
 const scenes = setupInteractions(() => target, () => {
   if (!active || !player.inspect().playing) return false;
   player.pause();
@@ -460,7 +494,7 @@ function drawClips() {
   byId("clipCount").textContent = emptyStudio && !donor ? "" : all.filter(c => c.ready).length + " 可播"
     + (linked ? " · " + linked + " 互动" : "") + " / " + all.length + " 项";
   updateClipSelection();
-  byId("open-motion-picker").disabled = !donor;
+  byId("open-motion-picker").disabled = byId("transport-motion").disabled = !donor;
   renderIdentities();
 }
 
@@ -529,6 +563,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
   byId("studioActions").hidden = !emptyStudio;
   const request = ++epoch;
   const paired=clip?.name?.replace(/^SM015601_/,"");
+  clearPropPicker();
   const isCar=donor?.sourceName==="Iroha" && /^(SM015601_|Tank_)/.test(clip?.name||"");
   const isRider=donor?.sourceName==="Ibuki" && /^(Riding|TSAInteraction)/.test(paired||"");
   const isVehicleMotion=isRider || /^(Tank_|SM008101_)/.test(clip?.name||"");
@@ -650,6 +685,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
       bagToggle.disabled = false;
       bagToggle.parentElement.hidden = false;
     }
+    buildPropPicker(state.props?.propVisibility);
     stage.style.visibility = "";
     message("");
     const status = byId("binding");
@@ -715,6 +751,7 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
   const request = ++epoch;
   const resume = () => selectStudio(targetId,donorId,preference,{previousClip,random});
   checkingStudioActor = true;
+  clearPropPicker();
   if (active && lastPlayable) lastPlayable.playback = playbackState();
   if (outfitToggle) outfitToggle.parentElement.hidden = true;
   if (equipmentToggle) equipmentToggle.parentElement.hidden = true;
@@ -815,7 +852,9 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
     rejectedStudioActors.clear();
     registerStudioScenes(data);
     const count = actors.filter(a => a.ready).length;
-    byId("inventory").textContent = "本地可选 " + count + " / " + actors.length + " 个造型";
+    const samples = actors.filter(a=>a.ready && /^sample_bot_(mint|apricot)$/i.test(a.sourceName || '')).length;
+    byId("inventory").dataset.compact = count + ' 个可选';
+    byId("inventory").textContent = "本地可选 " + count + " / " + actors.length + " 个造型" + (samples ? "（含 " + samples + " 个公仔）" : "");
     showSmallLibraryHint(count);
     if (!count && !catalogOnly) byId("allActors").checked = true;
     if (catalogOnly) {
@@ -839,6 +878,7 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
       return;
     }
     if (initial) reportStudioStartup("failed");
+    byId("inventory").removeAttribute('data-compact');
     byId("inventory").textContent = "读取角色库失败";
     byId("binding").textContent = "加载失败";
     message(error.message || String(error));
@@ -958,10 +998,11 @@ byId("allActors").addEventListener("change", () => {
 const motionPicker = byId("motion-picker"), motionTrigger = byId("open-motion-picker");
 const motionDialog = wirePickerDialog({dialog:motionPicker, heading:byId("motion-picker-title"),
   search:byId("query"), results:byId("clips")});
-motionTrigger.addEventListener("click", () => {
+for (const trigger of [motionTrigger, byId("transport-motion")]) trigger.addEventListener("click", () => {
+  if (!donor || ensemble?.controlled()) return;
   const name = title(donor);
   const context = donor?.id === target?.id ? "选择" + name + "的本人动作" : "选择借用动作 · " + name;
-  motionDialog.open(motionTrigger,context);
+  motionDialog.open(trigger,context);
   byId("query").value = "";
   byId("motionCategory").dataset.value = "";
   drawClips();
@@ -978,20 +1019,56 @@ outfitToggle?.addEventListener("change", () => {
 byId("donorHalo").addEventListener("change", event => player.setDonorHalo(event.target.checked));
 equipmentToggle?.addEventListener("change", () => player.showUnusedEquipment(equipmentToggle.checked));
 byId("hideMotionBags")?.addEventListener("change", event => player.setMotionBagsHidden(event.target.checked));
+function changeProp(event) {
+  const box=event.target;
+  if (!active || !player.session || box.type!=="checkbox") return;
+  player.setMotionPropsHidden(box.checked,box===propToggle ? null : Number(box.value));
+  syncPropPicker(player.session.props.inspect().propVisibility);
+}
+propToggle?.addEventListener("change",changeProp);
+propChoices?.addEventListener("change",changeProp);
+byId("restore-motion-props")?.addEventListener("click",()=>{
+  if (!active || !player.session) return;
+  player.setMotionPropsHidden(false);
+  syncPropPicker(player.session.props.inspect().propVisibility);
+});
 byId("seatSkirt")?.addEventListener("change", event=>player.setCarriedSeatSkirt(event.target.checked));
-const toon=byId("toon");
+let toonEnabled=false;
+const toonStyle=byId("toon-style");
+const compareLight=byId("lighting-compare");
+const toneInputs=[...document.querySelectorAll("#studio-lighting input[data-tone]")];
+function syncToneInputs() {
+  compareLight.textContent=toonEnabled?"切换到默认材质":"恢复风格着色";
+  byId("light-status").textContent=toonEnabled?"风格着色":"默认材质";
+  for(const input of toneInputs) {
+    const key=input.dataset.tone, value=Number(input.value);
+    input.disabled=key==="outline" && toonStyle.value==="clean";
+    const label=input.disabled?"已关闭":key==="temperature"?
+      (value===0?"中性":(value<0?"偏冷 ":"偏暖 ")+Math.abs(value)):value+"%";
+    input.parentElement.querySelector("output").value=label;
+    input.setAttribute("aria-valuetext",label);
+  }
+}
 const lighting=createStageLighting();
 function studioLight() {
-  return {direction:lighting.read().direction,enabled:toon.checked};
+  const tone=Object.fromEntries(toneInputs.map(input=>[input.dataset.tone,Number(input.value)]));
+  return {direction:lighting.read().direction,enabled:toonEnabled,style:toonStyle.value,tone};
 }
 function applyStudioLight() {
   if (!player) return;
-  const {direction,enabled}=studioLight();
-  player.setLightDirection(direction);
-  player.setToonEnabled(enabled);
+  syncToneInputs();
+  const {direction,enabled,style,tone}=studioLight();
+  player.setLightDirection(direction,tone);
+  player.setToonEnabled(enabled,style);
   ensemble?.updateLighting();
 }
-toon.addEventListener("change",applyStudioLight);
+function enableStudioLight() {
+  toonEnabled=true;
+  applyStudioLight();
+}
+toonStyle.addEventListener("change",enableStudioLight);
+compareLight.addEventListener("click",()=>{toonEnabled=!toonEnabled;applyStudioLight();});
+for(const input of toneInputs)input.addEventListener("input",enableStudioLight);
 byId("refresh").addEventListener("click", emptyStudio ? () => refreshStudio({force:true}) : refresh);
 randomActor?.addEventListener("click", () => {
   byId("query").value = "";
@@ -1137,17 +1214,30 @@ byId("camera").addEventListener("click",()=>{
 await customElements.whenDefined("model-viewer");
 player = new MotionPlayer(stage);
 const lightPanel=byId("studio-lighting");
+let lightOpened=false;
+// Reset the relative adjustments before the direction reset notifies subscribers.
+lightPanel.querySelector('.stage-lighting-reset').addEventListener('click',()=>{
+  for(const input of toneInputs)input.value=input.defaultValue;
+});
 mountStageLightingPanel(lightPanel,lighting);
 lightPanel.addEventListener("toggle",()=>{
-  if (lightPanel.open && !toon.checked) {
-    toon.checked=true;
-    applyStudioLight();
+  if (!lightPanel.open) return;
+  if (!lightOpened) {
+    lightOpened=true;
+    if (!toonEnabled) enableStudioLight();
+  }
+  if (getComputedStyle(document.querySelector(".preview")).position==="sticky") {
+    lightPanel.scrollIntoView({block:"start",inline:"nearest"});
   }
 });
-lighting.subscribe(()=>{
-  toon.checked=true;
-  applyStudioLight();
-});
+// Direction edits opt into the styled view. A reset keeps the current comparison state.
+lightPanel.addEventListener("input",event=>{
+  if (event.target.matches("[data-axis]")) toonEnabled=true;
+},true);
+lightPanel.addEventListener("click",event=>{
+  if (event.target.closest("[data-preset]")) toonEnabled=true;
+},true);
+lighting.subscribe(applyStudioLight);
 applyStudioLight();
 window.baMotion = {inspect:() => ({target:target?.id, donor:donor?.id, clip:clip?.name, active,
   source:donor?.sourceName, appearance:target?.sourceName, ...player.inspect(), ensemble:ensemble?.inspect()??null,

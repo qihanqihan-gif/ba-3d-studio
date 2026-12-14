@@ -42,6 +42,8 @@ export const presets = {
 };
 
 export const shadeGLSL = `uniform vec3 mxTint,mxShadow,mxRimColor,mxMultiply,mxAdd,mxAddRim,mxSpecDirection,mxFaceLight,mxLight;
+uniform vec3 mxGrade;
+uniform float mxRimScale,mxHairBoost;
 
 uniform float mxShadowStrength,mxThreshold,mxSharpness,mxRimPower,mxRimStrength,mxGray,mxSpecPower,mxSpecArea,mxSpecTop,mxSpecBottom,mxSpecCap,mxFaceIntensity;
 
@@ -82,6 +84,13 @@ vec3 mxShade(vec3 albedo,vec4 mask,vec4 hairSpec,vec3 normal,vec3 view,vec3 posi
 
   shaded+=vec3(specular);
 
+  // Optional highlight for hair with or without an authored specular map.
+  if(mxHairBoost>0.0){
+   vec3 halfDir=normalize(mxLight+vec3(0.0,1.25,0.0));
+   float sheen=pow(max(0.0,dot(normalize(normal),halfDir)),10.0)*band;
+   shaded+=mix(albedo,vec3(1.0),0.62)*(sheen*mxHairBoost*0.32);
+  }
+
  }
 else{
 
@@ -93,10 +102,10 @@ else{
 
  float rim=pow(1.0-clamp(dot(normalize(normal),normalize(view)),0.0,1.0),mxRimPower);
 
- shaded+=rim*mxRimColor*mxRimStrength*(1.0-mask.b)*(vec3(1.0)+mxAddRim);
+ shaded+=rim*mxRimColor*mxRimStrength*mxRimScale*(1.0-mask.b)*(vec3(1.0)+mxAddRim);
 
  if(family!=1)shaded+=vec3(specular);
 
- return shaded*mxGray;
+ return shaded*mxGray*mxGrade;
 
 }`;

@@ -1,3 +1,4 @@
+import { readGlobal, isGlobalStorage } from '/global-settings.js';
 import { bindCameraInput, cameraPanSpeed, panOffset } from '/shared/camera-input.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -18,13 +19,27 @@ export function installStageTouch({ THREE, camera, orbit, canvas, refresh, isBlo
   const nextTarget = new THREE.Vector3();
   const lookDirection = new THREE.Vector3();
   const look = { pointerId: null, x: 0, y: 0 };
-  const lookSpeed = .006;
+  let lookSpeed=.006, zoomSpeed=1, speed=cameraPanSpeed;
+  const configure=({cameraSpeed,orbitSpeed,zoomSpeed:zoom})=>{
+    if(Number.isFinite(cameraSpeed)&&cameraSpeed>0)speed=cameraSpeed;
+    if(Number.isFinite(orbitSpeed)&&orbitSpeed>0){
+      lookSpeed=.006*orbitSpeed;
+      orbit.rotateSpeed=orbitSpeed;
+    }
+    if(Number.isFinite(zoom)&&zoom>0)orbit.zoomSpeed=zoomSpeed=zoom;
+  };
+  configure(readGlobal());
+  window.addEventListener('storage',e=>{if(isGlobalStorage(e.key))configure(readGlobal());});
+  window.addEventListener('message',e=>{
+    if(e.source===parent&&e.origin===location.origin&&e.data?.channel==='ani002:stage-appearance:v1'
+        &&e.data.kind==='global-state'&&e.data.values)configure(e.data.values);
+  });
   const pitchMin = -1.18;
   const pitchMax = 1.18;
   let mode = 'edit';
   const navigation = bindCameraInput({
     viewport:canvas, toggle:document.getElementById('cameraStickToggle'), pad:stick, knob,
-    readSpeed:()=>cameraPanSpeed*(Number(walkSpeed?.value)||1),
+    readSpeed:()=>speed*(Number(walkSpeed?.value)||1),
     isBlocked, autoShow:()=>mode==='roam' || body.dataset.touchInput==='true',
     pan:{
       move(side,forward,distance) {
@@ -116,7 +131,7 @@ export function installStageTouch({ THREE, camera, orbit, canvas, refresh, isBlo
   function zoomRoam(event) {
     if (mode !== 'roam' || !event.deltaY) return;
     const clicks=event.deltaY * (event.deltaMode===1 ? 16 : event.deltaMode===2 ? 480 : 1);
-    camera.fov=clamp(camera.fov*Math.exp(clamp(clicks,-320,320)*.0015),22,70);
+    camera.fov=clamp(camera.fov*Math.exp(clamp(clicks,-320,320)*.0015*zoomSpeed),22,70);
     camera.updateProjectionMatrix();
     refresh?.();
     event.preventDefault();

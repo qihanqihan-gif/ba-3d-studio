@@ -244,6 +244,26 @@ class Performances:
             return self.assets["regular_directory"](path)
         return None
 
+    def furniture_preview_names(self):
+        """Discover actual cover files once per inventory, without probing every single seat."""
+        folders = []
+        for root in self.roots():
+            for kind, name in (("furniture", "assets"), ("furniture", "previews"), ("scene", "assets")):
+                folders.append(root / LIBRARY["rel"](root, kind, name))
+        config = self.assets["read_json"](self.app.parent / "user/performance-sources.json", {})
+        extra = config.get("furniturePreviewRoot") if isinstance(config, dict) else None
+        if isinstance(extra, str) and Path(extra).is_absolute() and Path(extra).parent != Path(extra):
+            folders.append(Path(extra))
+        names = set()
+        for folder in folders:
+            if directory := self.assets["regular_directory"](folder):
+                try:
+                    names.update(p.stem.casefold() for p in directory.iterdir()
+                                 if p.suffix.lower() in (".png", ".webp") and p.is_file() and not p.is_symlink())
+                except OSError:
+                    continue
+        return names
+
     def furniture_preview(self, prefab):
         if not isinstance(prefab, str) or not re.fullmatch(r"[a-z0-9_-]{1,150}", prefab.casefold()):
             return None
@@ -368,6 +388,10 @@ class Performances:
 
     def preview_file(self, route):
         return MATERIALS["preview_file"](self, route)
+
+    def preview_counts(self):
+        records = MATERIALS["preview_records"](self)
+        return {kind: sum(key[0] == kind for key in records) for kind in ("victory", "furniture")}
 
     def material_asset(self, route):
         return MATERIALS["material_asset"](self, route)

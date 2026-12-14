@@ -14,6 +14,86 @@ function node(tag, text, className) {
   return element;
 }
 
+// Isolated studio preview. Resolve thigh pitch in the pelvis frame, so
+// turning the whole actor does not rotate the panels a second time.
+function createEnsembleSkirt(session){
+  if(session?.mode!=='retarget'||session.experimental||session.seatSkirt||session.walkSkirt||
+    session.wearable?.skirtBones?.length||!/^Victory_(?:Start|End)_Interaction(?:_02)?$/.test(session.clip))return null;
+  const find=key=>session.pairs.find(p=>p.target.canonical===key)?.target;
+  const pelvis=find('pelvis');
+  const legs=['l','r'].map(side=>[find(side+'thigh'),find(side+'calf')]);
+  if(!pelvis||!legs.flat().every(Boolean))return null;
+  const root=pelvis.node,restInverse=pelvis.worldMatrix.clone().invert();
+  const rest=n=>n.node.position.clone().setFromMatrixPosition(n.worldMatrix).applyMatrix4(restInverse);
+  const axis=rest(legs[0][0]).sub(rest(legs[1][0])).normalize();
+  if(axis.lengthSq()<.99)return null;
+  const planar=v=>v.addScaledVector(axis,-v.dot(axis)).normalize();
+  const from=legs.map(([hip,knee])=>planar(rest(knee).sub(rest(hip))));
+  if(from.some(v=>v.lengthSq()<.99))return null;
+  const panels=[];
+  for(const bone of root.children){
+    const m=/^(?:bone)?skirt(f[lr]?|b[lr]?|l|r)\d+$/i.exec(bone.name.replace(/[^a-z0-9]/ig,''));
+    if(!m||bone.isMesh||!bone.children.length||!session.destination.snapshot.weighted.has(bone))continue;
+    const tag=m[1].toLowerCase();
+    panels.push({bone,front:tag[0]==='f',rear:tag[0]==='b',
+      side:tag.includes('l')?0:tag.includes('r')?1:null,turn:bone.quaternion.clone(),saved:bone.quaternion.clone()});
+  }
+  // Decline duplicated or incomplete panel sets, even when the count is eight.
+  const directions=new Set(panels.map(p=>(p.front?'f':p.rear?'b':'')+(p.side===0?'l':p.side===1?'r':'')));
+  if(panels.length!==8||directions.size!==8)return null;
+  const rotated=new Set(panels.map(p=>p.bone));
+  if(session.pairs.some(p=>rotated.has(p.target.node)))return null;
+  const inverse=root.matrixWorld.clone(),a=axis.clone(),b=axis.clone(),cross=axis.clone();
+  const pitch=[0,0];
+  const ease=x=>{const y=Math.max(0,Math.min(1,x));return y*y*(3-2*y);};
+  // Some weighted skirt parents are Transforms outside snapshot.records.
+  // Restore before every resample, phase change and release.
+  let active=false;
+  function restore(){
+    if(!active)return;
+    for(const p of panels)p.bone.quaternion.copy(p.saved);
+    active=false;
+    root.updateWorldMatrix(true,true);
+  }
+  function follow(){
+    restore();
+    root.updateWorldMatrix(true,true);
+    inverse.copy(root.matrixWorld).invert();
+    for(let i=0;i<2;i++){
+      const [hip,knee]=legs[i];
+      a.setFromMatrixPosition(hip.node.matrixWorld).applyMatrix4(inverse);
+      b.setFromMatrixPosition(knee.node.matrixWorld).applyMatrix4(inverse).sub(a);
+      const distance=b.length();
+      b.addScaledVector(axis,-b.dot(axis));
+      if(!Number.isFinite(distance)||b.length()<Math.max(1e-6,.12*distance))return 0;
+      b.normalize();
+      pitch[i]=Math.atan2(axis.dot(cross.crossVectors(from[i],b)),from[i].dot(b));
+      if(!Number.isFinite(pitch[i])||Math.abs(pitch[i])>2.65)return 0;
+    }
+    // Only give the front panels extra clearance for an asymmetric high knee.
+    // Smooth angular gates make seeking deterministic, including in reverse.
+    const raised=-Math.min(...pitch);
+    const asymmetry=Math.abs(pitch[0]-pitch[1]);
+    const highKnee=ease((raised-1.7)/.48)*ease((asymmetry-1.24)/.69);
+    let moved=0;
+    for(const p of panels)p.saved.copy(p.bone.quaternion);
+    active=true;
+    for(const {bone,front,rear,side,turn} of panels){
+      const tilt=side!==null?pitch[side]:front?Math.min(...pitch):Math.max(...pitch);
+      const delta=front?Math.min(0,tilt):rear?Math.max(0,tilt):tilt*.58;
+      const limit=front?1.22+.29*highKnee:1.22;
+      const angle=Math.max(-limit,Math.min(1.22,delta*.85));
+      if(Math.abs(angle)<.01)continue;
+      bone.quaternion.premultiply(turn.setFromAxisAngle(axis,angle)).normalize();
+      bone.updateWorldMatrix(false,true);
+      moved++;
+    }
+    return moved;
+  }
+  return {apply:follow,restore};
+}
+
+
 function slotRuntime(target, donor, lighting) {
   const viewer = document.createElement('model-viewer');
   viewer.className = 'ensemble-loader';
@@ -22,23 +102,43 @@ function slotRuntime(target, donor, lighting) {
   document.body.append(viewer);
   const player = new MotionPlayer(viewer, {timeoutMs: 15000});
   let rig, home, position, feet, ready = false, disposed = false;
+  let skirt=null, moved=0;
+  // Per-seat preference; prepare() recreates the session on phase changes.
+  let motionPropsHidden = false;
+  function propVisibility() {
+    return player.session?.props?.inspect?.().propVisibility ??
+      {available:false,hidden:false,meshes:0};
+  }
+  function applyMotionPropsHidden() {
+    player.setMotionPropsHidden(motionPropsHidden);
+  }
   function updateLighting() {
     if (disposed) return;
-    const {direction,enabled}=lighting();
-    player.setLightDirection(direction);
+    const {direction,enabled,style,tone}=lighting();
+    player.setLightDirection(direction,enabled?tone:undefined);
     const preparedSourceMaterial = target.url === '/interaction/victory/clips/magic21-shimiko-material.glb';
-    player.setToonEnabled(enabled || preparedSourceMaterial);
+    player.setToonEnabled(enabled || preparedSourceMaterial,enabled?style:'legacy');
   }
   return {
     updateLighting,
     lighting:()=>player.session?.toon?.inspect().lightDirection??null,
     target, donor,
+    motionProps:()=>propVisibility(),
+    motionPropsHidden:()=>motionPropsHidden,
+    setMotionPropsHidden(value) {
+      motionPropsHidden = Boolean(value);
+      applyMotionPropsHidden();
+      return motionPropsHidden;
+    },
+    skirtPreview:()=>({available:Boolean(skirt),moved}),
     async prepare(clip, time) {
+      skirt?.restore();skirt=null;moved=0;
       ready = false;
       updateLighting();
       await player.set(target, donor, clip, {playing:false,time});
       if (disposed) throw Error('演出已移除');
       updateLighting();
+      applyMotionPropsHidden();
       if (!rig) {
         rig = player.session.destination.scene.target;
         home = rig.parent;
@@ -48,6 +148,7 @@ function slotRuntime(target, donor, lighting) {
           if (part.isBone && /^bip001[lr]foot$/i.test(part.name.replace(/[^a-z0-9]/gi,''))) feet.push(part);
         });
       }
+      skirt=createEnsembleSkirt(player.session);
       ready = true;
       return player.session.duration;
     },
@@ -55,8 +156,11 @@ function slotRuntime(target, donor, lighting) {
       anchor.add(rig);
       rig.position.set(0,0,0);
     },
-    sample(time) {
-      if (ready) player._pose(Math.min(time, Math.max(0,player.session.duration - .00001)));
+    sample(time,follow=false) {
+      if (!ready) return;
+      skirt?.restore();
+      player._pose(Math.min(time, Math.max(0,player.session.duration - .00001)));
+      moved=follow&&skirt?skirt.apply():0;
     },
     footPosition(anchor) {
       const point = anchor.getWorldPosition(anchor.position.clone());
@@ -71,6 +175,7 @@ function slotRuntime(target, donor, lighting) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      skirt?.restore();skirt=null;
       if (rig) {
         home.add(rig);
         rig.position.copy(position);
@@ -90,17 +195,42 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
   phaseTitle.hidden = true;
   motionTitle.after(phaseTitle);
   const panel = node('section', '', 'ensemble-panel');
+  panel.dataset.controlScope = 'solo';
   const heading = node('h2','场上合演');
+  heading.id = 'ensemble-heading';
+  panel.setAttribute('aria-labelledby','ensemble-heading');
   const soloButton = node('button','控制原角色');
   const instances = node('div','','ensemble-instances');
   const removeButton = node('button','移除合演');
   const overviewButton = node('button','对准全场');
+  const propsHelp = byId('ensemble-props-help');
   const restoreButton = node('button','回原机位');
   const slots = node('div','','ensemble-slots');
+  const skirtToggle = node('button','裙摆随动（实验）');
+  skirtToggle.id='ensemble-skirt';
+  skirtToggle.hidden=true;
+  skirtToggle.title='仅作用于本组具备八片裙摆的替演。再次点击可撤销，不写入模型。';
+  skirtToggle.onclick=()=>{
+    if(!group||group.key!=='magic-native-21')return;
+    group.skirtFollow=!group.skirtFollow;
+    sample(group);
+    updateBadge();
+    report(group.skirtFollow?'已为本组可用的替演开启实验随动。再次点击可关闭。':'已恢复本组原来的裙摆。');
+  };
   const notice = node('p','','ensemble-notice');
   notice.setAttribute('role','status');
+  notice.setAttribute('aria-live','polite');
   panel.hidden = notice.hidden = true;
-  panel.append(heading,soloButton,instances,slots,removeButton,overviewButton,restoreButton);
+  const controller = node('div','','ensemble-controllers');
+  controller.setAttribute('role','group');
+  controller.setAttribute('aria-label','控制对象');
+  controller.append(soloButton,instances);
+  panel.append(heading,controller,slots,skirtToggle,overviewButton,restoreButton,removeButton);
+  const groupTitle=node('strong','','group-title');
+  const sceneLabel=byId('actorTitle').previousElementSibling;
+  byId('actorTitle').after(groupTitle);
+  groupTitle.hidden=true;
+  if (propsHelp) panel.append(propsHelp);
   document.querySelector('.workspace aside').prepend(panel);
   const capsule = node('span','','ensemble-capsule');
   const ring = node('i','','ensemble-ring');
@@ -121,6 +251,8 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
     '.ensemble-ring{position:absolute;width:48px;height:22px;transform:translate(-50%,-50%);border:3px solid #ffd775;border-radius:50%;box-shadow:0 0 1px 2px #233d51}',
     '.ensemble-panel button[aria-pressed=true]{background:#13665e;color:white;border-color:#13665e}',
     '.ensemble-instances,.ensemble-slots{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}',
+    '.ensemble-seat-control{display:flex;align-items:center;gap:5px}',
+    '.ensemble-props-toggle{font-size:.76rem;white-space:nowrap;color:#36535d}',
     '.ensemble-panel>button{margin:0 5px 5px 0}',
     '.ensemble-phase{font-weight:650;white-space:nowrap}',
     '#ensemble-controller{font-size:.75rem;white-space:nowrap;color:#144e4a;background:#dceee9;border-radius:999px;padding:5px 9px;justify-self:start}',
@@ -129,7 +261,7 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
   document.head.append(styles);
 
   const mounted = new Map();
-  let group = null, nextId = 0, stageCamera = null, raf = 0, visible = true;
+  let group = null, nextId = 0, stageCamera = null, soloCamera = null, raf = 0, visible = true;
   let definitionRequest, adding = false, noticeTimer = 0, mountVersion = 0;
   const isMounted = current => mounted.get(current.id) === current;
   const bareStageUrl = '/studio/ensemble-stage.glb';
@@ -158,36 +290,75 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
   }
   function frame(center, radius) {
     const orbit = stage.getCameraOrbit();
-    stage.maxCameraOrbit = 'auto auto 25m';
+    stage.maxCameraOrbit = 'auto auto '+Math.max(25,radius)+'m';
     stage.cameraTarget = center.map(value=>value+'m').join(' ');
     stage.cameraOrbit = orbit.theta+'rad '+orbit.phi+'rad '+radius+'m';
     stage.jumpCameraToGoal();
   }
-  function frameGroup() {
-    if (!group) return;
-    const size = stage.getBoundingClientRect();
-    const position = group.root.getWorldPosition(group.root.position.clone());
-    frame([position.x,position.y+.65,position.z],size.width < size.height * 1.3 ? 4.3 : 3.4);
+  function frameActors(groups, includeSolo) {
+    // cameraTarget uses model coordinates. World positions already subtract the previous target.
+    const points=[];
+    for (const {root,seats} of groups) {
+      root.updateMatrix();
+      for (const seat of seats) points.push(seat.anchor.position.clone().applyMatrix4(root.matrix));
+    }
+    if (!points.length) return;
+    if (includeSolo) points.push(points[0].clone().set(0,0,0));
+    const low=points[0].clone(), high=low.clone();
+    for(const p of points) {low.min(p);high.max(p);}
+    const center=low.add(high).multiplyScalar(.5);
+    const {width,height}=stage.getBoundingClientRect();
+    const {theta,phi}=stage.getCameraOrbit();
+    const vertical=1/Math.tan((stage.getFieldOfView()||30)*degrees/2);
+    const horizontal=vertical*Math.max(1,height)/Math.max(1,width);
+    // Keep a margin around each seat for the actor and halo. Include depth at oblique angles.
+    let distance=3.4;
+    for (const p of points) {
+      const {x,y,z}=p.sub(center);
+      const side=x*Math.cos(theta)-z*Math.sin(theta);
+      const forward=x*Math.sin(theta)+z*Math.cos(theta);
+      const up=y*Math.sin(phi)-forward*Math.cos(phi);
+      const depth=forward*Math.sin(phi)+y*Math.cos(phi);
+      distance=Math.max(distance,depth+.28+Math.max((Math.abs(side)+.75)*horizontal,(Math.abs(up)+.83)*vertical));
+    }
+    frame([center.x,center.y+.62,center.z],distance);
   }
-  function frameOverview() {
-    if (!mounted.size) return;
-    const positions = [...mounted.values()].map(({root})=>root.getWorldPosition(root.position.clone()));
-    if (solo().ready) positions.push(sceneOf(stage).target.getWorldPosition(positions[0].clone()));
-    const x = positions.map(point=>point.x), z = positions.map(point=>point.z);
-    const left = Math.min(...x), right = Math.max(...x), near = Math.min(...z), far = Math.max(...z);
-    const {width,height} = stage.getBoundingClientRect();
-    const radius = 3.4 + Math.hypot(right-left,far-near)*.9*Math.max(1,height/Math.max(1,width));
-    frame([(left+right)/2,Math.max(...positions.map(point=>point.y))+.65,(near+far)/2],radius);
+  function frameGroup() { if (group) frameActors([group],false); }
+  function frameOverview() { frameActors(mounted.values(),solo().ready); }
+  function updateSkirtToggle(){
+    const eligible=group?.key==='magic-native-21'&&group.seats.some(s=>s.runtime.skirtPreview().available);
+    skirtToggle.hidden=!eligible;
+    skirtToggle.setAttribute('aria-pressed',String(Boolean(group?.skirtFollow)));
+    skirtToggle.textContent=group?.skirtFollow?'关闭裙摆随动':'裙摆随动（实验）';
+  }
+  function updatePropsHelp() {
+    if (!propsHelp) return;
+    const available = Boolean(group?.seats?.some(seat => seat.runtime.motionProps().available));
+    propsHelp.hidden = !group || !available;
   }
   function updateBadge() {
-    const label = group ? '控制中：'+group.label+' · '+group.id : '控制中：'+(solo().name || '出镜角色');
+    updateSkirtToggle();
+    updatePropsHelp();
+    const actor=solo();
+    const label = group ? '当前控制 · '+group.id : '当前控制 · '+(actor.name || '原角色');
     if (badge.textContent !== label) badge.textContent = label;
     badge.hidden = !mounted.size;
+    panel.dataset.controlScope = group ? 'ensemble' : 'solo';
+    document.documentElement.classList.toggle('group-with-solo',Boolean(group && actor.ready));
+    sceneLabel.textContent=group?'当前控制':'出镜';
+    groupTitle.hidden=!group;
+    groupTitle.textContent=group ? group.id+' · '+group.seats.length+' 人' : '';
+    byId('actorTitle').hidden=Boolean(group);
+    heading.textContent = group ? '当前控制 · '+group.id : '场上合演';
     motionTitle.hidden = Boolean(group);
+    byId('transport-motion').hidden = Boolean(group);
     phaseTitle.hidden = !group;
     phaseTitle.textContent = group?.phase==='loop'?'循环':'开场';
-    soloButton.hidden = !solo().ready;
+    soloButton.hidden = !actor.ready;
     soloButton.setAttribute('aria-pressed',String(!group));
+    soloButton.textContent = actor.name ? '控制原角色 · '+actor.name : '控制原角色';
+    overviewButton.disabled = !mounted.size;
+    restoreButton.disabled = !stageCamera;
     for (const button of instances.children)
       button.setAttribute('aria-pressed', String(button.dataset.ensembleInstance===group?.id));
   }
@@ -215,7 +386,7 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
     const seat = group?.seats[group.selection];
     capsule.hidden = !seat;
     if (seat) capsule.textContent = '席位 '+(group.selection+1)+' · '+seat.runtime.target.label;
-    for (const [index,button] of [...slots.children].entries())
+    for (const [index,button] of [...slots.querySelectorAll('[data-ensemble-seat]')].entries())
       button.setAttribute('aria-pressed',String(index===group?.selection));
     projectRing();
   }
@@ -240,7 +411,10 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
         if (!isMounted(current)) return;
         current.phase = phase;
         current.pending = null;
-        if (group===current) updateBadge();
+        if (group===current) {
+          updateBadge();
+          rebuildSeats();
+        }
         sample(current);
       }).catch(() => {
         if(!isMounted(current)) return;
@@ -252,7 +426,7 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
       return;
     }
     const local = phase==='start' ? current.time : current.time-current.opening;
-    for (const seat of current.seats) seat.runtime.sample(local);
+    for (const seat of current.seats) seat.runtime.sample(local,current.skirtFollow);
     render();
     if (group===current && group.selection !== null) projectRing();
   }
@@ -282,8 +456,8 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
     if (!mounted.size) {
       cancelAnimationFrame(raf);
       raf = 0;
-      restoreCamera(stageCamera);
-      stageCamera = null;
+      restoreCamera(soloCamera);
+      stageCamera = soloCamera = null;
       if (!solo().ready && !solo().busy) {
         stage.style.visibility = 'hidden';
         byId('camera').disabled = true;
@@ -381,7 +555,9 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
         if (failure) throw failure.reason;
       }
       assertCurrent(host);
-      if (!mounted.size) stageCamera = readCamera();
+      // Read only after a valid stage is ready. Keep the first solo view across multiple additions.
+      stageCamera = !mounted.size && standalone ? null : readCamera();
+      if (!mounted.size) soloCamera = stageCamera;
       for (const seat of candidates) seat.runtime.attach(seat.anchor);
       host.add(root);
       const current = {id:'合演'+(++nextId),key,lane,
@@ -393,7 +569,9 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
       panel.hidden = false;
       rebuildInstances();
       setControl(current);
+      panel.closest('aside').scrollTop = 0;
       if (standalone && mounted.size===1) frameGroup();
+      else frameOverview();
       report('');
       sample(current);
       schedule();
@@ -415,13 +593,33 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
     updateBadge();
   }
   function rebuildSeats() {
+    updateSkirtToggle();
     slots.replaceChildren(...(group?.seats ?? []).map((seat,index)=>{
+      const wrapper = node('div','','ensemble-seat-control');
       const button = node('button','席位 '+(index+1)+' · '+seat.runtime.target.label);
       button.dataset.ensembleSeat = String(index+1);
       button.setAttribute('aria-haspopup','dialog');
       button.title = '动作来源：'+seat.spec.label;
       button.onclick = () => pickSeat(index,button);
-      return button;
+      const visibility = seat.runtime.motionProps();
+      const label = document.createElement('label');
+      label.className = 'ensemble-props-toggle';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = seat.runtime.motionPropsHidden();
+      checkbox.disabled = !visibility.available;
+      checkbox.setAttribute('aria-label','隐藏席位 '+(index+1)+' 的动作道具');
+      checkbox.dataset.ensemblePropsToggle = String(index+1);
+      checkbox.title = visibility.available ? '仅隐藏本席动作道具，可随时恢复' : '本席当前动作没有可识别的动作道具';
+      checkbox.addEventListener('click', event => event.stopPropagation());
+      checkbox.addEventListener('change', () => {
+        seat.runtime.setMotionPropsHidden(checkbox.checked);
+        syncCapsule();
+        sample(group);
+      });
+      label.append(checkbox, document.createTextNode('隐藏道具'));
+      wrapper.append(button,label);
+      return wrapper;
     }));
     syncCapsule();
   }
@@ -473,14 +671,15 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
       } while (valid() && current.phase!==phase);
       if (!valid()) return;
       runtime.attach(seat.anchor);
-      runtime.sample(Math.max(0,current.time-(phase==='loop'?current.opening:0)));
+      runtime.sample(Math.max(0,current.time-(phase==='loop'?current.opening:0)),current.skirtFollow);
       seat.runtime.dispose();
       seat.runtime = runtime;
+      if(!current.seats.some(s=>s.runtime.skirtPreview().available))current.skirtFollow=false;
       current.selection = index;
       if (group===current) {
-        const returnFocus = document.activeElement===document.body || document.activeElement===slots.children[index];
+        const returnFocus = document.activeElement===document.body || slots.children[index]?.contains(document.activeElement);
         rebuildSeats();
-        if (returnFocus) slots.children[index]?.focus({preventScroll:true});
+        if (returnFocus) slots.children[index]?.querySelector('button')?.focus({preventScroll:true});
       }
       report('');
       render();
@@ -518,9 +717,9 @@ export function setupStudioEnsemble({stage, actors, gallery, openGroups, solo, c
   function inspect(current) {
     return {ready:true,playing:current.playing,time:current.time,duration:current.duration,
       instanceId:current.id,definitionId:current.key,key:current.key,label:current.label,phase:current.phase,
-      controlled:group===current,selection:current.selection,position:current.root.position.toArray(),
+      skirtFollow:Boolean(current.skirtFollow),controlled:group===current,selection:current.selection,position:current.root.position.toArray(),
       actors:current.seats.map((seat,index)=>({seatId:String(index+1),targetId:seat.runtime.target.id,
-        target:seat.runtime.target.label,source:seat.spec.label,lightDirection:seat.runtime.lighting()}))};
+        target:seat.runtime.target.label,source:seat.spec.label,skirt:seat.runtime.skirtPreview(),lightDirection:seat.runtime.lighting()}))};
   }
   return {
     mount, remove, controlSolo, frame:frameGroup,

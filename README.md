@@ -2,16 +2,27 @@
 
 把角色、家具和场景 GLB 放进同一空间，用三色手柄单独移动、旋转和缩放。给角色借动作、安排多人合演，再导出带动画的 GLB。
 
-**[最新版本 v0.3.2](https://github.com/qihanqihan-gif/ba-3d-studio/releases/tag/v0.3.2)** · **[Windows 便携包 v0.2.0](https://github.com/qihanqihan-gif/ba-3d-studio/releases/tag/v0.2.0)** · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
+**最新版本 v0.3.5** · [已发布版本](https://github.com/qihanqihan-gif/ba-3d-studio/releases) · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
 
-BA 3D Studio is a local 3D animation workbench with motion retargeting, a café layout editor, and a free stage for your own GLB assets.
+BA 3D Studio is a local 3D animation workbench for motion retargeting, café layouts and multi-object staging. [English quick start](#english-quick-start) · [Windows 快速上手](docs/quickstart.zh-CN.md)
+
+第一次打开可以在动作室选择杏橙和薄荷公仔，给一个公仔换上另一个的动作。已有素材的用户请从「素材库 → 读取本地目录」选中原素材根目录，再点「刷新素材库」。
 
 从工作台顶栏打开「素材库」。可导入本机 GLB 或含 GLB 的 ZIP、读取已有素材目录、获取社区模型、刷新角色库和补全缩略图。角色预览优先取走路动作，其次待机或原始姿态。预览图在本机生成，并保存在 `user/thumbnails/`。 [素材库与用户目录](docs/asset-library.md)
 
-## 这一版的重点（v0.3.2）
+## 这一版的重点
 
-- **场景 MCP 契约 v6，工具 15 个**：外部 AI 可以查询空间真值、精确摆镜头、给多人家具指定席位、按时间轴定位播放。默认仍要在页面点一次授权，启动时加 `--auto-connect` 才免点。
-- **249 件互动家具**：20 组多人合演 + 229 件单席，四点时间轴校验最大偏差 **0.000 秒**。
+- **入口** 动作室播放条和右栏都能换动作。自由舞台可从「＋ 家具」添加本机家具布景，互动入席在咖啡厅完成。新家具存档需要本版及对应的家具库。
+- **排演** 自由舞台选中静态布景时，仍能用全场时间轴控制已选好动作的其他对象。咖啡厅在窄屏上优先显示三个工具页签，单人互动图鉴优先展示有图条目。带 ↗ 的预览会另开页面。
+- **缩略图** 保留原有 `user/thumbnails/`。换目录后，可从「素材库 → 刷新素材库」重新匹配已有图片。新图按角色、家具和场景分目录保存。演出配图由素材包提供。
+- **更新提示** 在「设置 → 关于与杂项」手动检查，或勾选启动时自动检查。检查时从 GitHub 读取公开主页 README 标注的正式版本，不会自动下载程序。默认不联网检查。
+
+- **动作室**支持临时隐藏动作道具。单人可以按独立网格勾选，合演可按席位控制。
+- **打光**可选中性细描边、无描边和旧版风格，调冷暖、阴影深度、边缘光、头发高光和描边粗细，随时对照默认材质。
+- **光环**在动作室导出和自由舞台读取时，针对部分法线全零的带贴图光环改用不受光材质，避免显示成黑线。
+- **咖啡厅**提供 30°、42°、48°、55° 四档视角。场景 MCP 契约升至 v7，保留 15 个工具，镜头信息包括实际视角和边界距离。默认需在页面授权。
+- **自由舞台**支持多个对象共用时间轴，分别设置起播延迟，单帧片段保持姿势。
+- **配套素材**按 229 件单席和 20 组原生演出分别统计。实际可用内容取决于本机素材。
 - **能认的 GLB 都认**：素材库根目录平铺、`角色`／`家具`／`场景` 目录、自己新建的文件夹都会扫到；索引没登记的单独列出，不会混进家具面板。
 - **素材页 4 项自检**：角色模型、家具与互动演出、语音库、未登记模型，缺件直接列出文件名。
 - **`BA_ASSET_ROOT` 外部素材根**：素材包解压到任意位置即可，不必塞进程序目录。
@@ -20,19 +31,39 @@ BA 3D Studio is a local 3D animation workbench with motion retargeting, a café 
 
 选一个角色出镜，再挑动作来源，马上就能预览借播。也可以往同一画布加入合演，逐个替换演员，用一条时间轴播放。排好后可以全屏观看，或导出带动画的 GLB。
 
+加入合演时会自动取景，画面左上角与面板显示当前控制的组。选「控制原角色」可以重新选角、换动作。「回原机位」恢复最近一次加入合演前的镜头，移除所有合演后回到最初的单人机位。
+
+录制短片时，只有实际触发的演出声音会被录入。想试有声录制，可先装好配套语音，打开「出镜角色语音」，勾选「随点播动作播放出镜角色语音」，开始录制后点播有对应台词的咖啡厅反应动作。普通待机或合演没有触发台词时，保存后会提示未收到演出声音。
+
+本次在桌面 Edge 的自动化测试中，首次录制的前一秒有时会短暂停帧。录重要动作时，可以先录一小段试片，然后在同一页面重录，或录制开始后稍等一秒再播放动作。
+
+普通模型最初沿用默认材质。首次展开「打光」会启用中性彩色细描边，也可切换到无描边或旧版风格。点「切换到默认材质」或「恢复风格着色」来回对照。调光会保留在 PNG 和短片中，不写进导出的 GLB。
+
+冷暖和主光可以直接调节。展开「阴影、高光与描边」可进一步微调。重置恢复主光方向与滑杆初值，保留所选风格。无描边时粗细不可调，高光增强仅作用于识别到的头发。合演与单人共用打光设置，刷新后重置。手机竖屏调节时，舞台留在上方。
+
+光环修复单独生效。对于符合条件的 Halo 材质，导出副本用 `KHR_materials_unlit` 标记相应图元。自由舞台也能直接显示符合条件的旧文件。源文件保持原样，外部查看器的显示取决于它对该扩展的支持。
+
+在「选角」勾选「隐藏动作道具」，多件时可展开「分组隐藏」。勾选后只在当前预览隐藏，取消后按该动作原有时机显示。换动作或换角色会恢复默认。合演在「场上合演」按席位勾选，开场切到循环时保留，替换演员时该席恢复默认。
+
+仅支持能独立识别的道具网格。一个道具可能由多个网格组成，隐藏后原来的握持姿势仍会保留。此开关不修改原始文件。单人 GLB 导出会采样可见网格，需要保留道具时请在导出前恢复默认。请勿将隐藏当作从文件中彻底删除网格。
+
 ## 咖啡厅
 
 选房间外观，摆家具，安排学生入席或在场内走动。桌椅位置、演员和房间外观一起保存在布局中，下次可以继续布置。带入席动作的家具需要配套席位与时间轴。
 
 用三色手柄移动、旋转和缩放选中的角色或家具。缩放支持等比调整，也可分别调整宽、高和深。
 
+底栏「自动取景」对准选中的角色或家具。右侧「演员特写」可以近看尚未入席的演员。这两种取景都能用「恢复上一机位」返回。
+
 ## 自由舞台
 
 从空场开始，导入自己的角色、家具或整张场景 GLB。自由摆放和调整每个对象，取好机位后保存场景与镜头。
 
+在工具栏顶端切换当前对象。「当前对象动作」与带名称的起播延迟只调整该对象，「全场时间轴」同时控制所有已选择片段的对象。等比和各轴缩放都在「精确摆位」里。本机 GLB 重开时需按提示重新选择。
+
 ## 开箱与可选扩展
 
-**素材随附范围** · 源码仓库和 Windows 便携包只附少量原创示例 GLB，不提供官方 GLB 资源包或音频素材包。要一次拿全，另有公开镜像的一次性压缩包（框架本体 + 三个素材包），见[镜像说明](https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets)。
+**素材随附范围** · 源码包附原创公仔与房间示例，角色、语音和互动演出扩展需另行准备。可使用已有素材，也可参阅[社区素材说明](https://huggingface.co/datasets/qihanqihan/ba-3d-studio-assets)。
 
 开箱即可用两只原创公仔在动作室换动作，也可以到自由舞台导入自己的 GLB。咖啡厅自带暖白墙、青色墙裙和错缝地砖，默认打开 20 × 20 的原创空房。墙面和地砖可单独换色，样例椅和边桌可直接摆放并保存。演示图里的主题墙纸、地板和互动家具需要本地配套素材。「素材库」用于按需下载。潜水池双人和 24 套小游戏属于需要配套演出资产的可选扩展。语音位置、中英文目录和所需扩展详见[首发目录与扩展](docs/directory-layout.md)。
 
@@ -48,15 +79,11 @@ BA 3D Studio is a local 3D animation workbench with motion retargeting, a café 
 
 ## 快速开始
 
-**Windows 便携版**
+**v0.3.5 源码版需要 Python 3.13**
 
-从 [GitHub Releases](https://github.com/qihanqihan-gif/ba-3d-studio/releases) 下载 Windows x64 便携包，解压到可写文件夹。双击「打开工作台.cmd」，保留启动窗口。包内的 `runtime/` 提供 Python，可离线打开原创样例。Windows 10 专业版 22H2 x64 已用实际 `cmd.exe` 验证。Windows 11 尚待独立实机验证。 [Windows 快速上手](docs/quickstart.zh-CN.md)
+从旧版升级时，先解压到新目录，保留旧程序及数据。通过顶栏「素材库」选择现有素材目录，用旧存档的副本试开。不要用空目录覆盖已有的 `素材库/`、`存档/`、`user/`。
 
-源码版已提供原创咖啡厅、素材库、命名存档与极限兼容试播。Windows 便携包仍停在 v0.2.0；v0.3.1 与 v0.3.2 是源码发布，没有便携包附件，想用新功能请按下方步骤从源码启动。
-
-**从源码运行**
-
-拉取仓库，进入项目根目录，准备 Python 3.13。Windows 可双击 `start-studio.cmd` 启动，双击 `open-assets.cmd` 打开本机素材库。也可以直接运行 Python，服务只依赖标准库。
+解压源码包或拉取仓库，进入项目根目录，准备 Python 3.13。Windows 可双击 `start-studio.cmd` 启动，双击 `open-assets.cmd` 打开本机素材库。也可以直接运行 Python，服务只依赖标准库。
 
 ```powershell
 python "app/launch.py" cafe
@@ -64,11 +91,15 @@ python "app/launch.py" cafe
 
 也可以带 `--no-open`，自行在浏览器打开终端显示的地址。模型可从顶栏「素材库」查找。手动把自己的 GLB 放到 `素材库/角色` 或 `素材库/家具` 后刷新角色库或重新打开咖啡厅。英文目录可用 `assets/` 与 `saves/`。
 
+**旧版 Windows 便携版**
+
+已有便携版的用户可双击「打开工作台.cmd」，保留启动窗口。包内的 `runtime/` 提供 Python，可离线打开原创样例。旧版功能和启动文件名有所不同。[Windows 快速上手](docs/quickstart.zh-CN.md)
+
 **下载角色、家具和场景**
 
-打开工作台顶栏的「素材库」，用默认的社区模型仓库地址点「1. 读取清单（暂不下载）」。按名称查找并勾选所需文件，点「下载已勾选模型」。可只下载一件，也可以筛选类别后勾选多个。下载完成后，角色和家具分别进入「素材库/角色」「素材库/家具」。从素材页返回可直接使用已下载的新素材。新开的咖啡厅已经有房间。
+打开「素材库 → 获取社区模型」，选择合适的来源，然后点「1. 读取清单（暂不下载）」。按名称查找并勾选所需文件，点「下载已勾选模型」。可只下载一件，也可以筛选类别后勾选多个。下载完成后，角色和家具分别进入「素材库/角色」「素材库/家具」。从素材页返回可直接使用已下载的新素材。新开的咖啡厅已经有房间。
 
-自有资源服务器可提供 JSON 清单，类别写为 `role`、`furniture` 或 `scene`。标为场景的自包含 GLB 存到「素材库/场景」，从自由舞台的「导入本机 GLB」打开。静态家具可直接摆放，角色和道具同步演出仍需各自配套登记。
+自有资源服务器可提供 JSON 清单，类别写为 `role`、`furniture` 或 `scene`。标为场景的自包含 GLB 存到「素材库/场景」，从自由舞台的「导入 GLB」打开。静态家具可直接摆放，角色和道具同步演出仍需各自配套登记。
 
 **同 Wi-Fi 用手机访问**
 
@@ -84,9 +115,16 @@ python "app/launch.py" cafe --lan-host 192.168.1.20 --no-open
 
 在本机打开咖啡厅，进入「高级工具 → 本机 AI 镜头与摆位」，点「允许 AI 连接此窗口」和「复制 MCP 配置」。将配置交给支持本机 stdio 的 MCP 客户端，并保持该咖啡厅页面在前台。可以先试「选中第二位公仔，取个近景并回传一张 PNG」。结束时在同一页点「断开此窗口」。
 
+## English quick start
+
+1. Install Python 3.13 and extract the source ZIP to a writable directory. On Windows, double-click `start-studio.cmd`. Alternatively, run `python app/launch.py cafe`. Keep the terminal open while using the local site.
+2. Try the two bundled demo figures in **动作室** (Motion Studio). Choose a performer, a motion source and a clip. In **咖啡厅** (Café), place furniture and arrange actors. In **自由舞台** (Free Stage), add a character, furniture or a local GLB. Select a clip for each animated object and set its start delay. The timeline controls the entire scene.
+3. To upgrade, keep the old installation intact. Open **素材库 → 读取本地目录** to reuse the existing asset root. Copy only the saves you need into the matching subfolders of the new installation. You can also copy `user/thumbnails/` and click **刷新素材库** to match cached previews. Keep original files for any locally imported GLB references.
+4. The source ZIP includes original examples. Game assets and audio are separate. Version checks read the version label in the public GitHub README. Automatic checks are off by default. Updating the program is a separate manual step.
+
 ## 性能与兼容性参考
 
-以下是开发验证场景的前台浏览器回调平均值。常规为 **4 人、10 件家具、1 组演出**，重载为 **10 人、20 件家具、2 组演出**。不同机位、画布、刷新率和后台负载会改变结果。
+以下为早期开发验证中前台浏览器的回调平均值，v0.3.5 尚未在这些手机上复测。常规为 **4 人、10 件家具、1 组演出**，重载为 **10 人、20 件家具、2 组演出**。不同机位、画布、刷新率和后台负载会改变结果。
 
 | 实测设备档位 | 实际画布 | 常规平均 FPS | 重载平均 FPS |
 | --- | ---: | ---: | ---: |

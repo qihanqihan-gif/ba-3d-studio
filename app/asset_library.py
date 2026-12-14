@@ -160,6 +160,7 @@ def portable_rows(root):
             continue
         meta = dict(row.get("sourceIndexEntry") or {})
         meta.update({key: row[key] for key in ("id", "label", "aliases", "kind") if key in row})
+        meta["indexSha256"] = row.get("sha256")
         rows.append((row.get("relativePath"), "role", meta))
     furniture = read_json(LIBRARY["module_path"](root, "furniture", "索引", "家具目录.json"), {})
     for row in furniture.get("items", []) if isinstance(furniture, dict) else []:
@@ -418,6 +419,34 @@ def known_fingerprint(path):
         except OSError:
             pass
     return None
+
+
+def match_preview_files(paths):
+    """Rebuild missing file identities in one write, only on explicit library refresh."""
+    updates = {}
+    for path in paths:
+        try:
+            if known_fingerprint(path):
+                continue
+            before = fingerprint_stamp(path)
+            if before[0] > FINGERPRINT_LIMIT or linked(path):
+                continue
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if before == fingerprint_stamp(path):
+                updates[str(path)] = {"stamp": before, "sha256": digest}
+        except OSError:
+            continue
+    if updates:
+        with LOCK:
+            stored = read_json(INDEX_FILE, {})
+            stored = stored if isinstance(stored, dict) else {}
+            current = stored.get("fingerprints")
+            current = current if isinstance(current, dict) else {}
+            current.update(updates)
+            stored["fingerprints"] = current
+            save_json(INDEX_FILE, stored)
+            fingerprints().update(updates)
 
 
 def fingerprint(path):

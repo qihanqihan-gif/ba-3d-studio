@@ -175,12 +175,18 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
     back.hidden = groupTitle.hidden = !groupId;
     groupTitle.textContent = groups.get(groupId)?.name ?? '';
     clear.disabled = !q && !groupId && scope === 'all';
-    count.textContent = groupId ? variants + ' 个造型' : matches + ' 个角色 · ' + variants + ' 个造型';
+    count.textContent = active.furniture ? variants + ' 件家具' :
+      groupId ? variants + ' 个造型' : matches + ' 个角色 · ' + variants + ' 个造型';
   }
 
-  function open(select, {title, trigger, onChoose, selectedValue = select.value} = {}) {
+  function open(select, {title, trigger, onChoose, selectedValue = select.value, kind = 'role'} = {}) {
     if (select.disabled || dialog.open) return;
-    active = {select, onChoose, selectedValue};
+    const furniture = kind === 'furniture';
+    active = {select, onChoose, selectedValue, furniture};
+    search.placeholder = furniture ? '搜索家具名或编号' : '搜索角色、造型、别名或编号';
+    search.setAttribute('aria-label', search.placeholder);
+    grid.setAttribute('aria-label',furniture ? '可摆放的家具' : '可选择的角色与造型');
+    empty.textContent = furniture ? '没有匹配的家具。可在素材库中导入家具 GLB。' : '没有匹配的角色或造型。';
     previousGroup = groupId = search.value = '';
     scope = 'all';
     show(trigger,title || '角色图鉴');
