@@ -177,8 +177,16 @@ def _legacy_catalog(performance):
 
 def legacy_catalog(performance):
     # The room server extends the returned scenes, so hand every caller its own copy.
-    return deepcopy(_remember(performance,'legacy_catalog',('演出库/旧单席样本/catalog.json',),
-                              lambda: _legacy_catalog(performance)))
+    catalog=deepcopy(_remember(performance,'legacy_catalog',('演出库/旧单席样本/catalog.json',),
+                               lambda: _legacy_catalog(performance)))
+    # Older desk packs can list an optional particle pair that was never shipped.
+    # Check the live routes after copying, so a refreshed pack restores effects.
+    for scene in catalog.get('scenes', ()):
+        fx=scene.get('particles')
+        if scene.get('id')=='desk' and isinstance(fx,dict):
+            if not all(legacy_file(performance,fx.get(key)) for key in ('sprites','emitters')):
+                scene.pop('particles')
+    return catalog
 
 def legacy_file(performance,route):
     if not isinstance(route,str) or route.count('/')!=1:return None
