@@ -521,7 +521,7 @@ def vehicle_material_variant(path, config):
 
 
 def default_library_roots():
-    base = _asset_category("role")
+    base = _PATHS["startup_category"]("role")
     base.mkdir(parents=True, exist_ok=True)
     # Bundled examples remain in the app package; user downloads go through
     # app/paths.py into the player-owned asset root.  Keep both roots so a

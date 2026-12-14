@@ -37,19 +37,52 @@ function mouthKey(mesh) {
   return null;
 }
 
-function allMouthMeshes(root) {
-  const result = [];
+function mouthLayers(root) {
+  const mouths = [], secondary = [];
   const seen = new Set();
   traverse(root, node => {
     if (!node?.isMesh || node.name === 'viewer-outline') return;
+    const second = /^Mouth2_(\d+(?:_Flipped)?)$/.exec(node.name);
+    if (second) secondary.push({mesh: node, key: second[1]});
     const key = mouthKey(node);
     // The archived ex() keeps the first mesh for each mouth key.
     if (key && !seen.has(key)) {
       seen.add(key);
-      result.push({mesh: node, key});
+      mouths.push({mesh: node, key});
     }
   });
-  return result;
+  return {mouths, alternates: pairAlternateMouths(mouths, secondary)};
+}
+
+// Only trust a complete second layer with the same per-key materials.
+// Keep the original template and mapping for incomplete or ambiguous rigs.
+function pairAlternateMouths(mouths, secondary) {
+  if (!secondary.length || secondary.length !== mouths.length) return null;
+  const primary = new Map(mouths.map(entry => [entry.key, entry.mesh]));
+  const pairs = new Map();
+  for (const {mesh, key} of secondary) {
+    const first = primary.get(key);
+    if (!first || first === mesh || !first.material || first.material !== mesh.material ||
+        first.morphTargetInfluences?.length !== 1 || mesh.morphTargetInfluences?.length !== 1 ||
+        pairs.has(first)) return null;
+    pairs.set(first, mesh);
+  }
+  return pairs;
+}
+
+// A weight of 1 closes a plate. Accept one open alternate only when
+// every primary is closed. Fractional or overlapping poses keep the old path.
+function activeAlternate(pairs) {
+  if (!pairs) return null;
+  let current = null;
+  for (const [first, second] of pairs) {
+    if (first.morphTargetInfluences[0] !== 1) return null;
+    const weight = second.morphTargetInfluences[0];
+    if (weight === 1) continue;
+    if (current || weight !== 0 || !second.visible) return null;
+    current = second;
+  }
+  return current;
 }
 
 function eyeRecords(snapshot) {
@@ -211,8 +244,8 @@ export function createFace(session) {
 
   const targetRoot = targetSnapshot.scene.model;
   const sourceRoot = sourceSnapshot.scene.model;
-  const targetMouths = allMouthMeshes(targetRoot);
-  const sourceMouths = allMouthMeshes(sourceRoot);
+  const {mouths: targetMouths, alternates: targetAlternates} = mouthLayers(targetRoot);
+  const {mouths: sourceMouths, alternates} = mouthLayers(sourceRoot);
   const eye = buildEyePairs(targetSnapshot, sourceSnapshot);
   const targetAtlas = atlasValue(session?.target, targetSnapshot);
   const sourceAtlas = atlasValue(session?.donor || session?.sourceDescriptor, sourceSnapshot);
@@ -222,13 +255,17 @@ export function createFace(session) {
   const ownedMaterials = [];
   const clones = [];
   const originalVisibility = new Map(targetMouths.map(entry => [entry.mesh, entry.mesh.visible]));
+  // An actor borrowing a clip must also hide its own alternate layer.
+  if (targetAlternates) {
+    for (const mesh of targetAlternates.values()) originalVisibility.set(mesh, mesh.visible);
+  }
   const mapping = [];
 
   // Only hide the target mouth after a usable source and target template have
   // been found.  A failed face match must leave the target face untouched.
   if (sourceMouths.length && template) {
     try {
-      for (const entry of targetMouths) entry.mesh.visible = false;
+      for (const mesh of originalVisibility.keys()) mesh.visible = false;
       for (const source of sourceMouths) {
         // eB always uses the first target mouth geometry.  When the atlas is
         // known to be shared, only the map source may come from target's
@@ -264,10 +301,14 @@ export function createFace(session) {
       }
       // props.restoreRest() can re-show the original target mouth between
       // frames.  Re-hide only when face takeover actually succeeded.
-      if (clones.length) for (const entry of targetMouths) entry.mesh.visible = false;
+      if (clones.length) for (const mesh of originalVisibility.keys()) mesh.visible = false;
+      const active = activeAlternate(alternates);
       for (const entry of clones) {
         if (session.props?.actorHidden) entry.clone.visible = false;
-        else copyMouthVisible(entry.clone, entry.source);
+        else {
+          const useSecond = active && alternates.get(entry.source) === active;
+          copyMouthVisible(entry.clone, useSecond ? active : entry.source);
+        }
       }
       targetRoot.updateWorldMatrix?.(true, true);
     },
@@ -299,4 +340,3 @@ export function createFace(session) {
     },
   };
 }
-

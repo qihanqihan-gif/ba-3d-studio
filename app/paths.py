@@ -1,6 +1,7 @@
 """Resolve player-owned folders without tying services to the working directory."""
 import os
 from pathlib import Path
+import runpy
 
 ROOT = Path(__file__).resolve().parent.parent
 USER_ROOT = ROOT / "user"
@@ -10,6 +11,11 @@ ASSET_FOLDERS = {
     "scene": ("场景", "scenes"),
     "voice": ("语音", "audio"),
 }
+
+# Keep the startup resolver in sync with the library scanner.  The shipped
+# asset pack uses the five module names in library_paths.py, while a fresh
+# player-owned root still uses the shorter role/furniture/scene/voice folders.
+_LIBRARY_PATHS = runpy.run_path(str(Path(__file__).with_name("library_paths.py")))
 SAVE_FILES = {
     "studio": ("动作室组合.json", "studio-layout.json"),
     "cafe": ("咖啡厅布局.json", "cafe-layout.json"),
@@ -45,11 +51,20 @@ def save_root():
 
 
 def asset_category(kind):
+    """Keep player imports and legacy lookups separate from installed packs."""
     root = asset_root()
     local, english = ASSET_FOLDERS[kind]
     if root.name == "assets":
         local, english = english, local
     return existing_or_default(root, local, english, Path.is_dir)
+
+
+def startup_category(kind):
+    """Reuse an installed module when no player drop-in folder exists yet."""
+    player = asset_category(kind)
+    if player.is_dir():
+        return player
+    return _LIBRARY_PATHS["find_module"](player.parent, kind) or player
 
 
 def save_file(stage):
@@ -62,7 +77,7 @@ def save_file(stage):
 
 def prepare_asset_folders():
     for kind in ASSET_FOLDERS:
-        asset_category(kind).mkdir(parents=True, exist_ok=True)
+        startup_category(kind).mkdir(parents=True, exist_ok=True)
     return asset_root()
 
 
