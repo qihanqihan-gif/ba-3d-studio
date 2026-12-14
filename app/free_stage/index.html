@@ -101,7 +101,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
 </div>
 <div class="add-asset"><button id="openLibrary" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 角色</button><button id="openFurniture" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 家具</button><select id="assetChoices" hidden aria-hidden="true"></select><select id="furnitureChoices" hidden aria-hidden="true"></select><label class="file">导入 GLB<input id="files" type="file" multiple accept=".glb"></label></div>
 <p class="hint" id="furnitureHint">家具用于布景，入席演出请去咖啡厅。</p>
-<label class="toolcheck"><input id="autoArrange" type="checkbox" checked>添加家具或批量导入时自动排开</label>
+<label class="toolcheck"><input id="autoArrange" type="checkbox" checked>从图鉴添加或批量导入时自动排开</label>
 <label for="clipPicker">当前对象动作</label><select id="clip" hidden disabled></select><button id="clipPicker" type="button" disabled>选择模型自带动作</button>
 <fieldset id="timeline" disabled><legend class="timeline-heading"><span>全场时间轴</span><small>同步控制所有对象</small></legend><div class="actions"><button id="timelinePlay" type="button">播放全场</button><button id="timelinePause" type="button">暂停全场</button><button id="timelineRestart" type="button">重播全场</button></div><input id="timelineRange" type="range" min="0" max="0" step="0.01" value="0" aria-label="统一时间轴"><output id="timelineTime">0.00 / 0.00 s</output><label><span id="timelineDelayLabel">当前对象起播延迟（秒）</span><input id="timelineDelay" type="number" min="0" max="3600" step="0.05" value="0"></label><p class="hint">等待时显示首帧，动作结束后保持尾帧。</p></fieldset>
 <div class="actions"><button id="focus" disabled>对准对象</button><button id="remove" disabled>移出场景</button><button id="home">全景</button><button id="undoPose" disabled>撤销摆位</button></div>

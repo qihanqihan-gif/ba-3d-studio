@@ -539,7 +539,9 @@ async function place(buffer, name, assetRef = null) {
   if (rows.size >= 100) throw Error('舞台最多可保存 100 个对象');
   const row=await buildRow(buffer,name,assetRef);
   const decor = assetRef?.kind === 'furniture';
-  if (element('autoArrange').checked && (decor || [...rows.values()].some(item=>item.assetRef?.kind==='furniture'))) {
+  // A gallery actor may be the second object in a scene with no furniture.
+  // Move only the new object. Saved layouts are restored via commitRows.
+  if (element('autoArrange').checked && (decor || rows.size > 0)) {
     const box=bounds(row), anchor=current();
     if (decor) row.root.position.y-=box.min.y;
     if (anchor) {
@@ -560,7 +562,7 @@ function enqueue(name, bytes, assetRef = null) {
     const transfer=stageTransfer(viewport,name);
     try { await place(await bytes(transfer.update),name,assetRef); }
     finally { transfer.close(); }
-    report('已放入 '+name+(assetRef?.kind==='furniture' && rows.size>1?'。点「全景」查看所有对象。':''));
+    report('已放入 '+name+(rows.size>1?'。点「全景」查看所有对象。':''));
   }).catch(error=>report('导入失败 · '+error.message));
 }
 function arrangeImported(rowsToArrange) {
