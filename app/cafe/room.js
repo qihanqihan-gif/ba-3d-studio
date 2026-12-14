@@ -1,3 +1,4 @@
+import {observeModelBytes,showCatalogWait,slowLoadMs} from '/shared/load-progress.js';
 import { createLocalId } from '/shared/device-input.js';
 import {measureFootprint,corners,placeOnFloor,centerOf,placedPoint,levelOnFloor,horizontalSize,verticalSize} from './cafe-placement.js';
 import {createGalleryPicker} from './gallery.js';
@@ -136,9 +137,17 @@ function renderStatus(){
   if(label.textContent!==current.text)label.textContent=current.text;
   status.dataset.error=String(current.error);
   status.dataset.loading=String(current.loading);
+  const inPicker = el('picker-load');
+  if (inPicker) {
+    inPicker.hidden = !loading || !inPicker.closest('dialog')?.open;
+    if (!inPicker.hidden) inPicker.lastElementChild.textContent = current.text;
+  }
   meter.hidden=!loading;
-  if(current.value===undefined)meter.removeAttribute('value');
-  else meter.value=current.value;
+  for (const bar of [meter,inPicker?.firstElementChild]) {
+    if (!bar) continue;
+    if (current.value==null) bar.removeAttribute('value');
+    else bar.value=current.value;
+  }
 }
 function message(text,error=false,loading=false){
   roomStatus={text,error,loading};
@@ -231,8 +240,14 @@ function evaluateEmptyRoomBanner({layoutMissing=false}={}){
 function trackModelProgress(viewer,source,name){
   const prefix='正在载入'+name+'… ';
   const current={text:prefix+'等待模型数据',error:false,loading:true};
-  modelLoads.add(current);
-  renderStatus();
+  const timer=setTimeout(()=>{modelLoads.add(current);renderStatus();},slowLoadMs);
+  let measured=false;
+  const unsubscribe=observeModelBytes(viewer,source,reading=>{
+    measured=true;
+    current.text=prefix+reading.text;
+    current.value=reading.fraction;
+    if (modelLoads.has(current)) renderStatus();
+  });
   let preparing=false;
   let hasData=false;
   const start=performance.now();
@@ -240,6 +255,7 @@ function trackModelProgress(viewer,source,name){
   resourceURL.hash='';
   const completedRead=entry=>entry.startTime>=start && entry.responseEnd>0;
   function prepare(){
+    if (measured) return;
     preparing=true;
     current.text=prefix+'正在准备模型';
     current.value=undefined;
@@ -250,7 +266,7 @@ function trackModelProgress(viewer,source,name){
   // chunk. Require another model update while the resource is still arriving.
   function progress({detail}){
     const value=detail?.totalProgress;
-    if(preparing || detail?.reason!=='model-load' || !(value>0 && value<1))return;
+    if(measured || preparing || detail?.reason!=='model-load' || !(value>0 && value<1))return;
     if(performance.getEntriesByName(resourceURL.href,'resource').some(completedRead)){prepare();return;}
     if(hasData){
       const phase=/^https?:$/.test(resourceURL.protocol)?'正在下载模型':'正在读取模型';
@@ -277,6 +293,8 @@ function trackModelProgress(viewer,source,name){
     viewer.removeEventListener('before-render',prepare);
     viewer.removeEventListener('progress',progress);
     observer?.disconnect();
+    clearTimeout(timer);
+    unsubscribe();
     modelLoads.delete(current);
     renderStatus();
   };
@@ -1332,10 +1350,11 @@ function update(time){
 }
 function setupFurniturePicker(loadRows){
   let context, sourceRows, victoryRows=null, victoryRequest=null, activeFilter='', visible=24;
+  let stopWait, loadRequest;
   const shell=createPickerShell({id:'furniture-library', inputId:'query', resultsId:'found',
     resultClass:'furniture-gallery', placeholder:'搜家具、角色、原名或编号',
     columns:()=>getComputedStyle(shell.results).gridTemplateColumns.split(' ').length,
-    onClose:()=>{context=null;shell.results.replaceChildren();more.hidden=true;}});
+    onClose:()=>{stopWait?.();context=null;shell.results.replaceChildren();more.hidden=true;}});
   const {dialog,search:query,results:found}=shell;
   found.setAttribute('role','list');
   const filters=document.createElement('div');
@@ -1343,6 +1362,14 @@ function setupFurniturePicker(loadRows){
   shell.toolbar.after(filters);
   const match=document.createElement('p');
   match.id='match';match.className='hint';match.setAttribute('role','status');shell.status.append(match);
+  // Placement can take a while. The modal covers the room status until it succeeds.
+  const transfer=document.createElement('div'), meter=document.createElement('progress');
+  transfer.id='picker-load';transfer.hidden=true;transfer.className='hint';
+  transfer.setAttribute('role','status');
+  meter.max=1;meter.setAttribute('aria-label','模型读取进度');
+  meter.style.cssText='width:min(110px,23vw);height:8px;accent-color:#10766a;margin-right:8px';
+  transfer.append(meter,document.createElement('span'));
+  shell.status.append(transfer);
   const more=document.createElement('button');more.type='button';more.hidden=true;
   more.id='inventory-more';
   dialog.append(more);
@@ -1411,6 +1438,19 @@ function setupFurniturePicker(loadRows){
       choices:[],singleChoices:[],multiChoices:[],preview:null,performanceKind:'victory',performanceKinds:['victory'],typeLabel:'联合胜利',
       multiPreviews:[{href:'/stages#studio-victory',label:'打开联合胜利目录',detail:'从动作室进入完整联合胜利图鉴。'}]}];
   }
+  function requestVictory() {
+    if (victoryRequest) return;
+    stopWait?.();
+    stopWait=showCatalogWait(found,'正在读取联合胜利…');
+    victoryRequest=loadVictoryGroups()
+      .then(groups=>{victoryRows={groups}; if(activeFilter==='victory')render();})
+      .catch(()=>{
+        if(context && activeFilter==='victory') {
+          stopWait?.();
+          stopWait=showCatalogWait(found,'联合胜利读取失败，请重试。',requestVictory);
+        }
+      }).finally(()=>{victoryRequest=null;});
+  }
   function render(){
     if(!context || !sourceRows)return;
     const recipe=Boolean(context.onChoose);
@@ -1418,18 +1458,18 @@ function setupFurniturePicker(loadRows){
     const mode=activeFilter;
     renderPickerCategories(filters,recipe?recipeFilters:filterLabels,mode,value=>{
       activeFilter=value;visible=24;render();found.scrollTop=0;
-      if(value==='victory' && !victoryRows && !victoryRequest){
-        victoryRequest=loadVictoryGroups()
-          .then(groups=>{victoryRows={groups};})
-          .catch(()=>{victoryRows={groups:{}};})
-          .finally(()=>{victoryRequest=null;if(activeFilter==='victory')render();});
-      }
     });
     const capabilities=recipe?context.available():null;
     const placements=recipe?new Set([...items.values()].map(item=>item.row.kind)):null;
     if(!recipe && mode==='victory' && !victoryRows){
-      found.replaceChildren();more.hidden=true;match.textContent='正在读取联合胜利…';return;
+      more.hidden=true;match.textContent='';
+      if(!found.querySelector('.catalog-wait')){
+        if(!victoryRequest)requestVictory();
+        else stopWait=showCatalogWait(found,'正在读取联合胜利…');
+      }
+      return;
     }
+    stopWait?.();stopWait=null;
     const cards=mode==='victory'?victoryCards():cardsFromIndex(sourceRows);
     const previewsFor=row=>mode==='single-performance'?(row.sourcePreviews??[])
       :mode==='multi-performance'||mode==='victory'?row.multiPreviews:[...row.multiPreviews,...(row.sourcePreviews??[])];
@@ -1549,14 +1589,30 @@ function setupFurniturePicker(loadRows){
     context=options;
     activeFilter=options.onChoose?'':'all';query.value='';visible=24;
     shell.open(trigger,options.title??(options.onChoose?'摆入家具':'家具与演出'));
-    if(!sourceRows)match.textContent='正在读取家具图鉴…';
+    renderStatus();
+    await readIndex(options);
+  }
+  async function readIndex(options){
+    if(!sourceRows){
+      stopWait?.();match.textContent='';more.hidden=true;
+      stopWait=showCatalogWait(found,'正在读取家具图鉴…');
+    }
     try{
-      sourceRows ??= await loadRows();
+      if(!sourceRows){
+        loadRequest??=Promise.resolve().then(loadRows).finally(()=>{loadRequest=null;});
+        const rows=await loadRequest;
+        sourceRows??=rows;
+      }
       if(context!==options || !dialog.open)return;
       render();
       found.scrollTop=0;
       found.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
-    }catch(error){if(context===options)match.textContent='家具图鉴加载失败。请关闭后重试。'+error.message;}
+    }catch(error){
+      if(context===options && dialog.open && !sourceRows){
+        stopWait?.();
+        stopWait=showCatalogWait(found,'家具图鉴读取失败，请重试。',()=>readIndex(options));
+      }
+    }
   }
   return {open,dialog,refresh(rows){sourceRows=rows;if(dialog.open)render();}};
 }

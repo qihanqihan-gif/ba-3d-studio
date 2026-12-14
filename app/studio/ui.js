@@ -1,3 +1,4 @@
+import {slowLoadMs} from '/shared/load-progress.js';
 import {frameVehicle} from "./vehicle-view.js";
 import {MotionPlayer} from "./engine.js";
 import {motionLabel, motionClipSourceName, motionClipIndex, loadExSkillLabels, exSkillLabel} from "./motion-labels.js";
@@ -209,10 +210,14 @@ function clipTitle(item) {
   const skill = exSkillLabel(item, donor?.id);
   return skill ? skill.name + " · " + category : category;
 }
+let noticeTimer;
 function message(text, loading = false) {
   const box = byId("notice");
   byId("noticeText").textContent = text;
-  box.hidden = !text;
+  clearTimeout(noticeTimer);
+  // Hidden on the parent only. The transport still sees an in-flight load.
+  box.hidden = !text || loading;
+  if (text && loading) noticeTimer=setTimeout(()=>{box.hidden=false;},slowLoadMs);
   modelLoading.hidden = !loading;
   loadBar.removeAttribute("value");
   loadNumber.textContent = "";
@@ -619,12 +624,18 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
       byId("binding").textContent = text;
       message(text + "…", waitingOnDonor);
     };
-    options.onModelProgress = fraction => {
+    options.onModelProgress = (fraction,reading) => {
       if (request !== epoch || modelLoading.hidden) return;
+      if (reading) {
+        if (fraction == null) loadBar.removeAttribute('value');
+        else loadBar.value=fraction*100;
+        loadNumber.textContent=reading.text;
+        return;
+      }
       const percent = Math.min(99, Math.floor(fraction * 100));
       if (percent <= loadBar.value) return;
       loadBar.value = percent;
-      loadNumber.textContent = percent + "%";
+      loadNumber.textContent = "综合进度 " + percent + "%";
     };
     await player.set(actor, motionSource, clip, options);
     if (request !== epoch) return;
@@ -765,7 +776,7 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
   transport();
   byId("binding").textContent = "正在检查角色资源";
   message(random ? "正在查找可播放的角色…" : "正在检查 "
-    + title(actors.find(a => a.id === (donorId !== donor?.id ? donorId : targetId))) + " 的模型和动作…");
+    + title(actors.find(a => a.id === (donorId !== donor?.id ? donorId : targetId))) + " 的模型和动作…", true);
   try {
     let appearance, source;
     if (random) {
@@ -1239,7 +1250,13 @@ lightPanel.addEventListener("click",event=>{
 },true);
 lighting.subscribe(applyStudioLight);
 applyStudioLight();
-window.baMotion = {inspect:() => ({target:target?.id, donor:donor?.id, clip:clip?.name, active,
+window.baMotion = {
+  setMotionEvents(events) {
+    if (!active || !modelLoading.hidden || checkingStudioActor) throw Error("请等待动作加载完成");
+    return player.setMotionEvents(events);
+  },
+  inspectMotionEvents:()=>player.session?.events?.inspect() ?? null,
+  inspect:() => ({target:target?.id, donor:donor?.id, clip:clip?.name, active,
   source:donor?.sourceName, appearance:target?.sourceName, ...player.inspect(), ensemble:ensemble?.inspect()??null,
   ensembleInstances:ensemble?.inspectAll()??[]})};
 let ensembleReady;
@@ -1268,6 +1285,7 @@ if (emptyStudio) {
   randomActor.hidden = false;
   byId("camera").disabled = true;
   byId("binding").textContent = "正在读取角色库";
+  message("正在读取角色库…",true);
   reportStudioStartup("loading");
   await refreshStudio({initial:true});
   if (studioDemo) {

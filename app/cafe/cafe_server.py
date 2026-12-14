@@ -1764,7 +1764,7 @@ class Handler(BASE["Handler"]):
             self.end_headers()
             self.wfile.write(html)
             return
-        if route in ("/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js", "/special-rig.js", "/bone-borrow.js", "/stage-lighting.js"):
+        if route in ("/viewport-resize.js", "/stage-export.js", "/stage-voice.js", "/voice-cues.js", "/stage-appearance.js", "/appearance-bridge.js", "/global-settings.js", "/special-rig.js", "/bone-borrow.js", "/stage-lighting.js"):
             module = SHARED / route[1:]
             if module.is_file():
                 return self.reply(module.read_bytes(), "text/javascript; charset=utf-8")

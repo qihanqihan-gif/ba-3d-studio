@@ -1,3 +1,4 @@
+import {modelBytes,stageTransfer} from '/shared/load-progress.js';
 import * as THREE from 'three';
 import { OrbitControls } from '/vendor/OrbitControls.js';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
@@ -556,7 +557,9 @@ let queue = Promise.resolve();
 function enqueue(name, bytes, assetRef = null) {
   queue = queue.then(async()=>{
     report('正在读取 '+name);
-    await place(await bytes(),name,assetRef);
+    const transfer=stageTransfer(viewport,name);
+    try { await place(await bytes(transfer.update),name,assetRef); }
+    finally { transfer.close(); }
     report('已放入 '+name+(assetRef?.kind==='furniture' && rows.size>1?'。点「全景」查看所有对象。':''));
   }).catch(error=>report('导入失败 · '+error.message));
 }
@@ -572,14 +575,17 @@ function arrangeImported(rowsToArrange) {
 function enqueueBatch(items) {
   queue = queue.then(async()=>{
     const added=[];
+    const transfer=stageTransfer(viewport,'批量导入');
     try{
       if(rows.size+items.length>100)throw Error('本次导入将超过可保存的 100 个对象');
       for (const item of items) {
         report('正在读取 '+item.name);
-        added.push(await buildRow(await item.bytes(),item.name,item.assetRef));
+        transfer.begin(item.name,added.length,items.length);
+        added.push(await buildRow(await item.bytes(transfer.update),item.name,item.assetRef));
       }
       arrangeImported(added);
     }catch(error){added.forEach(dispose);throw error;}
+    finally {transfer.close();}
     commitRows(added,rows.size===0);
     report('已放入 '+added.length+' 个对象');
   }).catch(error=>report('导入失败 · '+error.message));
@@ -606,6 +612,7 @@ const libraryPicker = element('libraryPicker');
 let catalog = [], furnitureCatalog = [], catalogRequest = 0, furnitureRequest = 0, assetCatalogRevision = 0;
 async function readActorCatalog() {
   const request=++catalogRequest;
+  gallery.loadState(galleryAssetSelect,'正在读取角色图鉴…');
   try {
     const response=await fetch('/api/r12-actors',{cache:'no-store'});
     if (!response.ok) throw Error('角色库暂时不可用');
@@ -624,28 +631,32 @@ async function readActorCatalog() {
       option.title=actor.sourceName||'';
       return option;
     }));
-    gallery.refresh();
+    gallery.loadState(galleryAssetSelect);
   } catch(error) {
-    if (request===catalogRequest) report(error.message);
+    if (request===catalogRequest) {
+      gallery.loadState(galleryAssetSelect,'角色图鉴读取失败，请重试。',readActorCatalog);
+      report(error.message);
+    }
   }
 }
 let choosingFurniture = false;
 element('openLibrary').onclick=()=>{
   choosingFurniture = false;
+  void readActorCatalog();
   gallery.open(galleryAssetSelect,{title:'角色图鉴 · 添加到自由舞台',trigger:element('openLibrary'),onChoose:id=>{
     const entry=catalog.find(actor=>actor.id===id);
     if(!entry)return;
-    enqueue(entry.label,async()=>{
+    enqueue(entry.label,async notify=>{
       const response=await fetch('/stage-models/'+encodeURIComponent(entry.id));
       if(!response.ok)throw Error('无法读取该造型，请重新打开角色图鉴');
-      return response.arrayBuffer();
+      return modelBytes(response,notify);
     },{kind:'catalog',id:String(entry.id),label:entry.label,sourceName:entry.sourceName||''});
   }});
-  void readActorCatalog();
 };
 element('openLibrary').disabled=false;
 async function readFurnitureCatalog() {
   const request=++furnitureRequest;
+  gallery.loadState(furnitureAssetSelect,'正在读取家具图鉴…');
   try {
     const response=await fetch('/api/stage-furniture',{cache:'no-store'});
     if (!response.ok) throw Error('家具库暂时不可用');
@@ -661,23 +672,26 @@ async function readFurnitureCatalog() {
       option.title=item.sourceName||'';
       return option;
     }));
-    gallery.refresh();
+    gallery.loadState(furnitureAssetSelect);
   } catch(error) {
-    if (request===furnitureRequest) report(error.message);
+    if (request===furnitureRequest) {
+      gallery.loadState(furnitureAssetSelect,'家具图鉴读取失败，请重试。',readFurnitureCatalog);
+      report(error.message);
+    }
   }
 }
 element('openFurniture').onclick=()=>{
   choosingFurniture = true;
+  void readFurnitureCatalog();
   gallery.open(furnitureAssetSelect,{kind:'furniture',title:'家具图鉴 · 添加布景',trigger:element('openFurniture'),onChoose:id=>{
     const entry=furnitureCatalog.find(item=>item.id===id);
     if(!entry)return;
-    enqueue(entry.label,async()=>{
+    enqueue(entry.label,async notify=>{
       const response=await fetch('/furnish/'+encodeURIComponent(entry.id)+'.glb');
       if(!response.ok)throw Error('无法读取该家具，请重新打开家具图鉴');
-      return response.arrayBuffer();
+      return modelBytes(response,notify);
     },{kind:'furniture',id:entry.id,label:entry.label,sourceName:entry.sourceName||''});
   }});
-  void readFurnitureCatalog();
 };
 element('openFurniture').disabled=false;
 element('files').onchange = async event=>{
@@ -695,7 +709,7 @@ element('files').onchange = async event=>{
   }
   const items=files.map(file=>{
     const ref={kind:'local',name:file.name,size:file.size,lastModified:file.lastModified};
-    return {name:file.name,assetRef:ref,bytes:async()=>{const bytes=await file.arrayBuffer(); ref.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''); localAssetBuffers.set(ref.sha256,{buffer:bytes,name:file.name,ref}); return bytes;}};
+    return {name:file.name,assetRef:ref,bytes:async notify=>{const bytes=await modelBytes(file,notify); ref.sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join(''); localAssetBuffers.set(ref.sha256,{buffer:bytes,name:file.name,ref}); return bytes;}};
   });
   if (items.length) enqueueBatch(items);
 };
@@ -857,8 +871,10 @@ async function loadScene(data) {
     .map(ref=>[ref.sha256,ref])).values()];
   if (missing.length) await requestLocalFiles(missing);
   const candidates=[];
+  const transfer=stageTransfer(viewport,'恢复场景');
   try {
     for (const item of data.objects) {
+      transfer.begin(item.name,candidates.length,data.objects.length);
       let buffer;
       if (item.asset.kind==='local') {
         buffer=localAssetBuffers.get(item.asset.sha256)?.buffer;
@@ -869,7 +885,7 @@ async function loadScene(data) {
           : '/stage-models/'+encodeURIComponent(item.asset.id);
         const response=await fetch(resource);
         if (!response.ok) throw Error((item.asset.kind==='furniture'?'无法读取家具 ':'无法读取角色 ')+item.asset.id);
-        buffer=await response.arrayBuffer();
+        buffer=await modelBytes(response,transfer.update);
       }
       const row=await buildRow(buffer,item.name,item.asset,item.id);
       row.startDelay=Math.max(0,Number(item.startDelay)||0);
@@ -880,6 +896,7 @@ async function loadScene(data) {
       row.mixer.setTime(item.time);
     }
   } catch(error) { candidates.forEach(dispose); throw error; }
+  finally {transfer.close();}
   clearScene(); commitRows(candidates,false);
   if(data.timeline!=null&&timelineState.duration>0){
     timelineState.active=true;

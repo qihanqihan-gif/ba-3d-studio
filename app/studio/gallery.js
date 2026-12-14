@@ -1,3 +1,4 @@
+import {showCatalogWait} from '/shared/load-progress.js';
 import {createPickerShell, hidePickerSelect, pickerButton as button, pickerElement as element,
   renderPickerCategories} from '/shared/asset-picker.js';
 
@@ -35,12 +36,19 @@ function portrait(label, url, onImage) {
 
 export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
   const catalog = new Map(), identities = new Map();
+  const pending = new WeakMap();
+  let waiting = null, stopWait;
+  function loadState(select, label, retry) {
+    if (label) pending.set(select,{label,retry});
+    else pending.delete(select);
+    if (active?.select === select) render();
+  }
   let active = null, groupId = '', previousGroup = '', scope = 'all';
   const {dialog, toolbar, search, status, results:grid, open:show} = createPickerShell({
     id, inputId, resultsId:gridId, resultClass:'ba-gallery-grid',
     placeholder:'搜索角色、造型、别名或编号',
     columns:() => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
-    onClose:() => {imageObserver?.disconnect(); grid.replaceChildren(); active = null;},
+    onClose:() => {stopWait?.(); waiting=null; imageObserver?.disconnect(); grid.replaceChildren(); active = null;},
   });
   const clear = button('gallery-clear', '清除');
   clear.setAttribute('aria-label', '清除搜索和筛选');
@@ -137,6 +145,22 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
   function render(resetScroll = false) {
     if (!dialog.open || !active) return;
     imageObserver?.disconnect();
+    const message = pending.get(active.select);
+    if (message) {
+      if (message !== waiting) {
+        stopWait?.();
+        waiting = message;
+        count.textContent = '';
+        filters.replaceChildren();
+        back.hidden = groupTitle.hidden = true; grid.hidden = false;
+        grid.replaceChildren();
+        empty.hidden = true;
+        stopWait = showCatalogWait(grid,message.label,message.retry);
+      }
+      clear.disabled = !search.value;
+      return;
+    }
+    if (waiting) { stopWait(); waiting=null; }
     const classes = new Set([...active.select.options].filter(o => o.value && !o.disabled).map(o => info(o).primaryClass));
     if (!classes.has(scope)) scope = 'all';
     const filtersList = [...Object.entries(classLabels), ['local','自备'], ['other','其他']]
@@ -238,7 +262,7 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
       for (const [id,row] of Object.entries(groups?.models ?? photos?.models ?? {})) identities.set(id,row);
       render();
     });
-  return {open, refresh:render, ready, records:() => [...catalog.values()], info, matchesModel};
+  return {open, loadState, refresh:render, ready, records:() => [...catalog.values()], info, matchesModel};
 }
 
 export function setupGallery(target, donor) {

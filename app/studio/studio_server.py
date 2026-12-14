@@ -60,7 +60,7 @@ def catalog_dependencies(directories=(), *, use_assets=True):
                     trees.append(path)
     return files, trees
 
-SHARED_UI = ("asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js")
+SHARED_UI = ("asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js", "load-progress.js", "motion-events.js")
 
 ARCHIVE = APP_ROOT / "archive"
 MOTION_PACK_FILE = HERE / "motion_pack" / "motion_pack.py"
@@ -83,6 +83,7 @@ STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" 
           "/stage-appearance.js": APP_ROOT / "shared" / "stage-appearance.js",
           "/global-settings.js": APP_ROOT / "shared" / "global-settings.js",
           "/bone-borrow.js": APP_ROOT / "shared" / "bone-borrow.js",
+          "/viewport-resize.js": APP_ROOT / "shared" / "viewport-resize.js",
           "/stage-lighting.js": APP_ROOT / "shared" / "stage-lighting.js",
           "/cafe": HERE / "cafe.html", "/cafe/": HERE / "cafe.html",
           "/cafe.css": HERE / "cafe.css", "/cafe-room.js": HERE / "cafe-room.js",

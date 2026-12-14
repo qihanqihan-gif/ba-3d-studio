@@ -1,3 +1,5 @@
+import {createMotionEventTrack} from '/shared/motion-events.js';
+import {observeModelBytes} from '/shared/load-progress.js';
 /*
  * R11 reusable GLB motion player for the pinned model-viewer vendor.
  *
@@ -285,8 +287,14 @@ function waitForViewer(viewer, timeoutMs, expectedUrl, signal, onProgress) {
   // loading, its aggregate can include the previous source.
   const reportProgress = onProgress && !progressFor(viewer).busy;
   return new Promise((resolve, reject) => {
-    let timer = 0;
+    let timer = 0, hasBytes = false;
+    const unsubscribe = observeModelBytes(viewer,expectedUrl,onProgress && (reading=>{
+      if (currentViewerUrl(viewer) !== expectedUrl || signal.aborted) return;
+      hasBytes = true;
+      onProgress(reading.fraction,reading);
+    }));
     const clean = () => {
+      unsubscribe();
       clearTimeout(timer);
       viewer.removeEventListener('load', onLoad);
       viewer.removeEventListener('error', onError);
@@ -309,7 +317,7 @@ function waitForViewer(viewer, timeoutMs, expectedUrl, signal, onProgress) {
     };
     const onViewerProgress = event => {
       const {reason, totalProgress} = event.detail || {};
-      if (reason !== 'model-load' || currentViewerUrl(viewer) !== expectedUrl) return;
+      if (hasBytes || reason !== 'model-load' || currentViewerUrl(viewer) !== expectedUrl) return;
       if (Number.isFinite(totalProgress) && totalProgress > 0 && totalProgress < 1) {
         onProgress(totalProgress);
       }
@@ -1601,6 +1609,7 @@ export class MotionPlayer {
       wantsHiddenDonor && this.donorViewer && this.session?.mode === 'retarget' &&
       sameDescriptor(this.session.donor, donor),
     );
+    this.clearMotionEvents();
     this.session?.effects?.dispose();
     this.session?.toon?.dispose(this.toonEnabled && sameDescriptor(this.session.target, target));
     this.session?.face?.dispose();
@@ -1918,6 +1927,36 @@ export class MotionPlayer {
     this._render();
   }
 
+  // Optional, clip-local signals. Offline exports and pose probes must never
+  // emit voice cues. Only the real playback clock advances this track.
+  clearMotionEvents() {
+    const track = this.session?.events;
+    if (!track) return;
+    this.session.events = null;
+    track.clear().dispose();
+  }
+
+  setMotionEvents(events) {
+    const s = this.session;
+    if (!s?.clip || !(s.duration > 0)) throw Error('请先选择可播放的动作');
+    if (!Array.isArray(events)) throw TypeError('motion events must be an array');
+    if (!events.length) { this.clearMotionEvents(); return null; }
+    const signal = (type, detail) => this.viewer.dispatchEvent(new CustomEvent(type, {detail, bubbles:true}));
+    const track = createMotionEventTrack({
+      loop:true, duration:s.duration, events,
+      onEvent:(event, meta)=>signal('studio:motion-event', {...meta, event}),
+      onStateChange:(active, meta)=>signal('studio:motion-state', {...meta, active}),
+    });
+    if (track.inspect().events.some(e=>e.start >= s.duration || e.end > s.duration))
+      throw RangeError('event outside current clip');
+    this.clearMotionEvents();
+    s.events = track;
+    track.setContext({actorId:s.target.id, donorId:s.donor.id, clip:s.clip, clipIndex:s.info?.index});
+    track.setEvents(events, {time:s.time});
+    if (s.playing) track.play();
+    return track.inspect();
+  }
+
   _frame(now) {
     const session = this.session;
     if (!session?.playing) return;
@@ -1932,13 +1971,21 @@ export class MotionPlayer {
     } else session.nextPoseAt = 0;
     const delta = session.previous ? (now - session.previous) / 1000 : 0;
     session.previous = now;
-    this._pose(session.time + Math.max(0, delta), session.auxiliaryTime + Math.max(0,delta));
+    const time = session.time + Math.max(0,delta);
+    this._pose(time, session.auxiliaryTime + Math.max(0,delta));
+    // A suspended tab can skip many loops. Don't replay a backlog of cues.
+    if (session.events) {
+      if (delta >= session.duration) session.events.seek(session.time);
+      else session.events.update(session.time, {wrapped:time >= session.duration});
+      if (!session.playing || session !== this.session) return;
+    }
     this.raf = requestFrame(this._onFrame);
   }
 
   play() {
     if (!this.session || this.session.mode === 'static' || this.session.playing) return this.inspect();
     this.session.playing = true;
+    this.session.events?.play();
     this.session.previous = performance.now();
     this.session.nextPoseAt = 0;
     cancelFrame(this.raf);
@@ -1950,6 +1997,7 @@ export class MotionPlayer {
     cancelFrame(this.raf);
     this.raf = 0;
     if (this.session) this.session.playing = false;
+    this.session?.events?.pause();
     return this.inspect();
   }
 
@@ -1958,6 +2006,7 @@ export class MotionPlayer {
     this.session.playing = false;
     cancelFrame(this.raf);
     this._pose(clockTime(time));
+    this.session.events?.pause().seek(this.session.time);
     return this.inspect();
   }
 
@@ -2022,6 +2071,7 @@ export class MotionPlayer {
     ++this.generation;
     this._loading?.abort(new Error('播放器已关闭'));
     this.pause();
+    this.clearMotionEvents();
     this.session?.effects?.dispose();
     this.session?.toon?.dispose();
     this.session?.face?.dispose();
