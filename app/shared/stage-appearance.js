@@ -359,6 +359,7 @@ function applyPreference(next) {
 }
 
 function sendPreference(frame) {
+  if(frame.id==='frame-studio' && !frame.dataset.appearanceReady)return;
   const target = frame.dataset.appearanceOrigin;
   if (target && frame.contentWindow) {
     frame.contentWindow.postMessage({ channel, kind: 'preferences', preferences }, target);
@@ -608,6 +609,7 @@ function installSettings() {
 function emitGlobal(values) {
   applyGlobal(values);
   if (isShell) for (const frame of frames) {
+    if(frame.id==='frame-studio' && !frame.dataset.appearanceReady)continue;
     if (frame.dataset.appearanceOrigin) frame.contentWindow?.postMessage({channel,kind:'global-state',values},frame.dataset.appearanceOrigin);
   }
 }
@@ -710,7 +712,7 @@ if (isShell) {
     if (!isMessage(event.data, 'ready', 2)) return;
     const frame = frames.find(frame => event.source === frame.contentWindow &&
       event.origin === frame.dataset.appearanceOrigin);
-    if (frame) sendPreference(frame);
+    if(frame){ frame.dataset.appearanceReady='true'; sendPreference(frame); }
   });
   for (const frame of frames) {
     frame.addEventListener('load', () => sendPreference(frame));

@@ -1,0 +1,23 @@
+.fit-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;margin:7px 0;grid-column:1/-1}
+.fit-panel[hidden],.fit-panel [hidden]{display:none!important}
+.fit-panel button.fit-open,.fit-panel #open-fitting{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:36px;width:100%;margin:0;padding:7px 10px;border:1px solid #b5d3dc;border-radius:9px;background:#eef7fc;color:#134763;font:600 14px/1.35 system-ui;cursor:pointer}
+.fit-panel button.fit-open{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.fit-panel .fit-open span{min-width:0;text-align:right;font-size:12px;color:#486476;font-weight:400;margin-left:auto}
+.fit-panel .fit-open:after{content:"›";font-size:18px;line-height:1}
+.fit-panel button.fit-open:hover,.fit-panel #open-fitting:hover{background:#e4f0ff;border-color:#5f9dc3}
+.fit-panel .fit-detail{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;line-height:1.5;color:#31516c;overflow-wrap:anywhere}
+.fit-panel button.fit-back,.fit-dialog header button{width:auto;flex:none;cursor:pointer;background:white;color:#155a72;padding:6px 8px;border:1px solid #aec9d1;border-radius:7px;font-size:13px}
+.fit-panel .fit-result{padding:5px 8px;background:#fff2d7;color:#734a0b;font-size:12px;line-height:1.5}
+dialog.fit-dialog{width:min(1280px,96vw);height:min(900px,94dvh);max-width:none;max-height:none;border:1px solid #d0deda;border-radius:14px;overflow:hidden;background:#fff;padding:0;margin:auto;color:#18393d}
+dialog.fit-dialog[open]{display:flex;flex-direction:column}
+dialog.fit-dialog::backdrop{background:#102331bf}
+dialog.fit-dialog header{display:flex;align-items:center;gap:9px;padding:10px 14px;background:#fff}
+dialog.fit-dialog header h2{min-width:0;margin:0;font-size:16px;line-height:1.3;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+dialog.fit-dialog header small{background:#eaf4fe;color:#285375;padding:4px 7px;border-radius:6px;margin-right:auto;flex:none;font-size:12px}
+dialog.fit-dialog iframe{width:100%;min-height:0;border:0;flex:1}
+@media(max-width:630px){dialog.fit-dialog header{padding:7px;gap:5px}dialog.fit-dialog header h2{font-size:14px}dialog.fit-dialog header small{font-size:11px;padding:4px}}
+
+#compact-fitting:empty{display:none}
+#compact-fitting .fit-panel{margin:4px 0 6px}
+#compact-fitting .fit-panel button{min-height:40px}
+#compact-fitting .fit-detail{padding-inline:6px}

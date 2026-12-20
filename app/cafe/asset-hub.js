@@ -177,7 +177,7 @@ function payload(data){
   $('#asset-root').textContent=state.settings.root||state.settings.defaultRoot||'使用程序默认素材库';
   $('#asset-meta').hidden=!state.assets.length&&!state.settings.root;
   $('#asset-count').textContent = [
-    `${state.assets.length} 个 GLB`,
+    `${state.assets.length} 项模型（含内置与已装扩展）`,
     data.voicePacks ? `${data.voicePacks} 个语音包` : '',
     data.audioFiles ? `${data.audioFiles} 个音频文件` : '',
   ].filter(Boolean).join(' · ');

@@ -13,6 +13,7 @@
 /存档/
 /saves/
 /user/
+/本地数据/
 .env*
 Thumbs.db
 Desktop.ini

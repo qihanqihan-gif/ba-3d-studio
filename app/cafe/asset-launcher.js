@@ -34,17 +34,18 @@ async function readLibrary(payload) {
   readable = models.writable !== false;
   const assets = models.assets ?? [];
   const samples = actors.filter(actor=>/^sample_bot_(mint|apricot)$/i.test(actor.sourceName || ''));
-  const demoOnly = samples.length > 0 && samples.length === actors.length && !assets.length;
+  const files = assets.filter(a=>!['pack','sample'].includes(a.origin));
+  const demoOnly = samples.length > 0 && samples.length === actors.length && !files.length;
   dialog.classList.toggle('sample-library',readable && demoOnly);
   missingPreviews = assets.filter(asset=>!asset.previewUrl).length;
   node('count').textContent = readable
     ? demoOnly ? `${samples.length} 个内置示例公仔 · 可直接在动作室试玩`
-      : `${actors.length} 个可选造型${samples.length ? '（含 '+samples.length+' 个内置公仔）':''} · ${assets.length} 个素材文件`
+      : `${actors.length} 个可选造型${samples.length ? '（含 '+samples.length+' 个内置公仔）':''}${files.length?' · 预览清单 '+assets.length+' 项':''}`
     : `${actors.length} 个角色造型 · 请在工作台所在电脑上管理素材`;
   const counts = models.performancePreviews || {};
   const own = assets.filter(a=>a.previewSource==='sidecar').length;
   node('previews').textContent = readable
-    ? `模型已有 ${assets.length-missingPreviews} / ${assets.length} 张${own?'（含 '+own+' 张随附图）':''}`
+    ? !assets.length ? "将模型导入素材库后可在这里补图。" : `角色、家具与场景已有 ${assets.length-missingPreviews} / ${assets.length} 张${own?'（含 '+own+' 张随附图）':''}`
     : '请在工作台所在电脑上生成';
   node('extra').textContent = readable && (counts.furniture || counts.victory)
     ? `另有演出配图 · 家具 ${counts.furniture} 张 · 联合胜利 ${counts.victory} 张` : '';
@@ -89,11 +90,12 @@ node('files').addEventListener('change',event=>{
   event.target.value = '';
   if (!files.length) return;
   run(async () => {
+    const kind = node('kind').value;
     let imported = 0, existing = 0;
     const failed = [];
     for (const [index, file] of files.entries()) {
       feedback(`正在导入 ${index+1} / ${files.length} 项…`);
-      const params = new URLSearchParams({name:file.name,kind:node('kind').value});
+      const params = new URLSearchParams({name:file.name,kind});
       try {
         const outcome = await request('/api/local-assets/import?'+params, {
           method:'POST', headers:{...headers,'Content-Type':'application/octet-stream'}, body:file,
@@ -106,7 +108,8 @@ node('files').addEventListener('change',event=>{
     }
     if (imported) notifyChanged();
     await readLibrary();
-    const summary = `导入 ${imported} 个 GLB，已存在 ${existing} 个。`;
+    const hint = kind==='role' && imported ? ' 在选角图鉴中点「本地导入」查看。' : '';
+    const summary = `导入 ${imported} 个 GLB，已存在 ${existing} 个。` + hint;
     feedback(failed.length ? summary+' 未导入 '+failed.join('、') : summary,failed.length?'error':'');
   });
 });

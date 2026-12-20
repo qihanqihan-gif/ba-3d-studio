@@ -232,6 +232,29 @@ function buildEyePairs(targetSnapshot, sourceSnapshot) {
   return {pairs, targetHead, sourceHead, reason: pairs.length ? null : 'no unique eye matches'};
 }
 
+// Same eye basis as the normal face transfer. Measure both rest poses on
+// private GLBs before animation, then take only live local deltas from the actor.
+export function fittingEyes(target, reference, live) {
+  function recordsFor(root) {
+    root.updateMatrixWorld(true);
+    const records=[], byExact=new Map();
+    root.traverse(node=>{
+      const key=normalized(node.name);
+      if (!node.parent || (!EYE_NAME.test(key) && key!=='bip001head')) return;
+      const record={node,name:node.name,worldMatrix:node.matrixWorld.clone(),parentMatrix:node.parent.matrixWorld.clone(),
+        localP:node.position.clone(),localS:node.scale.clone()};
+      records.push(record);
+      if (!byExact.has(key)) byExact.set(key,[]);
+      byExact.get(key).push(record);
+    });
+    return {records,byExact,head:byExact.get('bip001head')?.[0]};
+  }
+  const {pairs}=buildEyePairs(recordsFor(target),recordsFor(reference));
+  return pairs.filter(p=>live.has(p.source.name) && live.get(p.source.name)).map(pair=>({
+    from:live.get(pair.source.name),to:pair.target.node,eye:pair
+  }));
+}
+
 function noop(reason) {
   return {apply(){}, dispose(){}, inspect(){return {mode: 'noop', reason, eyelidCount: 0, mouthCount: 0, sharedAtlas: false};}};
 }

@@ -57,7 +57,7 @@ export async function createRoomMotion({def, source, clip, world, queueRender, t
     let head=null;
     frame.traverse(node=>{if (!head && node.name===initial.headBinding?.target) head=node;});
     return {
-      root:frame, head, clip:{...clip,duration:initial.duration}, dispose,
+      root:frame, fittingRoot:player.session.destination.scene.model, head, clip:{...clip,duration:initial.duration}, dispose,
       experimental:initial.experimental, mapped:initial.mapped,
       get jointOrderMapped() { return player.session?.ordinal?player.session.pairs.length:0; },
       get jointOrderBorrowMode() { return player.session?.ordinal?player.session.jointOrderBorrowMode:null; },

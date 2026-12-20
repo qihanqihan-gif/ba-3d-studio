@@ -1,8 +1,11 @@
+import {previewText} from '/shared/preview43.js';
 import {slowLoadMs} from '/shared/load-progress.js';
 import {frameVehicle} from "./vehicle-view.js";
 import {MotionPlayer} from "./engine.js";
-import {motionLabel, motionClipSourceName, motionClipIndex, loadExSkillLabels, exSkillLabel} from "./motion-labels.js";
-import {setupGallery} from "./gallery.js";
+import {createFittingPanel} from '/shared/fitting-stage.js';
+let studioFitting;
+import {clipDisplayLabel, motionLabel, motionClipSourceName, motionClipIndex, loadExSkillLabels, exSkillLabel} from "./motion-labels.js";
+import {setupGallery,describeForm} from "./gallery.js";
 import {renderPickerCategories, wirePickerDialog} from "/shared/asset-picker.js";
 import {setupInteractions} from "./interactions.js";
 import {motionBorrowOptions,jointOrderModeLabel} from "/global-settings.js";
@@ -30,7 +33,7 @@ const loadNumber = modelLoading.querySelector("span");
 const targetMenu = byId("target");
 const donorMenu = byId("donor");
 const range = byId("time");
-const gallery = setupGallery(targetMenu,donorMenu);
+const gallery = setupGallery(targetMenu,donorMenu,id=>studioFitting?.suffix(id,id)||"");
 const kinds = {cafe:"家具动作", jointVictory:"联合胜利"};
 const studioParams = new URLSearchParams(location.search);
 const emptyStudio = studioParams.get("empty") === "1";
@@ -41,6 +44,7 @@ const studioDemo = new Map([
 const hubAttempt = studioParams.get("hubAttempt");
 const randomActor = byId("randomActor"), retryActor = byId("retryActor");
 let player, actors = [], donor, target, clip, epoch = 0, active = false;
+let jp42InitialConsumed = false;
 let ensemble;
 const exportModelButton = byId("exportModel");
 const ownMotionButton = byId("studio-own-motion");
@@ -52,9 +56,24 @@ let checkingStudioActor = false, lastPlayable = null;
 const recentOwnMotion = new Map();
 const rejectedStudioActors = new Set();
 const alternateOutfitActors = new Set();
-const resumeKey = "ba-motion-studio-resume-v2";
+const resumeKey = "ani002-r2659-resume-"+(studioParams.get("jp42")||studioParams.get("demo")||"local");
 function readResume() { if (studioDemo) return {}; try { return JSON.parse(sessionStorage.getItem(resumeKey) || "null") || {}; } catch { return {}; } }
-function saveResume(extra = {}) { if (studioDemo) return; try { sessionStorage.setItem(resumeKey, JSON.stringify({...readResume(), ...extra, updatedAt:Date.now()})); } catch {} }
+function saveResume(extra = {}) {
+  if (studioDemo) return;
+  try {
+    const next = {...readResume(), ...extra, updatedAt:Date.now()};
+    const selected = actors.find(a => a.id === next.target);
+    const source = actors.find(a => a.id === next.donor);
+    for(const [tag,entry,id] of [["jp42",selected,next.target],["jp42Source",source,next.donor]]){
+      if (entry?.jp42) {
+        const {key,group,revision}=entry.jp42;
+        next[tag]={key,group,revision};
+      } else if (String(id || "").startsWith("jp42_")) return;
+      else delete next[tag];
+    }
+    sessionStorage.setItem(resumeKey, JSON.stringify(next));
+  } catch {}
+}
 let voicePending = false, voiceMotionKey = null;
 function stopStudioVoice() { voicePending = false; voiceMotionKey = null; stage.dispatchEvent(new CustomEvent("studio:voice-stop")); }
 function requestStudioVoice() {
@@ -118,12 +137,23 @@ const scenes = setupInteractions(() => target, () => {
   return true;
 });
 
-function title(actor) { return actor?.label || actor?.sourceName || "—"; }
+function title(actor) {
+  const label=actor?.label || actor?.sourceName || "—";
+  return actor?.jp42?.source58 ? label.replace(" · 关卡原件"," · 关卡") : label;
+}
 function renderIdentities() {
   const actorButton = byId("identity-target"), donorButton = byId("identity-donor");
-  actorButton.querySelector("strong").textContent = target ? title(target) : "选择角色";
+  const appearance = target ? studioFitting?.suffix(target.id,target.id)||"" : "";
+  actorButton.toggleAttribute("data-dressed",!!appearance);
+  actorButton.querySelector("strong").textContent = target ? title(target)+appearance : "选择角色";
+  actorButton.title=actorButton.querySelector("strong").textContent;
   donorButton.querySelector("strong").textContent = donor ? title(donor) : "本人";
   byId("identity-voice").textContent = title(target);
+  const badge = byId("actorAppearance");
+  const head = studioFitting?.headSource(target?.id);
+  badge.textContent = head && head!==target.id ? appearance.replace(/^\s*·\s*/, "") : "";
+  badge.hidden = !badge.textContent;
+  badge.title = badge.textContent;
   actorButton.disabled = targetMenu.disabled;
   donorButton.disabled = donorMenu.disabled;
   byId("identity-swap").disabled = !target?.ready || !donor?.ready || target.id === donor.id;
@@ -135,8 +165,12 @@ function refreshExport() {
   const forcedBorrow=Boolean(active && player?.session?.ordinal);
   ownMotionButton.hidden = !forcedBorrow;
   const canExport=active && !!player?.session?.duration && !!target?.ready && !!clip?.ready &&
-    !forcedBorrow && !checkingStudioActor && !ensemble?.controlled();
+    !forcedBorrow && !checkingStudioActor && !ensemble?.controlled() && !studioFitting?.hasChanges();
   exportModelButton.disabled=exporting || !canExport;
+  const fitted=studioFitting?.hasChanges();
+  byId('fit-export-note').hidden=!fitted;
+  exportModelButton.textContent=fitted?'恢复原套后可导出（不含换身）':'导出模型＋动作';
+  exportModelButton.title=fitted?'试穿仅限本场。请先恢复原套再导出模型。':'保存出镜角色与当前动作，可在 Blender 中打开';
 }
 exportModelButton.addEventListener("click",async()=>{
   if(exportModelButton.disabled) return;
@@ -192,6 +226,7 @@ byId("identity-swap").onclick = () => {
   perform(preference);
 };
 function keyOf(item) {
+  if(item.jp42Id) return JSON.stringify(["jp42",item.jp42Id]);
   if (item.kind === "supplemental") return JSON.stringify([item.kind, item.sourceKey, item.sourceIndex, item.name]);
   if (item.kind === "cafe") return JSON.stringify([item.kind, item.name, item.sourceName]);
   return JSON.stringify([item.kind, item.index ?? null, item.name]);
@@ -202,7 +237,8 @@ function clipTitle(item) {
     const action = item.sourceName.replace(/^(?:SM|CH)\d+_/i, "");
     return item.sourceLabel + " · " + (motionLabel(action) || action);
   }
-  let name = item.labelZh || motionLabel(item.name);
+  const rawLabel = item.labelZh || item.label;
+  let name = rawLabel ? clipDisplayLabel(item) : motionLabel(item.name);
   if (!name && item.kind === "supplemental" && item.sourceName && item.sourceLabel) {
     name = `附加包 · ${motionLabel(item.sourceName) || item.sourceName}（${item.sourceLabel}）`;
   }
@@ -224,12 +260,40 @@ function message(text, loading = false) {
 }
 function selectPreferred(clips, previous) {
   const same = previous && clips.find(c => keyOf(c) === keyOf(previous));
+  const native=clips.filter(c=>c.jp42Id);
+  const added=native.filter(c=>c.fieldExtra);
+  if(added.length && donor?.jp42?.batch52) return same || added.find(c=>c.name.endsWith('_Pondering')) || added.find(c=>c.name.endsWith('_Move_Ing')) || added[0];
+  if(added.length) return same || added.find(c=>c.name.endsWith("NonWeapon_Walk_Ing")) || added[0];
+  const initial=(donor?.jp42?.trial46 && native.find(c=>/_(Solicit|Fishing)$/.test(c.name))) ||
+    native.find(c=>(donor?.jp42?.group==="G10"? /_Appear$/ : /_Move_Ing$/).test(c.name)) ||
+    native.find(c=>/_Walk_Ing$/.test(c.name)) || native.find(c=>/_Idle$/.test(c.name));
+  if (initial) return same || initial;
   return same || clips.find(c => c.ready && c.name === "Cafe_Walk") || clips.find(c => c.ready)
     || clips.find(c => c.name === "Cafe_Walk") || clips.find(c => c.kind !== "cafe") || null;
 }
 
+const studentIds=['TLIEN0k1zMlHJEtl','EIEUMlYiUChFUZbp'];
+const phoneMotion='c56_69ecb8faf07827c6f7e7e832';
+const fieldDemos=[
+  ['cloth-demo','Field_NPC_CH0173_NonWeapon','_Idle_Polish',7.36],
+  ['weight-demo','Field_NPC_Sumire_Original_NonWeapon','_Run_Ing',.31],
+  ['talk-demo','Field_NPC_Kirara_Original_NonWeapon','_Talking_01',2.36],
+];
+const legPair=['S1JlH9WZ0vb2CpX8~0d5066e3b9','local-9feb928f7de99b4c784e04ce'];
+const demoIds=['local-5e85d7ac59201463b34ba135','KPPmKnFSLyzkGMv7'];
 function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
   const available = actors.filter(a => a.ready);
+  byId("student-demo").hidden=!(available.some(a=>a.id===studentIds[0]) &&
+    available.some(a=>a.id===studentIds[1] && a.jp42?.clips.some(c=>c.id===phoneMotion)));
+  byId("borrow-demo").hidden = !demoIds.every(id=>available.some(a=>a.id===id));
+  byId('travel-demo').hidden=![studentIds[0],'KPPmKnFSLyzkGMv7'].every(id=>available.some(a=>a.id===id));
+  byId('weapon-demo').hidden=!studentIds.every(id=>available.some(a=>a.id===id));
+  byId('leg-demo').hidden=!legPair.every(id=>available.some(a=>a.id===id));
+  for(const [btn,k] of fieldDemos)byId(btn).hidden=!available.some(a=>a.jp42?.source58 && a.jp42.key===k);
+  const demos=byId('studio-examples');
+  const total=demos.querySelectorAll('button:not([hidden])').length;
+  demos.hidden=studioParams.get('examples')!=='1' || !total;
+  byId('example-count').textContent='（'+total+'）';
   const list = byId("allActors").checked ? actors : available;
   for (const menu of [targetMenu, donorMenu]) {
     const menuList = list;
@@ -242,6 +306,7 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
     for (const actor of menuList) {
       const display = title(actor);
       const option = new Option(display + (actor.ready ? "" : " · 未就绪"), actor.id);
+      describeForm(option,actor);
       option.title = actor.sourceName;
       option.dataset.label = display;
       if (actor.primaryClass) option.dataset.actorClass = actor.primaryClass;
@@ -277,9 +342,68 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
   }
   gallery.refresh();
   renderIdentities();
+  renderJp42Tools();
+}
+
+const narrowInfo = matchMedia('(max-width:760px)');
+function refreshInfo() {
+  for (const id of ['binding','motionTitle']) {
+    const el=byId(id), {short,full}=el.dataset;
+    if (full && [short,full].includes(el.textContent)) el.textContent=narrowInfo.matches?short:full;
+  }
+}
+function setInfo(id,full,short,tip='') {
+  const el=byId(id);
+  el.dataset.short=short;
+  el.dataset.full=full;
+  el.textContent=narrowInfo.matches?short:full;
+  el.title=tip||full;
+}
+narrowInfo.addEventListener('change',refreshInfo);
+function jp42Rows(group) { return actors.filter(a => a.ready && a.jp42?.group === group); }
+function renderJp42Tools() {
+  const box=byId("jp42-tools"), picks=byId("form-picks"), note=byId("jp42-note");
+  const current=target?.jp42?.group;
+  const rows = current ? jp42Rows(current) : [];
+  box.hidden=!rows.length || (rows.length===1 && !target?.jp42?.note && current!=="G10");
+  picks.hidden=rows.length<2;
+  picks.replaceChildren(...rows.map(row=>{
+    const button=document.createElement("button");
+    button.type="button";
+    button.dataset.id=row.id;
+    button.setAttribute("aria-pressed",String(row.id===target.id));
+    button.setAttribute("aria-label",title(row));
+    if(row.icon){
+      const img=new Image();
+      img.alt="";img.onerror=()=>img.remove();img.src=row.icon;
+      button.append(img);
+    }
+    button.append(row.jp42.form);
+    button.onclick=()=>{if(row.id!==target?.id)selectForm(row);};
+    return button;
+  }));
+  const floor=byId("tower43");
+  byId("tower43-option").hidden=current!=="G10";
+  note.textContent=previewText(target?.jp42,floor.checked);
+  note.hidden=!note.textContent;
+}
+byId("tower43").onchange=()=>{
+  player?.setGround43(byId("tower43").checked);
+  renderJp42Tools();
+  if(active && player?.session?.target?.jp42?.group==="G10")resetView(false);
+};
+function selectForm(next) {
+  stopStudioVoice();
+  const prior=active && donor?.id===target?.id && donor?.jp42?.group===next.jp42.group
+    && donor.jp42.clips.find(c=>c.id===clip?.jp42Id);
+  const matches=prior?.motion ? next.jp42.clips.filter(c=>c.motion===prior.motion) : [];
+  const same=matches.length===1 && donor.jp42.clips.filter(c=>c.motion===prior.motion).length===1;
+  const preference=same ? playbackState() : {playing:true,time:0};
+  void selectStudio(next.id,next.id,preference,{previousClip:same?{jp42Id:matches[0].id}:null});
 }
 
 const motionCategories = new Map([
+  ["field46", "关卡动作"], ["still46", "关卡姿势"],
   ["daily", "日常与编队"], ["combat", "战斗与移动"], ["ex", "技能与特写"],
   ["victory", "胜利与合演"], ["furniture", "家具互动"], ["minigame", "小游戏"], ["other", "其他动作"],
   ["pending", "仅登记"],
@@ -294,7 +418,90 @@ function victoryFor(option) {
       .some(raw => raw === option.name || raw === option.sourceName));
 }
 
+// Display metadata only. Never infer a source from a generic name like Idle.
+const eventClips69 = {
+  "THpTs5RCYVtlBYP6": [
+    "-ive aLIVE! · 乐队养成",
+    {
+      "NonWeapon_DessertTable": "model",
+      "NonWeapon_Keyboard": "model",
+      "NonWeapon_Idle": "model",
+      "NonWeapon_Stretching": "supplement",
+      "NonWeapon_Study": "model"
+    }
+  ],
+  "DfbdMa9JW58M2R4S": [
+    "-ive aLIVE! · 乐队养成",
+    {
+      "NonWeapon_Bass": "model",
+      "NonWeapon_DessertTable": "model",
+      "NonWeapon_Idle": "model",
+      "NonWeapon_Stretching": "model",
+      "NonWeapon_Study": "model"
+    }
+  ],
+  "N6qWmNfsvdVxcfyo": [
+    "-ive aLIVE! · 乐队养成",
+    {
+      "NonWeapon_DessertTable": "model",
+      "NonWeapon_Guitar": "model",
+      "NonWeapon_Idle": "model",
+      "NonWeapon_Stretching": "model",
+      "NonWeapon_Study": "model"
+    }
+  ],
+  "LQBHDQ5wJFKt3alr": [
+    "她们的小夜曲 · 日奈探索",
+    {
+      "Field_Player_Hina_Original_Cafe_Prop_Field_833_Zone06_Cat_01_End": "supplement",
+      "Field_Player_Hina_Original_Cafe_Prop_Field_833_Zone06_Cat_01_Ing": "supplement",
+      "Field_Cafe_833_common_bookshelf_01_Ing": "supplement",
+      "Field_Player_Hina_Original_Cafe_Prop_Field_833_Zone06_Cat_01_Start": "supplement",
+      "Field_Cafe_833_common_bookshelf_01_End": "supplement",
+      "Field_Cafe_Field_05_piano_01": "supplement",
+      "Field_Cafe_833_common_bookshelf_01_Start": "supplement"
+    }
+  ],
+  "Z6F7qgRMLSY_SHmP": [
+    "她们的小夜曲 · 日奈探索",
+    {
+      "Field_Cafe_field_833_common_table_04_01_Start": "supplement",
+      "Field_Cafe_field_833_common_table_04_01_End": "supplement",
+      "Field_Cafe_field_833_common_table_04_01_Ing": "supplement",
+      "CutIn_833_Zone10_Field01_Op_Field_Player_CH0230_NonWeapon_01": "supplement"
+    }
+  ],
+  "BWeY6QDqG8wxk--F": [
+    "Code: BOX · 千年博览会探索",
+    {
+      "Field_GymBall_End": "supplement",
+      "Field_VendingMachine2": "supplement",
+      "Field_GymBall_Ing": "supplement",
+      "Field_RiosBot": "supplement",
+      "Field_Cabinet": "supplement",
+      "Field_GymBall_Start": "supplement",
+      "Field_Mike": "supplement",
+      "Field_VendingMachine1": "supplement",
+      "Field_SeiaBox_Walk_Ing": "supplement",
+      "Field_SeiaBox_Normal_Stiff": "supplement",
+      "Field_SeiaBox_Normal_Idle": "supplement"
+    }
+  ]
+};
+function motionOrigin(option) {
+  if(!donor || !option) return '';
+  const meta=donor.jp42;
+  if(meta?.batch69 && option.jp42Id) return meta.origin69;
+  const record=eventClips69[donor.id];
+  if(!Array.isArray(record)) return '';
+  const from=record[1][option.kind==='supplemental' ? option.sourceName : option.name];
+  if(from==='model' && option.kind==='embedded') return record[0];
+  if(from==='supplement' && option.sourceKey==='minigame')return record[0];
+  return '';
+}
 function motionCategory({option, binding, victory, original}) {
+  if(motionOrigin(option) && (!donor.jp42?.batch69 || ['janken','racing'].includes(donor.jp42.pack69))) return 'minigame';
+  if(/^(f46|p58)_/.test(option.jp42Id) || option.fieldExtra) return option.label?.includes('（姿势）')?'still46':'field46';
   if (!option.ready && !binding?.scene && !binding?.choices?.length && !victory) return "pending";
   if (option.kind === "supplemental" && option.sourceKey === "minigame") return "minigame";
   if (option.kind === "cafe" || binding?.scene || binding?.choices?.length ||
@@ -378,6 +585,13 @@ function createClipRow({option, victory, binding, scene, label, original, index,
     raw.textContent = original;
     name.append(translation,raw);
   } else name.textContent = original;
+  const origin=motionOrigin(option);
+  if(origin){
+    const source=document.createElement('span');
+    source.className='motion-source';
+    source.textContent=origin;
+    name.append(source);
+  }
   const detail = document.createElement("small");
   const status = victory ? "原班合演 · 可选开始/结束"
     : scene ? (scene.href ? "打开原演 ↗" : scene.id === "tea" ? "打开三席"
@@ -419,6 +633,9 @@ function updateClipSelection() {
   }
   byId("motionSummary").textContent = clip ? clipTitle(clip) : donor ? "选择动作" : "先选择角色";
   byId("motionSummary").title = clip?.descriptionZh || "";
+  const origin=motionOrigin(clip),note=byId('motion-origin');
+  note.textContent=origin;
+  note.hidden=!origin;
 }
 
 function drawClips() {
@@ -466,9 +683,14 @@ function drawClips() {
   const fragment = document.createDocumentFragment();
   const exactIndex = /^#\d+$/.test(query);
   const matchingRows = items => items.filter(({option, original, label, index, victory, skill, binding}) =>
-    exactIndex ? index === query : !query || [option.name, original, label, index, option.sourceName, option.archiveName, option.descriptionZh,
+    exactIndex ? index === query : !query || [option.name, original, label, index, motionOrigin(option), option.sourceName, option.archiveName, option.descriptionZh,
       victory?.label, ...(skill?.aliases || []), ...(binding?.choices || []).map(choice => choice.name)]
       .some(text => String(text || "").toLowerCase().includes(query))).map(createClipRow);
+  const visibleEntries = category ? groups.get(category) || [] : entries;
+  const visibleMatches = visibleEntries.filter(({option, original, label, index, victory, skill, binding}) =>
+    exactIndex ? index === query : !query || [option.name, original, label, index, motionOrigin(option), option.sourceName, option.archiveName, option.descriptionZh,
+      victory?.label, ...(skill?.aliases || []), ...(binding?.choices || []).map(choice => choice.name)]
+      .some(text => String(text || "").toLowerCase().includes(query)));
   if (categorized && !category) {
     for (const [id, items] of categories) {
       const rows = matchingRows(items);
@@ -496,8 +718,9 @@ function drawClips() {
   }
   list.scrollTop = scrollTop;
   const linked = entries.filter(({binding}) => binding?.scene || binding?.choices?.length).length;
-  byId("clipCount").textContent = emptyStudio && !donor ? "" : all.filter(c => c.ready).length + " 可播"
-    + (linked ? " · " + linked + " 互动" : "") + " / " + all.length + " 项";
+  byId("clipCount").textContent = emptyStudio && !donor ? "" : (query || category
+    ? "找到 " + visibleMatches.length + " 项 · 全部 " + all.length + " 项"
+    : all.filter(c => c.ready).length + " 可播" + (linked ? " · " + linked + " 互动" : "") + " / " + all.length + " 项");
   updateClipSelection();
   byId("open-motion-picker").disabled = byId("transport-motion").disabled = !donor;
   renderIdentities();
@@ -539,6 +762,7 @@ function restoreOwnMotion() {
   return perform(preference,false,{keepCamera:true});
 }
 function experimentalStatus(state) {
+  if(state.articulated)return "试借 · 仅身体 19 点，表情与道具未同步";
   const mapped=Number(state.mapped)||0;
   const trial=state.jointOrderMapped
     ? " · 强制借播 · "+jointOrderModeLabel(state.jointOrderBorrowMode)+" · "+state.jointOrderMapped+" 对"
@@ -557,10 +781,18 @@ async function restorePlayable(error) {
   drawClips();
   const restoring = epoch + 1;
   await perform(lastPlayable.playback,false);
-  if (epoch === restoring && active) message('试播加载失败，已回到上一次播放。' + (error.message || String(error)));
+  if (epoch === restoring && active) {
+    if (error.code==='RIG_INCOMPATIBLE') {
+      const note=byId('contact-note');
+      note.hidden=false;
+      note.classList.add('incompatible-rig');
+      note.textContent='这段动作与出镜造型的骨架不兼容，已回到上一次播放。';
+      byId('binding').title=error.message;
+    } else message('试播加载失败，已回到上一次播放。' + (error.message || String(error)));
+  }
   return true;
 }
-async function perform(preference, allowRestore = true, {keepCamera = false} = {}) {
+async function perform(preference, allowRestore = true, {keepCamera = false, inheritedMotion = false} = {}) {
   if (active && lastPlayable) lastPlayable.playback = playbackState();
   const mayRestore = isExperimentalPair(target,donor) || (borrowOptions.extremeBorrow && target?.id !== donor?.id);
   nextPlayback = preference;
@@ -580,6 +812,9 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
   if (equipmentToggle) equipmentToggle.parentElement.hidden = true;
   byId("camera").disabled = true;
   byId("donorHalo").disabled = true;
+  byId("halo-note").hidden = true;
+  byId("contact-note").hidden = true;
+  byId("contact-note").classList.remove("incompatible-rig");
   const bagToggle = byId("hideMotionBags");
   const skirtToggle=byId("seatSkirt");
   if(skirtToggle) skirtToggle.parentElement.hidden=true;
@@ -593,8 +828,8 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
   byId("actorTitle").textContent = title(target);
   const motionName = clip && [...new Set([clipTitle(clip), motionClipSourceName(clip), motionClipIndex(clip)])]
     .filter(Boolean).join(" · ");
-  byId("motionTitle").textContent = clip ? title(donor) + " / " + motionName : "静态模型";
-  byId("motionTitle").title = clip?.name || "";
+  setInfo("motionTitle",clip ? title(donor)+" / "+clipTitle(clip) : "静态模型",
+    clip ? clipTitle(clip) : "静态模型",clip ? title(donor)+" / "+motionName : "");
   byId("binding").textContent = emptyStudio ? "正在加载模型" : "等待素材";
   const missing = !target ? "将模型放入角色库，然后刷新。"
     : !target.ready ? (target.error || "出镜模型未就绪，请加入对应的 GLB 后刷新。")
@@ -645,7 +880,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
     const state = player.inspect();
     if (!state.ready) throw Error("播放器未能建立骨架");
     const modelChanged=framedModel!==state.loadedModel.uuid;
-    const geometry=player.framingAtPose();
+    const geometry=player.trialFrame();
     const hadLarge=largeProp;
     largeProp=Boolean(geometry?.large || (fullVehicle && geometry?.actor));
     byId("frame-options").hidden=!largeProp;
@@ -660,7 +895,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
     // previous pose. Check on selection only so a drag or zoom stays in charge.
     const clipKey=clip ? keyOf(clip) : null;
     const takeChanged=framedDonor!==donor?.id || framedClipKey!==clipKey;
-    const poseOutside = cameraMode==="character" && !largeProp && takeChanged && !player.actorFitsView(geometry?.actor);
+    const poseOutside = cameraMode==="character" && !largeProp && takeChanged && (target?.jp42 || !player.actorFitsView(geometry?.actor));
     const leftSeatView=framedOffsetActor && !geometry?.offsetActor && !manualDirection;
     if(!keepCamera && !largeProp && !isCar && !fullVehicle && (hadLarge || modelChanged || framedMode!==cameraMode || poseOutside || leftSeatView)) {
       const resetDirection=hadLarge || framedMode==="driver" || framedMode==="vehicle-scene" || framedMode===null ||
@@ -674,6 +909,10 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
     framedClipKey=clipKey;
     framedOffsetActor=Boolean(geometry?.offsetActor);
     active = true;
+    studioFitting?.refresh();
+    if (target?.jp42 && window.parent!==window && document.referrer) {
+      window.parent.postMessage({type:"ani002-42-pair",group:target.jp42.group}, new URL(document.referrer).origin);
+    }
     ensemble?.syncSolo();
     if (outfitToggle && state.props?.outfit) {
       outfitToggle.checked = state.props.outfit.alternate;
@@ -687,6 +926,8 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
     scenes.pauseIfOpen();
     byId("donorHalo").disabled = !state.props?.halo?.canBorrow;
     byId("donorHalo").checked = state.props?.halo?.borrowed || false;
+    byId("halo-note").textContent = state.props?.halo?.note || "";
+    byId("halo-note").hidden = !byId("halo-note").textContent;
     if (equipmentToggle && state.props?.guestEquipment?.unused.length) {
       equipmentToggle.checked = state.props.guestEquipment.shown;
       equipmentToggle.parentElement.hidden = false;
@@ -696,8 +937,26 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
       bagToggle.disabled = false;
       bagToggle.parentElement.hidden = false;
     }
+    if(target?.jp42?.source58 && state.mode==='native'){
+      const note=byId('jp42-note');
+      note.textContent=previewText(target.jp42,false,state.clipIndex);
+      note.hidden=!note.textContent;
+    }
     buildPropPicker(state.props?.propVisibility);
+    const placement=state.props?.placement;
+    const note=byId("contact-note");
+    const holdHint=!placement?.differentRig && placement?.source.length && !state.gripContact;
+    note.hidden=!(placement?.differentRig && placement.source.length && !state.gripContact);
+    if(!note.hidden){
+      const hands=placement.wrists.length;
+      note.textContent=(hands===0?"没有可确认的手部挂点。":hands===1?"只匹配到一侧手部。":"已匹配手部，握持位置未校准。")
+        +"部分道具沿用动作来源的位置，悬空时可勾选「隐藏动作道具」。";
+    }
     stage.style.visibility = "";
+    if(holdHint){
+      note.hidden=false;
+      note.textContent="道具沿用动作原位。若手与道具有间隙，可勾选「隐藏动作道具」。";
+    }
     message("");
     const status = byId("binding");
     if (!clip) status.textContent = "静态模型";
@@ -708,9 +967,17 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
       status.textContent = "身体重定向 · " + (Number.isFinite(Number(state.mapped)) ? Number(state.mapped) : 0) + " 处骨骼匹配";
     }
     if (emptyStudio && !state.experimental) status.textContent = "就绪 · " + status.textContent;
+    const wrist=state.props?.wristFollow;
+    // Calibrated contacts follow the clip automatically. Only surface actionable warnings.
+    if (wrist?.enabled && !placement?.differentRig) note.hidden=true;
     const borrowed = state.props?.cloned || [];
-    if (borrowed.length) status.textContent += " · 道具随供体动作";
-    status.title = borrowed.join("、");
+    if (wrist?.enabled) status.textContent += " · 持物适配";
+    else if (borrowed.length) status.textContent += placement?.contact.length ? " · 含握持适配" : " · 道具随来源动作";
+    const short=!clip?'静态模型':target.id===donor.id?'原生动作':
+      state.experimental?(state.jointOrderMapped?'强制借播':state.mapped?'试借 · '+state.mapped+' 骨':'未匹配 · 静姿'):
+      '重定向 · '+(Number(state.mapped)||0)+' 骨';
+    setInfo("binding",status.textContent,short,[status.textContent,...borrowed].join(" · "));
+    byId('studio-examples').open=false;
     transport();
     saveResume({target:target.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, playing:Boolean(state.playing), time:Number(state.time)||0});
     lastPlayable = {target,donor,clip,playback:playbackState()};
@@ -718,6 +985,26 @@ async function perform(preference, allowRestore = true, {keepCamera = false} = {
     if (!state.experimental) emitStudioVoiceIfReady(state);
   } catch (error) {
     if (request !== epoch) return;
+    // Only undo an incompatible inherited donor on target change. Never weaken the rig check.
+    if (allowRestore && error.code==='RIG_INCOMPATIBLE') {
+      if (inheritedMotion && target?.id !== donor?.id && target?.clips?.some(c=>c.ready)) {
+        const expected=epoch+1;
+        donor=target;
+        clip=selectPreferred(target.clips.filter(c=>c.ready),null);
+        fillSelectors(target.id,donor.id);
+        byId('query').value='';
+        drawClips();
+        await perform({playing:preference.playing,time:0},false);
+        if (epoch===expected && active) {
+          const hint=byId('contact-note');
+          hint.hidden=false;
+          hint.classList.add('incompatible-rig');
+          hint.textContent='上一造型的动作与当前骨架不兼容，已切换到本人的动作。';
+        }
+        return;
+      }
+      if (await restorePlayable(error)) return;
+    }
     if (allowRestore && mayRestore && await restorePlayable(error)) return;
     byId("binding").textContent = "加载失败";
     message(error.message || String(error));
@@ -756,11 +1043,11 @@ async function studioActor(id) {
   throw Error("读取角色失败，请重试或刷新角色库。");
 }
 
-async function selectStudio(targetId, donorId, preference, {previousClip = null, random = false} = {}) {
+async function selectStudio(targetId, donorId, preference, {previousClip = null, random = false, inheritedMotion = false} = {}) {
   ensemble?.cancelMount();
   ensemble?.controlSolo();
   const request = ++epoch;
-  const resume = () => selectStudio(targetId,donorId,preference,{previousClip,random});
+  const resume = () => selectStudio(targetId,donorId,preference,{previousClip,random,inheritedMotion});
   checkingStudioActor = true;
   clearPropPicker();
   if (active && lastPlayable) lastPlayable.playback = playbackState();
@@ -812,7 +1099,7 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
     clip = selectPreferred(donor.clips.filter(c => c.ready), previousClip || savedClip);
     drawClips();
     checkingStudioActor = false;
-    await perform(preference);
+    await perform(preference,true,{inheritedMotion});
   } catch (error) {
     if (request !== epoch) return;
     checkingStudioActor = false;
@@ -858,7 +1145,9 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
     if (!response.ok) throw Error("读取角色库失败");
     const data = await response.json();
     if (serial !== refreshSerial) return;
-    actors = data.actors.map(a => ({...a, ready:a.available}));
+    actors = data.actors.map(a => {
+      return {...a, ready:a.available};
+    });
     victoryGroups = data.victoryGroups || [];
     rejectedStudioActors.clear();
     registerStudioScenes(data);
@@ -873,13 +1162,30 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
       return;
     }
     if (selectionBeforeRefresh !== epoch) return;
-    fillSelectors(hadTarget,hadDonor);
+    const requestedGroup = !jp42InitialConsumed && studioParams.get("jp42");
+    const requested = requestedGroup && actors.find(a=>a.ready && a.jp42?.group===requestedGroup);
+    jp42InitialConsumed = jp42InitialConsumed || Boolean(requestedGroup);
+    const missing = (id,record) => {
+      if (!record && !String(id||"").startsWith("jp42_")) return false;
+      const a=actors.find(x=>x.id===id && x.ready)?.jp42;
+      return !a || !record || ["group","key","revision"].some(k=>record[k]!==a[k]);
+    };
+    const unavailable = missing(saved.target,saved.jp42)||missing(saved.donor,saved.jp42Source);
+    const effectiveTarget = hadTarget || requested?.id;
+    const effectiveDonor = hadDonor || requested?.id;
+    fillSelectors(effectiveTarget,effectiveDonor,{keepLoaded:unavailable});
+    if (unavailable || (requestedGroup && !requested && !hadTarget)) {
+      if (initial) reportStudioStartup("ready");
+      byId("binding").textContent = "试装包未就绪";
+      message("造型缺包或版本有变化。已保留上次选择，可装回原包后再试。", false);
+      return;
+    }
     if (initial) reportStudioStartup("ready");
-    if (hadTarget && targetMenu.value && actors.some(actor => actor.id === targetMenu.value && actor.ready)) {
+    if (effectiveTarget && targetMenu.value && actors.some(actor => actor.id === targetMenu.value && actor.ready)) {
       const from = actors.find(actor => actor.id === donorMenu.value && actor.ready);
       const into = actors.find(actor => actor.id === targetMenu.value);
       const chosenDonor = from && (borrowOptions.extremeBorrow || !isExperimentalPair(into,from)) ? from.id : targetMenu.value;
-      const samePair = targetMenu.value === hadTarget && chosenDonor === (hadDonor || hadTarget);
+      const samePair = targetMenu.value === effectiveTarget && chosenDonor === (effectiveDonor || effectiveTarget);
       await selectStudio(targetMenu.value, chosenDonor, samePair ? preference : {playing: false, time: 0},
         {previousClip: samePair ? previousClip : null});
     } else waitingForActor();
@@ -938,10 +1244,11 @@ targetMenu.addEventListener("change", () => {
     const id = targetMenu.value;
     if (id && (!active || id !== target?.id)) {
       const selected = actors.find(actor => actor.id === id);
+      if(selected?.jp42) return selectForm(selected);
       const source = actors.find(actor => actor.id === donorMenu.value);
       const donorId = source && (borrowOptions.extremeBorrow || !isExperimentalPair(selected,source)) ? source.id : id;
       saveResume({target:id,donor:donorId});
-      selectStudio(id,donorId,preference,{previousClip:clip});
+      selectStudio(id,donorId,preference,{previousClip:clip,inheritedMotion:donorId!==id});
     }
     return;
   }
@@ -1027,7 +1334,58 @@ outfitToggle?.addEventListener("change", () => {
   else alternateOutfitActors.delete(target.id);
   player.setAlternateOutfit(outfitToggle.checked);
 });
-byId("donorHalo").addEventListener("change", event => player.setDonorHalo(event.target.checked));
+async function demo59(button,t,d,item,time){
+  button.disabled=true;
+  try{
+    await selectStudio(t,d,{playing:false,time},{previousClip:item});
+    if(active && target?.id===t && donor?.id===d){
+      for(const el of [byId('donorHalo'),propToggle])if(!el.disabled && el.checked)el.click();
+      resetView(true);
+      if(t===d && target.jp42?.key==='Field_NPC_CH0173_NonWeapon'){
+        stage.cameraOrbit='72deg 79deg auto';stage.jumpCameraToGoal();
+      }
+      if(innerWidth<780)stage.scrollIntoView({block:'center'});
+    }
+  }finally{button.disabled=false}
+}
+byId('travel-demo').onclick=e=>demo59(e.currentTarget,studentIds[0],'KPPmKnFSLyzkGMv7',{kind:'embedded',index:2,name:'Cafe_Walk'},.58);
+byId('weapon-demo').onclick=e=>demo59(e.currentTarget,studentIds[1],studentIds[0],{kind:'embedded',index:11,name:'Normal_Attack_End'},.19);
+byId('leg-demo').onclick=e=>demo59(e.currentTarget,...legPair,{kind:'embedded',index:8,name:'Cafe_Walk'},.43);
+for(const [btn,k,suffix,t] of fieldDemos)byId(btn).onclick=e=>{
+  const a=actors.find(r=>r.ready && r.jp42?.source58 && r.jp42.key===k);
+  const item=a?.jp42.clips.find(c=>c.name.endsWith(suffix));
+  if(item)return demo59(e.currentTarget,a.id,a.id,{jp42Id:item.id},t);
+};
+byId("student-demo").onclick=async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  try {
+    await selectStudio(...studentIds,{playing:false,time:2.10},{previousClip:{jp42Id:phoneMotion}});
+    if(active && target?.id===studentIds[0])resetView(true);
+    if(active && target?.id===studentIds[0] && donor?.id===studentIds[1] && clip?.jp42Id===phoneMotion){
+      for(const el of [byId("donorHalo"),propToggle]) if(!el.disabled && el.checked)el.click();
+      if(innerWidth<780)stage.scrollIntoView({block:"center"});
+    }
+  } finally {button.disabled=false;}
+};
+byId("borrow-demo").onclick=async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  try {
+    await selectStudio(...demoIds,{playing:false,time:1.22},{previousClip:{name:"Cafe_Walk"}});
+    const toggle=byId("donorHalo");
+    if(active && target?.id===demoIds[0] && donor?.id===demoIds[1] && clip?.name==="Cafe_Walk" && !toggle.disabled && !toggle.checked)toggle.click();
+    if(active && target?.id===demoIds[0] && innerWidth<780)stage.scrollIntoView({block:"center"});
+  } finally {button.disabled=false;}
+};
+byId("donorHalo").addEventListener("change", event => {
+  player.setDonorHalo(event.target.checked);
+  if (!manualDirection && framedMode==="character" && !largeProp &&
+      !ensemble?.controlled() && player.session?.props.calibratedHalo) {
+    const geometry=player.framingAtPose();
+    if (!player.actorFitsView(geometry?.actor)) resetView(false,geometry);
+  }
+});
 equipmentToggle?.addEventListener("change", () => player.showUnusedEquipment(equipmentToggle.checked));
 byId("hideMotionBags")?.addEventListener("change", event => player.setMotionBagsHidden(event.target.checked));
 function changeProp(event) {
@@ -1131,6 +1489,7 @@ let previewIframe = null, previewReady = false, previewResume = false, previewOr
 let previewOpener = null;
 function openPreviewUrl(url, title = "EX 演出试行") {
   byId("previewTitle").textContent=title;
+  byId("fitting-limit").hidden=!String(url).startsWith('/fitting.html?');
   if(!previewDialog.open)previewOpener=document.activeElement;
   scenes.discardHidden();
   stopStudioVoice();
@@ -1167,8 +1526,8 @@ window.addEventListener("message", event => {
 previewDialog?.addEventListener("close", () => {
   ensemble?.setVisible(hubVisible);
   previewIframe?.contentWindow?.postMessage({type:"r12-scene-visibility",visible:false}, previewOrigin);
-  if (!previewReady) { previewIframe?.remove(); previewIframe = null; previewReady = false; }
-  if (previewResume && active) player.play();
+  if (!previewReady || previewIframe?.src.startsWith(location.origin+"/fitting.html")) { previewIframe?.remove(); previewIframe = null; previewReady = false; }
+  if (previewResume && active) { if (hubVisible) player.play(); else hubResume = true; }
   previewResume = false;
   if(previewOpener?.isConnected)previewOpener.focus({preventScroll:true});
   else stage.focus?.();
@@ -1179,7 +1538,7 @@ window.addEventListener("ba-furniture-open", () => {
   previewDialog.close();
   previewIframe?.remove(); previewIframe = null; previewReady = false;
 });
-window.addEventListener("pagehide", () => saveResume({target:target?.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, ...playbackState()}));
+window.addEventListener("pagehide", () => active && !checkingStudioActor && saveResume({target:target?.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, ...playbackState()}));
 let framedMode=null, framedModel=null, framedDonor=null, framedClipKey=null;
 let largeProp=false,framingChoice="actor",framedOffsetActor=false;
 let manualDirection=false;
@@ -1202,6 +1561,7 @@ function frameActiveVehicle(mode) {
   else frameVehicle(stage,root,-55);
 }
 function resetView(resetDirection=true,geometry) {
+  if(!geometry && target?.jp42) geometry=player.trialFrame();
   if(resetDirection) manualDirection=false;
   if (!player.frameCharacter({resetDirection,geometry})) defaultView(resetDirection);
 }
@@ -1224,6 +1584,22 @@ byId("camera").addEventListener("click",()=>{
 
 await customElements.whenDefined("model-viewer");
 player = new MotionPlayer(stage);
+studioFitting=createFittingPanel({
+  host:byId('fitting-host'),mobileAnchor:byId('compact-fitting'),scene:'动作室',
+  current:()=>{
+    const session=player.session;
+    if(!active||!target?.id||!session||ensemble?.controlled())return null;
+    return {id:target.id,key:target.id,label:title(target),root:session.destination.scene.model,clip:session.clip,clipLabel:clip && clipTitle(clip)};
+  },
+  busy:()=>exporting||checkingStudioActor||!modelLoading.hidden,
+  changed:()=>{player.session?.destination.scene.queueRender();renderIdentities()},
+  openPreview:(url,label)=>{
+    openPreviewUrl(url,label);
+    byId('fitting-limit').textContent=url.includes('actor=')?'仅本场 · 不存档、不写入 GLB':'示例预览 · 不应用';
+    return {dialog:previewDialog,iframe:previewIframe};
+  }
+});
+player.onAfterPose=()=>studioFitting.tick();
 const lightPanel=byId("studio-lighting");
 let lightOpened=false;
 // Reset the relative adjustments before the direction reset notifies subscribers.
@@ -1288,6 +1664,8 @@ if (emptyStudio) {
   message("正在读取角色库…",true);
   reportStudioStartup("loading");
   await refreshStudio({initial:true});
+  if(studioParams.get('examples')==='1' && studioParams.get('demo')==='students' && !active && !readResume().target && !byId('student-demo').hidden)
+    byId('student-demo').click();
   if (studioDemo) {
     await selectStudio(studioDemo.actor,studioDemo.donor,{playing:!studioDemo.group,time:.35});
     if (studioDemo.group && active) {

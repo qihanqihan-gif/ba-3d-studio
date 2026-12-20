@@ -158,7 +158,16 @@ export async function createRoomVictory({world,definition,loadModel,seatModels={
       for(const {player} of cast)player.stop();
       sample(0);
     }
-    return {victory:true,footprint,duration,dispose,sample,replaceSeat,reset,
+    // Distinct seat instances can share a character and the same original animation.
+    // These keys never enter victoryCast or a saved layout.
+    const fittingKeys=cast.map(()=>Symbol('victory-seat'));
+    function fittingTarget(index){
+      const {model,child,row,replacement}=cast[index];
+      return {key:fittingKeys[index],id:model?.id.replace(/^r11:/,'')??row.stableId,
+        root:replacement?.root??child.model,label:'第 '+(index+1)+' 席 · '+(model?.name??row.label),
+        clip:tracks[index]?.clip??''};
+    }
+    return {victory:true,footprint,duration,dispose,sample,replaceSeat,reset,fittingKeys,fittingTarget,
       inspect:()=>({mode:'joint-victory',duration,localTime,tracks})};
   }catch(error){dispose();throw error;}
 }

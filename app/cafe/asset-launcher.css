@@ -53,3 +53,40 @@
   #asset-launcher :is(button, select) { min-height: 42px; }
   #asset-launcher button.asset-launcher-link { min-height: 40px; }
 }
+
+#asset-launcher summary{cursor:pointer;color:#126759;font-weight:600;padding-block:5px}
+#asset-launcher #field-state{font-size:12px;margin-left:6px}
+#field-problem{overflow-wrap:anywhere;background:#fff3df;color:#804019;border-radius:7px;line-height:1.55;margin-top:6px;padding:8px 10px}
+#field-problem div:first-child{font-weight:650}
+@media(max-width:480px){
+ #asset-launcher section{padding-block:8px}
+ #asset-launcher .asset-launcher-row {flex-wrap:wrap;gap:6px}
+ #asset-launcher .asset-launcher-row>div {min-width:0;flex:1 1 155px}
+ #asset-launcher #field-module>div{flex-basis:100%}
+}
+
+#asset-launcher{width:min(700px,calc(100% - 22px));scrollbar-gutter:stable;overflow-anchor:none}
+#asset-launcher-count{min-height:1.5em}
+#asset-launcher #pack-warning{padding:9px 12px;background:#fff0cf;color:#704211;border-radius:8px;margin-top:8px}
+#pack-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0;align-items:start;min-height:214px}
+.pack-card{border:1px solid #d6e4de;border-radius:10px;overflow:hidden;min-width:0;background:#f9fcfa}
+.pack-card>summary{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 6px;padding:10px;cursor:pointer}
+.pack-card>summary:hover,.pack-card[open]>summary{background:#ebf5f1}
+.pack-name{font-weight:650;font-size:14px}
+.pack-name:before{content:'▸ ';color:#136055}
+.pack-card[open] .pack-name:before{content:'▾ '}
+.pack-meta{grid-column:1/-1;font-size:12px;line-height:1.5;color:#44615a;overflow-wrap:anywhere}
+.pack-badge{padding:2px 7px;border-radius:6px;font-size:12px;color:#12634f;background:#ddf1e8}
+.pack-card:is([data-state=absent],[data-state=disabled],[data-state=experiment]) .pack-badge{color:#4b575f;background:#e6ebee}
+.pack-card:is([data-state=partial],[data-state=invalid]) .pack-badge{background:#fff0c9;color:#813916}
+.pack-body{padding:6px 12px 12px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.pack-body summary,#pack-help>summary{cursor:pointer;color:#146356}
+.pack-body code{font-size:12px;user-select:all}
+#asset-launcher .pack-issue{color:#823d10}
+.pack-download{display:inline-block;margin-top:8px;color:#fff!important;background:#126359;padding:6px 12px;border-radius:7px;text-decoration:none}
+@media(max-width:600px){
+ #asset-launcher-count{min-height:2.9em}
+ #pack-grid{grid-template-columns:1fr;min-height:380px;gap:6px}
+ #asset-launcher{padding:12px;scrollbar-gutter:auto}
+ .pack-card>summary{padding:8px 10px}
+}

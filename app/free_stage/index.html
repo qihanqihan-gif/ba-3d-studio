@@ -65,6 +65,15 @@ html[data-ani-layout=compact] main{grid-template-areas:"bar" "stage" "tools";gri
 #tools .actions {display:grid;grid-template-columns:1fr 1fr}
 #tools .actions :is(button,.file), .add-asset :is(button,.file){padding:6px 3px;font-size:14px}
 #tools .add-asset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#tools .pair-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:9px}
+#tools .pair-tools select{font-weight:600;color:#174c46}
+#tools .pair-tools[hidden]{display:none}
+#fieldShow[hidden],#weaponShow[hidden],#localShow[hidden]{display:none}
+#localShow{width:100%;margin-top:8px;background:#0d665e;color:#fff;font-weight:650}
+#fieldShow{width:100%;margin-top:8px;background:#e4f4ee;color:#08584e;border:1px solid #95c9ba;font-weight:650}
+#tools .pair-tools button{background:#f3f8f6;color:#155f55}
+#tools .pair-loop{font-size:13px;display:flex;align-items:center;margin:6px 0 0;gap:4px}
+#tools #jp42Status{line-height:1.45}
 #tools .add-asset button {background:#edf6f2;color:#135e53;border-color:#aac9bf;font-weight:600}
 #tools .add-asset .file {background:white;color:#155a51;display:grid;place-items:center}
 #cameraStickToggle[aria-pressed=false]{background:#f8faf7;color:#526f67;border-color:#c6d6d1}
@@ -90,19 +99,58 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
 @media(min-width:721px){.object-bar{top:-14px}}
 </style>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
-</head>
+<style>
+#quickStage,#quickDetail:empty {display:none}
+#captureActions.stage-export-toolbar{margin:0!important;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}
+#captureActions [role=status]{grid-column:1/-1;font-size:12px;overflow-wrap:anywhere}
+#captureActions [role=status]:empty{display:none}
+#stageCapture .hint{margin:4px 0 0;font-size:12px}
+@media (max-width:720px){
+  body[data-mode=edit] #quickStage:not([hidden]){display:flex;align-items:center;gap:6px;margin:1px 0 5px}
+  body[data-mode=edit] footer:has(#quickStage:not([hidden])) .helpEdit{display:none}
+  #quickActor{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  #quickHome,#quickFitting{flex:none}
+  body[data-tools=open] #quickFitting{display:none}
+  #quickDetail{margin:0}
+  body:not([data-mode=edit]) #quickDetail{display:none}
+  footer:has(#quickDetail:not(:empty)){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:6px}
+  #quickStage,#quickDetail .fit-result{grid-column:1/-1}
+  footer #quickDetail{grid-column:1;min-width:0}
+  #quickDetail .fit-detail{padding:0 1px}
+  body[data-stage-empty=yes]:not([data-tools=open]) #toolsToggle{background:var(--brand);color:white}
+  @media(max-width:420px){.modes button,#toolsToggle,#sceneSaves{padding-inline:6px}}
+  #quickStage button{font-size:13px;color:#0c5d53;background:#eff7f4}
+}
+#packAlert:not([hidden]){position:absolute;z-index:15;top:12px;left:12px;right:12px;margin:auto;max-width:560px;background:#fff8e7;border:1px solid #d8aa5c;padding:12px 14px;border-radius:12px;line-height:1.5;color:#603509;box-shadow:0 4px 20px #1b2c3133;overflow-wrap:anywhere;pointer-events:auto}
+#packAlert .pack-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#packAlert #statusCheckPack{background:#126459;color:white}
+#compareVariants{margin-top:9px}
+#sceneSavesStatusCheckPack{margin:4px 0 10px}
+</style></head>
 <body data-mode="edit"><main><header><a id="returnStudio" href="/stages#studio" target="_blank" rel="noopener">角色动作室 ↗</a><h1>自由舞台</h1><div class="modes" role="group" aria-label="操作模式"><button id="edit" aria-pressed="true">摆放</button><button id="roam" aria-pressed="false">漫游</button></div><button id="sceneSaves" type="button" disabled>存档</button><button id="toolsToggle" aria-controls="tools" aria-expanded="false">工具</button></header>
-<section class="stage"><div id="view"><p id="stageGraphics" role="status" hidden></p><div id="stick" hidden aria-label="镜头移动摇杆"><span id="knob" aria-hidden="true"></span></div></div>
-<footer><span class="helpEdit helpMouse">选中后可拖动轴手柄 · WASD 平移 · 左键环绕 · 滚轮缩放</span><span class="helpEdit helpTouch">轻点选中后可拖动轴手柄 · 单指环绕 · 双指平移或缩放</span><span class="helpMove">拖动画面即可移动所选对象</span><span class="helpRoam">WASD 或摇杆平移 · 拖动画面转向 · 滚轮缩放</span> <button id="cameraStickToggle" type="button" aria-controls="stick" aria-pressed="false">镜头摇杆</button></footer></section>
+<section class="stage"><div id="view"><div id="packAlert" role="alert" hidden><div id="packMessage"></div><div class="pack-actions"><button id="statusCheckPack" type="button" hidden>去素材库检查</button><button type="button" id="closePackAlert">知道了</button></div></div><p id="stageGraphics" role="status" hidden></p><div id="stick" hidden aria-label="镜头移动摇杆"><span id="knob" aria-hidden="true"></span></div></div>
+<footer><div id="quickStage" hidden>
+<button type="button" id="quickActor" aria-controls="tools"></button>
+<button type="button" id="quickFitting" hidden aria-haspopup="dialog">换身试穿</button><button type="button" id="quickHome">全景</button></div><div id="quickDetail" class="fit-panel" aria-live="polite"></div><span class="helpEdit helpMouse">选中后可拖动轴手柄 · WASD 平移 · 左键环绕 · 滚轮缩放</span><span class="helpEdit helpTouch">轻点选中后可拖动轴手柄 · 单指环绕 · 双指平移或缩放</span><span class="helpMove">拖动画面即可移动所选对象</span><span class="helpRoam">WASD 或摇杆平移 · 拖动画面转向 · 滚轮缩放</span> <button id="cameraStickToggle" type="button" aria-controls="stick" aria-pressed="false">镜头摇杆</button></footer></section>
 <aside class="panel" id="tools" aria-label="舞台工具">
 <div class="object-bar">
   <label for="objects" id="currentObject">当前对象</label>
   <select id="objects" aria-label="当前对象" disabled></select>
 </div>
-<div class="add-asset"><button id="openLibrary" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 角色</button><button id="openFurniture" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 家具</button><select id="assetChoices" hidden aria-hidden="true"></select><select id="furnitureChoices" hidden aria-hidden="true"></select><label class="file">导入 GLB<input id="files" type="file" multiple accept=".glb"></label></div>
+<div class="add-asset"><button id="openLibrary" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 角色</button><button id="openFurniture" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 家具</button><select id="assetChoices" hidden aria-hidden="true"></select><select id="furnitureChoices" hidden aria-hidden="true"></select><label class="file" title="只加入当前自由舞台；不会写入持久素材库">临时导入（本场）<input id="files" type="file" multiple accept=".glb"></label></div>
+<div id="fittingStage" hidden aria-live="polite"></div>
+<details id="compareVariants" hidden><summary>同组造型对照</summary><div class="pair-tools"><select id="jp42Group" aria-label="对照造型"></select><button id="jp42Demo" type="button" disabled title="替换舞台上的对象。已有对象时会先确认。">并排对照</button></div></details><label class="pair-loop"><input type="checkbox" id="jp42Loop"> 循环全场</label>
+<div id="tower43-option" hidden><label class="pair-loop"><input type="checkbox" id="tower43" checked> 模拟地面遮挡</label></div>
+<button type="button" id="originalShow" hidden>关卡四人 · 两位胡桃、堇和绮罗罗</button>
+<button type="button" id="localShow" hidden>对照走路 · 明日奈和材料开发部部员</button>
+<button type="button" id="weaponShow" hidden>对照持枪与收枪 · 雪乃和头盔团</button>
+<button type="button" id="fieldShow" hidden>试演关卡小队 · 5 个造型</button>
+<p id="material43" class="hint" hidden></p>
+<p class="hint" id="jp42Status" role="status" hidden></p>
 <p class="hint" id="furnitureHint">家具用于布景，入席演出请去咖啡厅。</p>
 <label class="toolcheck"><input id="autoArrange" type="checkbox" checked>从图鉴添加或批量导入时自动排开</label>
 <label for="clipPicker">当前对象动作</label><select id="clip" hidden disabled></select><button id="clipPicker" type="button" disabled>选择模型自带动作</button>
+<div id="stageCapture" hidden><div id="captureActions"></div><p class="hint">全场画面含换身。短片无声，最长 20 秒。换身不写入存档或 GLB。</p></div>
 <fieldset id="timeline" disabled><legend class="timeline-heading"><span>全场时间轴</span><small>同步控制所有对象</small></legend><div class="actions"><button id="timelinePlay" type="button">播放全场</button><button id="timelinePause" type="button">暂停全场</button><button id="timelineRestart" type="button">重播全场</button></div><input id="timelineRange" type="range" min="0" max="0" step="0.01" value="0" aria-label="统一时间轴"><output id="timelineTime">0.00 / 0.00 s</output><label><span id="timelineDelayLabel">当前对象起播延迟（秒）</span><input id="timelineDelay" type="number" min="0" max="3600" step="0.05" value="0"></label><p class="hint">等待时显示首帧，动作结束后保持尾帧。</p></fieldset>
 <div class="actions"><button id="focus" disabled>对准对象</button><button id="remove" disabled>移出场景</button><button id="home">全景</button><button id="undoPose" disabled>撤销摆位</button></div>
 <label class="toolcheck"><input id="touchMove" type="checkbox">拖动所选对象</label><details class="precision-tools"><summary>精确摆位</summary><fieldset id="transform" disabled><div class="fields"><label>X（米）<input id="tx" type="number" step="0.1"></label><label>Y（米）<input id="ty" type="number" step="0.1"></label><label>Z（米）<input id="tz" type="number" step="0.1"></label><label>俯仰（°）<input id="pitch" type="number" step="5"></label><label>转向（°）<input id="yaw" type="number" step="5"></label><label>侧倾（°）<input id="roll" type="number" step="5"></label><label title="以 X 轴倍率为基准，保持各轴比例">等比缩放<input id="scale" type="number" step="0.1" min="0.001"></label><label>X 轴缩放<input id="scaleX" type="number" step="0.1" min="0.001"></label><label>Y 轴缩放<input id="scaleY" type="number" step="0.1" min="0.001"></label><label>Z 轴缩放<input id="scaleZ" type="number" step="0.1" min="0.001"></label></div></fieldset></details>
@@ -113,7 +161,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
 <button type="button" id="boneFocus" disabled>对准当前骨骼</button>
 <p class="hint">显示舞台坐标。暂停后对准，滚轮可拉近查看。</p></details>
 <details><summary>舞台设置</summary><label class="toolcheck"><input id="grid" type="checkbox" checked>参考网格</label><label>漫游速度<select id="walkSpeed"><option value="0.5">慢</option><option selected value="1">标准</option><option value="2">快</option></select></label></details><div id="status" role="status">正在打开自由舞台…</div></aside></main>
-<dialog id="sceneSavesDialog" class="save-dialog" aria-labelledby="sceneSavesTitle"><div class="pickerHead"><h2 id="sceneSavesTitle">自由舞台存档</h2><button type="button" id="closeSceneSaves">关闭</button></div><p id="currentSceneSave" class="hint">当前 · 未命名舞台</p><p id="sceneSavesStatus" class="hint" role="status"></p><p class="hint">存档只记录场景、镜头和对象引用。本机 GLB 仍需在打开时重新选择。</p><h3>打开存档</h3><div id="sceneSavesList" class="save-list" role="list"><span class="hint">正在读取存档…</span></div><label>新存档名称<input id="sceneSaveName" maxlength="60" placeholder="例如：舞台全景"></label><div class="save-actions"><button type="button" id="updateNamedScene" disabled>保存</button><button type="button" id="saveNamedScene">另存为</button></div></dialog>
+<dialog id="sceneSavesDialog" class="save-dialog" aria-labelledby="sceneSavesTitle"><div class="pickerHead"><h2 id="sceneSavesTitle">自由舞台存档</h2><button type="button" id="closeSceneSaves">关闭</button></div><p id="currentSceneSave" class="hint">当前 · 未命名舞台</p><p id="sceneSaveAppearance" class="hint" style="color:#804510;background:#fff4db;padding:.5em .7em;border-radius:6px" hidden>试穿外观仅本场可见。读档后演员会穿回原套。</p><p id="sceneSavesStatus" class="hint" role="status"></p><button type="button" id="sceneSavesStatusCheckPack" hidden>去素材库检查</button><p class="hint">存档只记录场景、镜头和对象引用。本机 GLB 仍需在打开时重新选择。</p><h3>打开存档</h3><div id="sceneSavesList" class="save-list" role="list"><span class="hint">正在读取存档…</span></div><label>新存档名称<input id="sceneSaveName" maxlength="60" placeholder="例如：舞台全景"></label><div class="save-actions"><button type="button" id="updateNamedScene" disabled>保存</button><button type="button" id="saveNamedScene">另存为</button></div></dialog>
 <script type="module">
 import('/free-stage/stage.js').catch(error=>{
   const message=error.name==='StageGraphicsUnavailable'

@@ -22,6 +22,7 @@
     <button type="button" id="identity-donor" aria-haspopup="dialog" disabled><span>动作来源</span><strong>本人</strong></button>
     <span class="identity-voice" title="启用角色语音时，使用出镜造型匹配的台词">发声：<strong id="identity-voice">—</strong></span>
   </div>
+  <div id="compact-fitting"></div>
   <div class="workspace">
     <section class="preview" aria-label="实时预览">
       <div class="studio-stage-toolbar" role="group" aria-label="舞台工具">
@@ -30,7 +31,7 @@
         <button type="button" id="studio-watch" aria-pressed="false" aria-controls="studio-controls">观赏模式</button>
       </div>
       <div class="scene">
-        <div class="scene-title"><span>出镜</span><strong id="actorTitle">—</strong></div>
+        <div class="scene-title"><span>出镜</span><strong id="actorTitle">—</strong><small id="actorAppearance" hidden></small></div>
         <model-viewer id="stage" camera-controls touch-action="none" interaction-prompt="none" loading="eager"
           shadow-intensity="0" exposure="0.9" environment-image="neutral" camera-orbit="0deg 83deg auto"
           alt="出镜角色的实时三维模型。触屏单指旋转、双指缩放，鼠标拖动旋转并滚轮缩放"></model-viewer>
@@ -59,6 +60,7 @@
           <button type="button" id="studio-export-open" popovertarget="studio-exports">导出 <span aria-hidden="true">▾</span></button>
         </div>
         <div id="studio-exports" popover tabindex="-1" aria-label="录制与导出">
+          <p id="fit-export-note" hidden>保存 PNG 或录制短片可保留换身画面。导出动画 GLB 需先恢复原套。</p>
           <div id="stage-export-toolbar" class="stage-export-toolbar" aria-label="导出工具">
             <button id="exportModel" type="button" disabled title="保存出镜角色与当前动作，可在 Blender 中打开">导出模型＋动作</button>
           </div>
@@ -73,6 +75,7 @@
         <button id="open-motion-picker" type="button" aria-haspopup="dialog" aria-controls="motion-picker" aria-expanded="false" disabled>
           <strong id="motionSummary">先选择角色</strong><span>换动作 ▾</span>
         </button>
+        <small id="motion-origin" hidden></small>
         <button id="studio-own-motion" type="button" hidden>本人动作</button>
         <details id="motionExtras" hidden><summary>此动作来源的其他演出</summary><div id="groupPreviews" hidden></div></details>
       </section>
@@ -86,16 +89,15 @@
         <summary class="selection-summary"><span><strong>选角</strong><small>出镜角色与动作来源</small></span></summary>
         <div class="section-heading"><h2>选角</h2><label class="scope"><input id="allActors" type="checkbox">含未入库造型</label></div>
         <label class="selector" for="target">出镜角色<select id="target" disabled></select></label>
-        <div class="studio-actions" id="studioActions" hidden>
-          <button id="randomActor" type="button" disabled hidden>随机选一人</button>
-          <button id="retryActor" type="button" hidden>重试加载</button>
-        </div>
         <label class="selector" for="donor">动作来自<select id="donor" disabled></select></label>
-        <label class="scope"><input id="donorHalo" type="checkbox" disabled>使用动作角色的光环</label>
+        <div id="fitting-host"></div>
+        <label class="scope"><input id="donorHalo" type="checkbox" disabled aria-describedby="halo-note">使用动作角色的光环</label>
+        <small id="halo-note" hidden></small>
         <label class="scope" hidden><input id="alternateOutfit" type="checkbox">使用出镜角色的另一套装束</label>
         <label class="scope" hidden><input id="hideMotionBags" type="checkbox" disabled>隐藏动作箱包</label>
         <label class="scope" hidden title="取消勾选后跟随动作原有显隐。原始素材保持不变。"><input id="hideMotionProps" type="checkbox" disabled>隐藏动作道具</label>
         <small id="motion-prop-note" hidden>隐藏会影响导出画面。如需保留道具，请先恢复默认。</small>
+        <small id="contact-note" hidden></small>
         <details id="motion-prop-picker" hidden>
           <summary id="motion-prop-count">分组隐藏</summary>
           <div id="motion-prop-choices"></div>
@@ -103,6 +105,28 @@
         </details>
         <label class="scope" hidden><input id="showUnusedEquipment" type="checkbox">显示供体的未驱动装备</label>
           <label class="scope" hidden><input id="seatSkirt" type="checkbox" checked>坐姿裙摆修正</label>
+        <div id="jp42-tools" class="jp42-tools" hidden>
+          <div class="form-picks" id="form-picks" role="group" aria-label="同款造型"></div>
+          <div style="grid-column:1/-1" id="tower43-option" hidden><label style="font-size:13px;cursor:pointer"><input type="checkbox" id="tower43" checked> 模拟地面遮挡</label></div>
+          <small id="jp42-note">候选动作包仅在本轮隔离副本中使用。</small>
+        </div>
+        <div class="studio-actions" id="studioActions" hidden>
+          <button id="randomActor" type="button" disabled hidden>随机选一人</button>
+          <button id="retryActor" type="button" hidden>重试加载</button>
+        </div>
+      </details>
+      <details id="studio-examples" hidden>
+        <summary>试演示例 <span id="example-count"></span></summary>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0" aria-label="试演示例" role="group">
+          <button type="button" id="student-demo" hidden>优香看手机</button>
+          <button type="button" id="travel-demo" hidden>优香提包</button>
+          <button type="button" id="weapon-demo" hidden>明日奈收枪</button>
+          <button type="button" id="leg-demo" hidden>纱织借琴音走路</button>
+          <button type="button" id="cloth-demo" hidden>胡桃擦拭</button>
+          <button type="button" id="weight-demo" hidden>堇持哑铃跑步</button>
+          <button type="button" id="talk-demo" hidden>绮罗罗说话</button>
+          <button type="button" id="borrow-demo" hidden>火神炮借光环</button>
+        </div>
       </details>
       <details id="studio-lighting" class="interactions studio-lighting">
         <summary>打光 <span id="light-status">默认材质</span></summary>
@@ -171,7 +195,7 @@
     <form method="dialog"><button>关闭</button></form>
   </header>
   <div class="motion-filters">
-    <input type="search" id="query" placeholder="搜索中文名、原名或 #编号" aria-label="搜索中文名、原动作名或编号" autocomplete="off" aria-controls="clips">
+    <input type="search" id="query" placeholder="搜索动作、活动或 #编号" aria-label="搜索中文名、原动作名、来源活动或编号" autocomplete="off" aria-controls="clips">
   </div>
   <div id="motionCategory" class="picker-categories" role="group" aria-label="动作类别" hidden></div>
   <div id="clips" class="clip-list" tabindex="0" role="region" aria-label="供体动作列表"></div>
@@ -190,7 +214,7 @@
   <div id="sceneFrame"></div>
 </dialog>
 <dialog id="previewDialog" aria-labelledby="previewTitle">
-  <header><h2 id="previewTitle">EX 演出试行</h2><button type="button" id="closePreview">关闭</button></header>
+  <header><h2 id="previewTitle">EX 演出试行</h2><span id="fitting-limit" hidden>仅本场 · 不存档、不写入 GLB</span><button type="button" id="closePreview">关闭</button></header>
   <div id="previewFrame"></div>
 </dialog>
 <script type="module" src="/ui.js"></script>

@@ -354,7 +354,7 @@ class Performances:
                     missing = [] if device and self.file(root, LIBRARY["rel"](root, "performance", str(device))) else [str(device or "deviceModel")]
                     singles.append({"label": link.get("label") or link.get("id"), "kind": link.get("kind"),
                                     "missing": missing})
-            for row in self.definition(root, "索引/角色目录.json").get("entries", []):
+            for row in self.definition(root, "索引/角色目录.json" if (root/"索引/角色目录.json").exists() else "角色目录.json").get("entries", []):
                 if not isinstance(row, dict):
                     continue
                 relative = row.get("relativePath")

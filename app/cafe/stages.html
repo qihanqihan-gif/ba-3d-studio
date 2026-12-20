@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>BA 3D 动作与咖啡厅工作台（BA 3D Studio）</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/asset-launcher.css">
+<title>BA 3D Studio · 素材工作台 · 0.4.0</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/asset-launcher.css">
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#f1f3ef;color:#203c3a;font:14px/1.4 "Microsoft YaHei UI",sans-serif}
 header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:4px clamp(6px,3vw,46px);background:#fffefa;border-bottom:1px solid #cbd8d0}
@@ -20,7 +20,8 @@ main{min-height:0;flex:1}iframe{border:0;width:100%;height:100%;display:block}[h
 .first-run li{margin:4px 0}
 .first-run a,.first-run button{color:#125c53;font:inherit}
 .first-run button{cursor:pointer;background:#edf6f1;border:1px solid #a8c7ba;padding:5px 10px;border-radius:6px;margin-right:10px}
-@media(max-width:370px){header strong{display:none}header{grid-template-columns:minmax(0,1fr) auto}header nav{justify-content:flex-start}}
+@media(max-width:565px){header strong span{display:none}}
+@media(max-width:400px){header strong{display:none}header{grid-template-columns:minmax(0,1fr) auto}header nav{justify-content:flex-start}}
 .opening-panel{display:flex;align-items:center;gap:8px;padding:6px 14px}
 .opening-panel button{min-height:36px;padding:6px 11px;border:1px solid #b3c6bd;border-radius:7px;background:#fffefa;color:#184d47;font:inherit;cursor:pointer}
 html[data-ani-layout=compact] header{padding-inline: max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right));gap:4px}
@@ -28,6 +29,8 @@ html[data-ani-layout=compact] nav a{padding-inline:8px}
 @media(max-width:500px){header .shell-tools{gap:3px}.shell-tools a{padding-inline:4px;font-size:13px}html[data-ani-layout=compact] nav a{padding-inline:4px}}
 @media(max-width:375px){header strong,.shell-tools a{font-size:12px}html[data-ani-layout=compact] nav a{padding-inline:3px}}
 html[data-ani-touch=true] body{height:100dvh;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
+.field-addon{margin-top:10px;padding:9px 12px;border-radius:8px;background:#eff6f3;color:#1b4842}
+#addon-state{margin-left:6px;color:#11685d}#addon-warning{color:#893f10}
 </style></head><body data-stage-appearance-page="shell"><script>
 try{new Function('return a?.b');new Function('return a ?? b');}
 catch(error){
@@ -37,15 +40,16 @@ catch(error){
   tooOld.textContent='当前浏览器版本过旧，无法运行本页（需要支持可选链的现代浏览器）。请升级 Chrome（80 以上）、Edge、Firefox，或改用手机自带浏览器。';
   document.body.insertBefore(tooOld,document.body.firstChild);
 }
-</script><header><strong title="BA 3D 动作与咖啡厅工作台">BA 3D Studio</strong><nav aria-label="切换场景">
+</script><header><strong title="换身仅本场有效，存档和 GLB 不含换身">BA 3D Studio <span style="font-size:12px;color:#197267">0.4.0</span></strong><nav aria-label="切换场景">
 <a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="asset-launcher" aria-haspopup="dialog">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
-<details id="first-run-guide" class="first-run"><summary>新手引导 · 3 步开始排演</summary>
+<details id="first-run-guide" class="first-run" hidden><summary>使用指南 · 选角、走动与试穿</summary>
 <ol>
-  <li><strong>试一次动作互换。</strong>在「动作室」选择出镜角色和动作来源。没有安装角色包也能用杏橙、薄荷两只公仔试玩。</li>
-  <li><strong>添加喜欢的角色。</strong>打开「素材库」获取社区模型，或导入本地 GLB、ZIP。</li>
-  <li><strong>排一场演出。</strong>去「咖啡厅」布置房间，或在「自由舞台」让多个对象错开播放。</li>
+  <li><strong>动作室。</strong>点任意造型直接出镜。切换同款造型时，已核对的对应动作会保留播放位置。</li>
+  <li><strong>咖啡厅。</strong>选中演员，在「空闲时怎么做」里设置走动。排演或入席时以当前动作优先。</li>
+  <li><strong>自由舞台。</strong>点「＋ 角色」保留已有摆位，可给每个对象单独选动作。</li>
+  <li><strong>头身互换。</strong>选角时勾选「只看可试穿」，选中演员后点「换身试穿」。应用仅限本场，可录短片，不写入存档或 GLB。</li>
 </ol>
-<p><button id="guide-dismiss" type="button" title="可从素材库重新打开">知道了，不再显示</button><a href="https://hf-mirror.com/datasets/qihanqihan/ba-3d-studio-assets/tree/main/packs" target="_blank" rel="noopener noreferrer">下载整套素材 ↗</a></p>
+<p><button id="guide-dismiss" type="button" title="可从素材库重新打开">知道了，不再显示</button></p>
 </details>
 <div id="opening-panel" class="opening-panel" hidden><span id="opening" role="status"></span><button id="retry-studio" type="button" hidden>重试动作室</button></div>
 <main><iframe id="frame-studio" data-src="/open-studio?empty=1&amp;resolve=1" referrerpolicy="origin" title="空白动作室" hidden></iframe><iframe id="frame-cafe" data-src="/" referrerpolicy="origin" title="咖啡厅" allowfullscreen hidden></iframe><iframe id="frame-free" data-src="/free-stage/" referrerpolicy="origin" title="自由舞台" allowfullscreen hidden></iframe><iframe id="frame-assets" data-src="/resources/" referrerpolicy="origin" title="素材库" hidden></iframe></main>
@@ -55,17 +59,27 @@ catch(error){
     <div><h3>当前素材库</h3><p id="asset-launcher-count">正在读取清单…</p></div>
     <button id="asset-launcher-refresh" type="button" disabled>刷新素材库</button>
   </section>
+  <section id="field-module" aria-labelledby="pack-title">
+    <h3 id="pack-title" tabindex="-1">素材分包</h3>
+    <p id="pack-summary">正在核对分包…</p>
+    <p id="pack-warning" role="alert" hidden></p>
+    <div id="pack-grid" aria-live="polite"></div>
+    <details id="pack-help"><summary>安装说明与检测范围</summary>
+      <p>各卷解压到同一「素材库」目录，保留分包文件夹。不要再次解压「离线数据.zip」。安装或更换后请重启工作台。程序旁的扩展优先于外接素材库。</p>
+      <p>角色基础包核对目录和模型大小。咖啡厅和语音仅检查目录、索引和文件数量。下载校验值用于比对压缩包。下方导入只用于普通模型。</p>
+    </details>
+  </section>
   <section class="asset-launcher-import">
-    <h3>导入本地素材</h3>
+    <details><summary>导入本地素材</summary>
     <form id="asset-launcher-import">
       <label for="asset-launcher-kind">导入到</label>
       <select id="asset-launcher-kind"><option value="role">角色</option><option value="furniture">家具</option><option value="scene">场景</option></select>
       <button id="asset-launcher-pick" type="button" disabled>选择 GLB / ZIP</button>
       <input hidden id="asset-launcher-files" type="file" accept=".glb,.zip" multiple>
     </form>
-    <p>ZIP 内的 GLB 会导入所选分类。也可读取已有素材目录。</p>
+    <p>选「角色」后，三个场景都能在选角图鉴的「本地导入」里找到模型。ZIP 中的 GLB 会归入所选分类。</p>
     <p><small>单个 GLB 上限 256 MiB，ZIP 上限 80 MiB；超过 64 MiB 的模型在浏览器里加载与预览会明显变慢。</small></p>
-    <button class="asset-launcher-link" type="button" data-asset-page="local">读取本地目录</button>
+    <button class="asset-launcher-link" type="button" data-asset-page="local">读取本地目录</button></details>
   </section>
   <section class="asset-launcher-row">
     <div><h3>社区模型</h3><p>打开下载页，从模型清单选择要获取的文件。</p></div>
@@ -89,10 +103,86 @@ const stageNames={studio:'动作室',cafe:'咖啡厅',free:'自由舞台'};
 const sections=['studio','cafe','free','assets'];
 const frames=sections.map(id=>document.getElementById('frame-'+id));
 const [studioFrame,cafeFrame,freeFrame,assetsFrame]=frames;
+const jp42Group=new URLSearchParams(location.search).get('jp42');
+const trialGroup=g=>typeof g==='string' && /^(G0[789]|G1[06]|D0[123]|F(0[1-9]|1[01])|H0[1-7]|[AL]0[1-5]|B(0[1-9]|1[0-9]|2[01]))$/.test(g);
+const jp42Valid=trialGroup(jp42Group);
+const showExamples=new URLSearchParams(location.search).get('examples')==='1';
+const freeSource=group=>{
+  const params=new URLSearchParams();
+  if(showExamples)params.set('examples','1');
+  if(trialGroup(group))params.set('jp42',group);
+  return '/free-stage/'+(params.toString()?'?'+params:'');
+};
+freeFrame.dataset.src=freeSource(jp42Group);
 const assetsLink=document.getElementById('asset-library');
 const assetLauncher=document.getElementById('asset-launcher');
+const packGrid=document.getElementById('pack-grid'), packSummary=document.getElementById('pack-summary');
+const packWarning=document.getElementById('pack-warning');
+let refreshId=0;
+function setText(tag,text,style){
+  const el=document.createElement(tag);el.textContent=text;if(style)el.className=style;return el;
+}
+const megabytes=n=>(n/1048576).toFixed(2)+' MiB';
+function packCard(row,base){
+  const card=document.createElement('details'), head=document.createElement('summary');
+  card.className='pack-card';card.dataset.pack=row.packId;card.dataset.state=row.state;
+  const states={full:'已装入',independent:'独立可用',absent:'未安装',partial:'部分缺件',invalid:'文件异常',selected:'部分装入',disabled:'已停用',experiment:'实验中',detected:'已检测到'};
+  const title=setText('span',row.displayName,'pack-name');
+  const badge=setText('span',states[row.state]||'待核对','pack-badge');
+  head.append(title,badge);
+  const meta=[];
+  if(row.count){
+    meta.push(row.count+' 个造型'+(row.reused?' · 补充 '+row.reused+' 个':''));
+    meta.push(row.clips+' 条动作与姿势');
+  }else if(row.format==='experiment')meta.push('暂未开放下载');
+  else if(row.bytes)meta.push(megabytes(row.bytes)+(row.url?' · HF 下载':' · 本机候选'));
+  head.append(setText('span',meta.join(' · '),'pack-meta'));
+  const body=setText('div','','pack-body');
+  body.append(setText('p',row.description));
+  if(row.state==='detected')body.append(setText('p','已找到目录和索引，可以进入使用。具体文件会在用到时读取。'));
+  if(row.issueCount)body.append(setText('p',row.issues.join('、')+(row.issueCount>row.issues.length?' 等 '+row.issueCount+' 项':''),'pack-issue'));
+  if(row.requiresBase && !base)body.append(setText('p','完整使用请同时连接角色基础包。'));
+  if(row.archive)body.append(setText('p',row.archive+' · '+megabytes(row.bytes)));
+  if(row.sha256){
+    const hash=document.createElement('details');
+    hash.append(setText('summary','校验下载文件 · SHA-256'),setText('code',row.sha256));
+    body.append(hash);
+  }
+  if(row.url && row.url.startsWith('https://huggingface.co/datasets/')){
+    const link=setText('a','前往 HF 下载页 ↗','pack-download');
+    link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
+    body.append(link);
+  }else if(row.format!=='experiment')body.append(setText('p','本机候选 · 暂未发布到 HF'));
+  card.append(head,body);
+  return card;
+}
+async function showFieldStatus(){
+  const id=++refreshId;
+  try{
+    const resp=await fetch('/api/packs',{cache:'no-store'});
+    if(!resp.ok)throw Error();
+    const data=await resp.json();
+    if(id!==refreshId)return;
+    const rows=data.packs,broken=rows.filter(x=>x.issueCount&&x.state!=='disabled');
+    packSummary.textContent=(data.baseCount?'原库 '+data.baseCount+' 个造型':'未连接原角色库')+' · 展开分包查看下载和安装信息';
+    const active=Array.from(packGrid.querySelectorAll('details.pack-card[open]'),el=>el.dataset.pack);
+    const cards=rows.map(r=>packCard(r,data.baseCount));
+    for(const el of cards)el.open=active.includes(el.dataset.pack);
+    packGrid.replaceChildren(...cards);
+    packWarning.hidden=!broken.length;
+    packWarning.textContent=broken.map(x=>x.displayName+' · '+(x.issues[0]||'文件异常')+(x.issueCount>1?' 等 '+x.issueCount+' 项':'')).join('。')+
+      (broken.length?'。其余可用内容已保留。请检查对应分包，重新解压同版文件后重启。':'');
+    packGrid.dataset.loaded='true';
+  }catch{
+    if(id!==refreshId)return;
+    packSummary.textContent='分包清单暂不可用，请重新打开素材库。';packGrid.replaceChildren();
+    packWarning.hidden=true;
+  }
+}
+assetLauncher.addEventListener('ba-asset-launcher-open',()=>{assetLauncher.scrollTop=0;showFieldStatus()});
+
 const guide=document.getElementById('first-run-guide'), guideKey='ba.studio.guide.dismissed';
-try {guide.hidden=localStorage.getItem(guideKey)==='1';} catch {}
+// Help opens on request from the library, keeping the scene clear by default.
 document.getElementById('guide-dismiss').onclick=()=>{
   guide.open=false; guide.hidden=true;
   try {localStorage.setItem(guideKey,'1');} catch {}
@@ -181,7 +271,22 @@ function openVictoryCatalog() {
   history.replaceState(history.state,'','#studio');
 }
 window.addEventListener('message',event=>{
-  if (event.origin===location.origin) {
+  if(event.source===studioFrame.contentWindow && event.origin===studioFrame.dataset.appearanceOrigin &&
+      event.data?.type==='ani002-42-pair' && trialGroup(event.data.group)){
+    const g=event.data.group;
+    if(!freeFrame.hasAttribute('src'))freeFrame.dataset.src=freeSource(g);
+    else freeFrame.contentWindow.postMessage({type:'ani002-42-pair',group:g},location.origin);
+    return;
+  }
+  if(event.data?.type==='ba-check-field-module' && [studioFrame,cafeFrame,freeFrame].some(frame=>
+      frame.contentWindow===event.source && !frame.hidden &&
+      event.origin===(frame===studioFrame ? frame.dataset.appearanceOrigin : location.origin))){
+      if(!assetLauncher.open)assetsLink.click();
+      document.getElementById('pack-title').focus({preventScroll:true});
+      assetLauncher.scrollTop=0;
+      return;
+  }
+  if(event.origin===location.origin){
     if (event.source===cafeFrame.contentWindow && event.data?.type==='ba-cafe-layout-selection' &&
         typeof event.data.name==='string' && event.data.name.length<=60) {
       const url=new URL(location.href);
@@ -231,6 +336,7 @@ function assetCatalogChanged(){
   for(const frame of frames) if(!frame.hidden)notifyAssetCatalog(frame);
 }
 function notifyVisibility(frame){
+  if (!frame.hasAttribute('src') || (frame===studioFrame && frame.dataset.opened!=='true'))return;
   frame.contentWindow?.postMessage({type:'ba-hub-visibility',visible:!frame.hidden},frame.dataset.appearanceOrigin||location.origin);
   notifyAssetCatalog(frame);
 }
@@ -247,6 +353,7 @@ function finishStudio(attempt,ready){
     attempt.controller.abort();
     studioFrame.removeAttribute('src');
     delete studioFrame.dataset.appearanceOrigin;
+    delete studioFrame.dataset.appearanceReady;
     studioFrame.dataset.loadFailed='true';
   }
   updateOpening(studioFrame);
@@ -271,7 +378,9 @@ async function loadStudio(){
       throw new Error('动作室地址无效');
     if(studioAttempt!==attempt)return;
     url.searchParams.set('hubAttempt',attempt.id);
-    if(demo==='ensemble'||demo==='export')url.searchParams.set('demo',demo);
+    if(jp42Valid)url.searchParams.set('jp42',jp42Group);
+    if(showExamples)url.searchParams.set('examples','1');
+    if(['ensemble','export','students'].includes(demo))url.searchParams.set('demo',demo);
     studioFrame.dataset.appearanceOrigin=url.origin;
     studioFrame.src=url.href;
   }catch{

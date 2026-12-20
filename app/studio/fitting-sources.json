@@ -1,0 +1,2674 @@
+{
+ "XNj7MCkXQiYDqN1q": {
+  "sha256": "c0ea97fc02f41d9de60c46ee00431f468b8c8e4a2f326a10ff467e955e30faba",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Natsu (Band).glb",
+  "label": "夏（乐团）",
+  "group": "现有11套"
+ },
+ "g85SWqBPjk8NzICm": {
+  "sha256": "57b8abde19ef08734eae39ef06341ed172754fd863645e4e818540f83122e024",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Airi.glb",
+  "label": "爱理",
+  "group": "现有11套"
+ },
+ "THpTs5RCYVtlBYP6": {
+  "sha256": "338d420032c9fa62aca0ee6c66c7530f5dc79dfa1e8afb7fa3376069e5c04b5c",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Airi (Band).glb",
+  "label": "爱理（乐团）",
+  "group": "现有11套"
+ },
+ "ap9dTY_mLr2sHn2e": {
+  "sha256": "480869416ff18407fb7ebfecba8736a5732d8600a4c080bc72b923182abdbd04",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Natsu.glb",
+  "label": "夏",
+  "group": "现有11套"
+ },
+ "eqVtAWBlr2pHSzkT": {
+  "sha256": "b69c7d81f7a6d652151f02947600d6fd3c86332410e22cf98a6bc5a8e627b652",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Haruna (Sportswear).glb",
+  "label": "晴奈（体操服）",
+  "group": "现有11套"
+ },
+ "4xDeReUwnknLbbvA": {
+  "sha256": "75613de5f477128fe0182e7d4a99d7e20b4c6fe9e51ba9f9d088302bba28c4d7",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Hibiki (Cheerleader).glb",
+  "label": "响（应援团）",
+  "group": "现有11套"
+ },
+ "T0SVWlYIr8QcG6ys": {
+  "sha256": "da113410572dc897f9086bbc95a3862497d549c5556a442b32fde31d9e43bd9a",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Mashiro.glb",
+  "label": "真白",
+  "group": "现有11套"
+ },
+ "kj7APPtjAqHBqxZQ": {
+  "sha256": "77e56f1f567692ff4d12159dc4becfcb8ae34d24b1c68798c772bdd7fa907203",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Iori.glb",
+  "label": "伊织",
+  "group": "现有11套"
+ },
+ "TLIEN0k1zMlHJEtl": {
+  "sha256": "9986383537011aca594b5ce8129ef87e325f559583ed77d975170127f5fecc64",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Yuuka.glb",
+  "label": "优香",
+  "group": "现有11套"
+ },
+ "3K9C5nMU7n1LdL2Z": {
+  "sha256": "c71ae1009d82ff5e90ac26019920a1f4158955857ea8cd82ef7598d984ff80d3",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Koharu.glb",
+  "label": "小春",
+  "group": "现有11套"
+ },
+ "0ban6og2EHBy-7KO": {
+  "sha256": "569fdb56429cf615a82b9dd6e606f85401010a5a60ac6454e560dc78722053e9",
+  "origin": "base",
+  "relativePath": "角色库/学生造型/模型/Shizuko.glb",
+  "label": "静子",
+  "group": "现有11套"
+ },
+ "jp42_Droid_Blackmarket_AR": {
+  "sha256": "6297f2bf6ae5ce1b3e23682130c9cedce2d3c4b7ae05623c387f03b8538be0f5",
+  "origin": "increment",
+  "label": "步枪机器人 · 黑市",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Decagram_AR": {
+  "sha256": "a011974d89bfbff610cb871179e00659e2cf4c66c5fcb26e7265ea18a8717354",
+  "origin": "increment",
+  "label": "步枪机器人 · 十字神名",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Decagram_AR_Colour": {
+  "sha256": "fd8ec6d701df77110e004bbfbe0df605e2a1a88319c9dda4f71be77e41fcb0da",
+  "origin": "increment",
+  "label": "步枪机器人 · 十字神名（色彩型）",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Kaiserpmc_AR": {
+  "sha256": "ca57a545cd32f001b1657bba16f513363583ef4f45435a08b9924e1b0cb1c3a7",
+  "origin": "increment",
+  "label": "步枪机器人 · 凯撒 PMC",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Blackmarket_RL": {
+  "sha256": "785b5abc6deb0e32ab799ee2e29df4c1bfe941ddda99a16289ffb15f3ae95c2d",
+  "origin": "increment",
+  "label": "火箭筒机器人 · 黑市",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Decagram_RL": {
+  "sha256": "718a076815b7ea83458cf9c342e65d16cba81259f15337bb23e8decc9f9f2696",
+  "origin": "increment",
+  "label": "火箭筒机器人 · 十字神名",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Decagram_RL_Colour": {
+  "sha256": "a0d6eb55ad227dad6ef5b7bca3473af9d5df3574bfca792aaa400abd116ebbb4",
+  "origin": "increment",
+  "label": "火箭筒机器人 · 十字神名（色彩型）",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Droid_Kaiserpmc_RL": {
+  "sha256": "c674882529cca420db5b26c8505661b1cce93c2fcfb768f57b762327a6805087",
+  "origin": "increment",
+  "label": "火箭筒机器人 · 凯撒 PMC",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_Field_NPC_Soldier_RedHelmet_AR_NonWeapon": {
+  "sha256": "6bc8281b8b343044f8ba932e8597f8aa7b4f72b68706450e60f33a0c64eb1e76",
+  "origin": "increment",
+  "label": "红头盔 · 步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Yoheki_Normal1": {
+  "sha256": "56b91bea33b4fb4095195146030d2d43543ea8db239b7d7de0f2b2f33a4f2287",
+  "origin": "increment",
+  "label": "Yoheki",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_SchoolGirl_Sukeban_HMG_NonWeapon": {
+  "sha256": "152e8579da4ae5aaf42e2e6ef4e47f542c0cbc1ba4f3d9dc532f7b15c452b9bd",
+  "origin": "increment",
+  "label": "不良少女 HMG · 有环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_SchoolGirl_Sukeban_HMG_NonWeapon_NoHalo": {
+  "sha256": "570bfca907f3df5c17b6e52e3380ac990fd3777261ea96a1cd47d75015a81365",
+  "origin": "increment",
+  "label": "不良少女 HMG · 无环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_SchoolGirl_Sukeban_SMG_NonWeapon": {
+  "sha256": "c1c9497aba8431ee3183814d3dd15653d660d23b496c4c2a86c49584bf94da98",
+  "origin": "increment",
+  "label": "不良少女 SMG · 有环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_SchoolGirl_Sukeban_SMG_NonWeapon_NoHalo": {
+  "sha256": "ced85c324ade19f7340a05046e945f0e38dbebe3848bc8fcfc83c24cfa202b88",
+  "origin": "increment",
+  "label": "不良少女 SMG · 无环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_SchoolGirl_Sukeban_SR_NonWeapon": {
+  "sha256": "7ac9778f19438ae7b1008e43b6f09cbaa54d7d9cf2971be189963c5f3e955508",
+  "origin": "increment",
+  "label": "不良少女 SR · 有环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_SchoolGirl_Sukeban_SR_NonWeapon_NoHalo": {
+  "sha256": "8f3bf3f1335b666f217c48f9f8ebf88ba57a1cd4455500cb958fc6e1910bbd0e",
+  "origin": "increment",
+  "label": "不良少女 SR · 无环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Soldier_OnsenDev_GL_NonWeapon": {
+  "sha256": "e992cdde051c7a19f8a1654b305a4b7edbc9bf06c81370eea6d77bdca2b8bfbc",
+  "origin": "increment",
+  "label": "温泉开发部 GL · 有环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Soldier_OnsenDev_GL_NonWeapon_NoHalo": {
+  "sha256": "d52632cdfcb111341e3e3d02fa5e55199314f976e096537a9c927782db9fff02",
+  "origin": "increment",
+  "label": "温泉开发部 GL · 无环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Soldier_OnsenDev_RL_NonWeapon": {
+  "sha256": "4febe38c57e098e9a2c68b8a72797bd12ad0401b7fb54ffee8554395bb93b4d9",
+  "origin": "increment",
+  "label": "温泉开发部 RL · 有环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Soldier_OnsenDev_RL_NonWeapon_NoHalo": {
+  "sha256": "1da3651cfcac00cd5f9682c4aaf85d3b4cb1744e1468443c4cc10a4c12fcac15",
+  "origin": "increment",
+  "label": "温泉开发部 RL · 无环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Soldier_OnsenDev_SG_NonWeapon": {
+  "sha256": "aa61f470cb9403979ca27f34f01c5684a2dbd7f5011c73b577b2d0a820dec150",
+  "origin": "increment",
+  "label": "温泉开发部 SG · 有环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_Field_NPC_Soldier_OnsenDev_SG_NonWeapon_NoHalo": {
+  "sha256": "07ff7906c89377f056d47b074ad1c1bac3ead23cb41fd203c601ae6d9ae135ca",
+  "origin": "increment",
+  "label": "温泉开发部 SG · 无环",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "local-b4ec4036ab0ada28c272cc96": {
+  "sha256": "a3e529dc19dde7610543f55979c16e599d33ca272352efe03bf91a3b72cdd878",
+  "origin": "increment",
+  "label": "雪乃（敌方）",
+  "group": "敌方与七囚人相关"
+ },
+ "local-53fb61508461e38f325aa534": {
+  "sha256": "d66030565384f76bebb4a1f3220db386a59dec822c711eb04bdbe373b4d586f1",
+  "origin": "increment",
+  "label": "头盔团部员（突击步枪）",
+  "group": "敌方与七囚人相关"
+ },
+ "EIEUMlYiUChFUZbp": {
+  "sha256": "0e3efc28f604c6d468865e34b447f8584dcb7464a23df6713818115b630c3d21",
+  "origin": "increment",
+  "label": "明日奈（制服）",
+  "group": "普通学生与旧样本"
+ },
+ "local-80f97a94a24359ebb59d6e30": {
+  "sha256": "d820e9cca6825ddee770c9d99c1fce178daf35dffda31b35b8683a8822083d25",
+  "origin": "increment",
+  "label": "三一杂兵",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "local-44558d842a78136d64a9742f": {
+  "sha256": "9b8b06bb6a5ad24ab690c3a25f23ef5a781bee8640d81eec91f3dc7d839bcc62",
+  "origin": "increment",
+  "label": "材料开发部部员",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "local-024e691a013acd1f475bc2fb": {
+  "sha256": "9571209796df6e8acd31219b06fcd8b7630f4d915fbe1b580c5b2c4f6570278c",
+  "origin": "increment",
+  "label": "正义实现委员会部员",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "UmCzu2q9b66JjQyB": {
+  "sha256": "986ad16a41fd54cdf1d456829e16a8c1f8f7139659a35249db076527761a7bb9",
+  "origin": "increment",
+  "label": "歌原",
+  "group": "普通学生与旧样本"
+ },
+ "4q6B7D7vaDDHjZYx": {
+  "sha256": "95ac52aaaa5a0aad4d32c200c28857db82676f412f5881accc1ba2dbdcbefc9c",
+  "origin": "increment",
+  "label": "晴奈",
+  "group": "普通学生与旧样本"
+ },
+ "PofjcbSrlTanl1O0": {
+  "sha256": "e29226f696c4c4e9cb40c5690f19ec45b83c95d8d81c64603790676f54ccba18",
+  "origin": "increment",
+  "label": "明里",
+  "group": "普通学生与旧样本"
+ },
+ "mTCrq8nZvPYqRf-r": {
+  "sha256": "41d1eea99b4249ba6c698c4e967cff165dc9903b6ba52d5b3b6255e060deebe1",
+  "origin": "increment",
+  "label": "亚子",
+  "group": "普通学生与旧样本"
+ },
+ "nnQ2BY2S7F1TDCu3": {
+  "sha256": "b0d4c8adca42d7d110ea8539138e005dfaac77e7721813e7150d5b8829cafd04",
+  "origin": "increment",
+  "label": "爱丽丝",
+  "group": "普通学生与旧样本"
+ },
+ "7gHN6uaLayE9Fm5K": {
+  "sha256": "9cd4e5daa636c34dad597fbff2478dfd2973ba48a76ff128e41d18aeb469ec05",
+  "origin": "increment",
+  "label": "伊吕波",
+  "group": "普通学生与旧样本"
+ },
+ "IB3FzNfP_0aqX5K7": {
+  "sha256": "fd49a002fff874f1000951ba6f6fb3d2617a5c46ad6dce6b7cedc965852bc2ba",
+  "origin": "increment",
+  "label": "莉音",
+  "group": "普通学生与旧样本"
+ },
+ "sIsEr4KsoPY6Zv-E": {
+  "sha256": "82a512bf5edcc0250fa77a4bb3f5786277720850e0310a59c8bc1cf4f160d71f",
+  "origin": "increment",
+  "label": "莲见（体操服）",
+  "group": "普通学生与旧样本"
+ },
+ "3jwJCh76Rpk2kWNk": {
+  "sha256": "bafbf1fcab7ff0122928516cbe2a725f735f48f5f80ab50afe1cef2f24c49488",
+  "origin": "increment",
+  "label": "亚子（礼服）",
+  "group": "普通学生与旧样本"
+ },
+ "kJbgYSIeWc2v3a_E": {
+  "sha256": "b6e20d2967d76fd4ce0af9091ea9415bf2c888f94989e510a8e2935663e13243",
+  "origin": "increment",
+  "label": "花凛（制服）",
+  "group": "普通学生与旧样本"
+ },
+ "hL1kOnH_MKsFnCAp": {
+  "sha256": "085d5b3c56168c3bf04d07019f1011d8f8523233d2339b367bc9c6b4bebf624c",
+  "origin": "increment",
+  "label": "泉",
+  "group": "普通学生与旧样本"
+ },
+ "gqhzSFtFP1tulWHK": {
+  "sha256": "1abf2c4a9769eae6dc84cd88d88a3ef73e9ed5b12ce92921749dc0d161d26764",
+  "origin": "increment",
+  "label": "朱莉",
+  "group": "普通学生与旧样本"
+ },
+ "xzizy7G4wD2xm7xS": {
+  "sha256": "a8296c2f6b6255452ffc494c1c0eeb2c5bd75cd317b4c1552a132ff4a4e220ed",
+  "origin": "increment",
+  "label": "和纱",
+  "group": "普通学生与旧样本"
+ },
+ "DHjkgq4aRdNhcS9y": {
+  "sha256": "3fc63e548593762183098f33df397a6ad86c0160ff875c9e4ac3160fc209ba64",
+  "origin": "increment",
+  "label": "琴里",
+  "group": "普通学生与旧样本"
+ },
+ "eGMD1DZiwJlAEDc5": {
+  "sha256": "5530fea8df4e2f383b19fd69e490b0ec60615a2ca67bbcb6fa3502034b3d44c7",
+  "origin": "increment",
+  "label": "绿",
+  "group": "普通学生与旧样本"
+ },
+ "vSVEj-_lYU6jWUF8": {
+  "sha256": "ca0c0b3e3d5b40e59aa4c380aac10f8ede4d462a18a466a284233dfd1de005aa",
+  "origin": "increment",
+  "label": "桃",
+  "group": "普通学生与旧样本"
+ },
+ "2NE9m5HM8X3Es6yE": {
+  "sha256": "d71a8ffbbf57e8c5127573587d5b099cc85dfddc8de3703dc30992f65903177a",
+  "origin": "increment",
+  "label": "好美",
+  "group": "普通学生与旧样本"
+ },
+ "Kl-xNUF1vREJWiMe": {
+  "sha256": "00ad5aafdc583a5f06dadb4b6ddc58d450c1a2f10cbd68b8246467d6a8ec3bac",
+  "origin": "increment",
+  "label": "柚子",
+  "group": "普通学生与旧样本"
+ },
+ "7qpofN7EbnMiZtf1": {
+  "sha256": "f2e0780aecea312831527a24d36f55fb03ac2a0b400c38b4a7626c2894ded062",
+  "origin": "increment",
+  "label": "纯子",
+  "group": "普通学生与旧样本"
+ },
+ "jp42_p58_04403d8a346456224502": {
+  "sha256": "cc67088f0ebdce20564d0fec1030170da6899f55a88dc9d809a4ac9de7289dae",
+  "origin": "increment",
+  "label": "圣娅 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_6a41e1b14a6bd7c8a584": {
+  "sha256": "817512bfc187925e2c2c23e57eedf42305b1e28cdeb93f601a0684265daa4de0",
+  "origin": "increment",
+  "label": "真琴 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_ef5b255a83571b545cb5": {
+  "sha256": "60dd14359fbde7d383e77ef422aae9d747fc4bd767b6bfa519d5725205b6b4b6",
+  "origin": "increment",
+  "label": "濑名 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_9eb4b2f16a1d4e73f006": {
+  "sha256": "d9929b958506a013307ec49e2e68d893517b4bd37d134d1f34d9980d7049f8f3",
+  "origin": "increment",
+  "label": "惠 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_2cbaa7bbdd54af133f84": {
+  "sha256": "2293c6e38aecddc74c8e2127356d07abe066c0093db23faa2538fee53c6ce882",
+  "origin": "increment",
+  "label": "莉音 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_c884b592d08d826a91d2": {
+  "sha256": "68f27edb69540df82ced7189a4d3241b94dbed5f960cc1b0b171c8394ba63e85",
+  "origin": "increment",
+  "label": "胡桃 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_bd9da65253c32f22ec3a": {
+  "sha256": "60c6863d6be0bf41e0fc57240dae01ed6ab19baf790bfc55bbcc854cd0d271e3",
+  "origin": "increment",
+  "label": "御伽 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_eca0f2b969b9067457e8": {
+  "sha256": "c61d6ea90e2bb454efec0bea1fe0519ee9ba4bb62ac1c469bc2fbc380dacabb5",
+  "origin": "increment",
+  "label": "莲见（体操服） · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_34cde9f670a63d45131f": {
+  "sha256": "ecb6a5df799043e24d28f4dffa23df4b26efd0bc10fe7076160a8fd1ff3ced4d",
+  "origin": "increment",
+  "label": "妮露（制服） · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_1f03958207398cd02664": {
+  "sha256": "02a28b170eb1ab627c3ecdfff8fac5892d6d1da972c0e3ae6f2f22c4198101bf",
+  "origin": "increment",
+  "label": "千夏 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_bdeaab559b4e7f0f1ea1": {
+  "sha256": "0c24ad8f6a2f8378f49374eadd82f1aba99e14383d704573178bfecbf5ab140f",
+  "origin": "increment",
+  "label": "绘梨香 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_1d97211c4115026e9e7f": {
+  "sha256": "4b1de7dac56342c14b881389d37ce80c483c8bcd1e58a0688ecd276d1ada2b16",
+  "origin": "increment",
+  "label": "风香 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_afa043ca0808dc858b30": {
+  "sha256": "1d684cae158b681a74f3fa4e8e9ba3cce1f0ecd77ade37dab2396c65380de9ad",
+  "origin": "increment",
+  "label": "响 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_aa755aebb79ebfaf304d": {
+  "sha256": "7b05f7aedd92a0c2976e326074feb0647b8e8252914fd7c0c1ef6018e19dabc6",
+  "origin": "increment",
+  "label": "伊织 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_c9f9d13dd13ce17db953": {
+  "sha256": "1b5d633edaef0beb59118568fe36b033b65f89b8677e31d8b283f306d34f9ac2",
+  "origin": "increment",
+  "label": "和纱 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_d3874bcdeccb4db9afb8": {
+  "sha256": "f181db5e64f4c1f7860ca0ab83a1748d6356a9ebcca06aaab5be4393e23f9b0f",
+  "origin": "increment",
+  "label": "绮罗罗 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_4e5d983957568f6ac44a": {
+  "sha256": "8b07a10c5fc35418f4600394b2d73d85eca89d15fda5a89e9fa218fdcaaf04a0",
+  "origin": "increment",
+  "label": "小春 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_46f2d5deb949eb58ddd3": {
+  "sha256": "66aabb293e8903e2ab4778f144f4477f54e5a2fff4b80674464c4a64c5426c5e",
+  "origin": "increment",
+  "label": "角色与卡车 · 关卡原件",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_p58_a6a4424067478e6dd65c": {
+  "sha256": "3a96a66df1748439dd18eb329bf6b07710e95a513d33610711681aa2884f78c4",
+  "origin": "increment",
+  "label": "堇 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_p58_a8d0b40830f7a86ac507": {
+  "sha256": "46587ad75e9315e8ba103a42c38b93667e9ffd3663b9ca2be696c683e323f228",
+  "origin": "increment",
+  "label": "歌原 · 关卡原件",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_c4e8dabae1308af7bc": {
+  "sha256": "868a3d229415b83227b478b39198b0cf2fd5233df7c87d4b1aaaf1317810af05",
+  "origin": "increment",
+  "label": "泳装不良少女 · 机枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_b67e735f2e7fa60ebd": {
+  "sha256": "4cee1d86d3cf3890414c507c9e2df6eb8a88b51984d6599e7cd4ab20e37ea5e2",
+  "origin": "increment",
+  "label": "泳装不良少女 · 冲锋枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_451aa364175154fa5f": {
+  "sha256": "69a36ec7c459d94d7e38179fd1fb37fa9a210909c444375c3760c0a2bae3c0cc",
+  "origin": "increment",
+  "label": "泳装不良少女 · 狙击枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_ed92b6f055224cffd8": {
+  "sha256": "0a357412c12d217da5ef22388f04e0dd0069ce184b4664256ceb613e487ea2df",
+  "origin": "increment",
+  "label": "特殊敌人 · 冲锋枪",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_9499fad2cd1400500d": {
+  "sha256": "a304975709024234278d4f7a9c2000215e54e0bf43de6d4ec9b20da6f733dab7",
+  "origin": "increment",
+  "label": "特殊敌人 · 榴弹发射器",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_442d751897cf1485b1": {
+  "sha256": "8098f947e31a35906039c69946c3067499a25de16f4a3692b465a56b385d04a7",
+  "origin": "increment",
+  "label": "特殊敌人 · 霰弹枪",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_3a7d14ca7310ba4f8a": {
+  "sha256": "73e41f2fae8c5f0cad7020aa8957efcaebfd4e2c93c71b398a8014a17ff4b0cb",
+  "origin": "increment",
+  "label": "浴衣幽灵 · 火箭筒",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_4d362af3f80846af17": {
+  "sha256": "3e4970c63099b1146a43791a6c5da120dd76a856fec82da8b189b1e1158f8fb1",
+  "origin": "increment",
+  "label": "兔女郎单位 · 突击步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_2e0215102ad32008bd": {
+  "sha256": "078ebb618efdce6bbd96a9d42a9975b598519ea1be227b93e541224c8e40deb8",
+  "origin": "increment",
+  "label": "兔女郎单位 · 霰弹枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_d81a1fbd81c043f48e": {
+  "sha256": "f97560035fd2becc6275a5170741ad0e81c0e83f413cb4c2df1e9dddfea50cce",
+  "origin": "increment",
+  "label": "兔女郎单位 · 狙击枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_5b19a88ac6b5d112b3": {
+  "sha256": "b3bc04ff5a70ea399132ada7fbed364f88381f7b597a82e170f1b5b1c72046d1",
+  "origin": "increment",
+  "label": "皇家卫兵 · 红冬 · 突击步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_9f9332e9c7286fb5b3": {
+  "sha256": "dbb6867d9fbf9000d491f9fdcf79f37d9f494a2479e204df413bcb544190590a",
+  "origin": "increment",
+  "label": "皇家卫兵 · 红冬 · 冲锋枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_359363cc3c8fe7e469": {
+  "sha256": "db96807eefff6be69b11d66c2147514f08a23c2e2b4b0c9a915e73f4af007cd7",
+  "origin": "increment",
+  "label": "士兵 · 狙击枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_a88b3e6d22daca42b1": {
+  "sha256": "2be52b1a16e747de0661ba51efe66eab151bea4df500639e2426a0d421e5ad01",
+  "origin": "increment",
+  "label": "女暴走族 · 突击步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_b1714898d5e7bb35ae": {
+  "sha256": "338cca643a8889cd7e3daa1321488c4097fdee62a9b07ee9daf12e51ed21a1c3",
+  "origin": "increment",
+  "label": "女暴走族 · 机枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_ee2386d6e5876b53e8": {
+  "sha256": "e137049657db7ad87778108e5e00609e398fee67ef0f0fbe12b5c20332378a82",
+  "origin": "increment",
+  "label": "士兵 · 突击步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_cbf0b510da99f4e737": {
+  "sha256": "de33ab4c73e3e7b4d4214fef083659a54694a8b5e1794610e08cf5c0e81874ab",
+  "origin": "increment",
+  "label": "特殊敌人 · 喷火器",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_ff69291805428e1b3f": {
+  "sha256": "a93dc80d757b12b74cd740b0338873c9ad3a388ca025c2bd879eecf957de2080",
+  "origin": "increment",
+  "label": "特殊敌人 · 狙击枪",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_a2faf8b90a723585ba": {
+  "sha256": "08fe76ee7d564f69ed4b1a6e2cedc2d18863addd41962b9bb9228fb352425bd6",
+  "origin": "increment",
+  "label": "特殊敌人 · 突击步枪 · 变体2",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_ef155524d3dade88cf": {
+  "sha256": "f6790ff20637b90ad417f6fc1ab3871287ca6ed05aa76248ffccd285525ccadf",
+  "origin": "increment",
+  "label": "士兵 · 凯撒PMC · 手枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_e2f1dd55c10eb28345": {
+  "sha256": "73ee7667ccce8f0566830252c58f331391066bde240cc112fc1c2cb07df43bd1",
+  "origin": "increment",
+  "label": "角色单位 · 头盔 · 霰弹枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_053d5d30b91d6055a3": {
+  "sha256": "fd97807d4e25482e78ff08ff9fecb9332eb82b9d98f63272103d13fe3adb2752",
+  "origin": "increment",
+  "label": "士兵 · 霰弹枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_cbc41deefa952de5f6": {
+  "sha256": "e095a05acc69f89188c23ccbcb6bc96b501ad613a8e914ba1a26ae91199087bd",
+  "origin": "increment",
+  "label": "士兵 · 黑市 · 火箭筒",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_4aef6c8855edad7930": {
+  "sha256": "ab9cb648e6e13a0f1c2489912f17cf3133e0965895d9803620da18f1e99fab36",
+  "origin": "increment",
+  "label": "特殊敌人",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_46092b2cd079d8b3a6": {
+  "sha256": "7f3ab8e5bd71881deea6c62951db85857ff2313cff682f62d267d2526526f144",
+  "origin": "increment",
+  "label": "角色单位 · 狙击枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_0dc1f4b335327c9e88": {
+  "sha256": "89cfdc038a50cd72f98c5e0a4d2115c0e9371eee91773ab945f0f52b52a70b67",
+  "origin": "increment",
+  "label": "皇家卫兵 · 突击步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_949b2de5e927a865ec": {
+  "sha256": "a33b5821a09c13869e140a28c702f5015a7cd026a3e5feac5fc5786d9c2999b0",
+  "origin": "increment",
+  "label": "女暴走族首领 · 突击步枪",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_2305de48aa8df9cf15": {
+  "sha256": "55ec58811f71926a85dc850d3ac3f61ee8737fe45378d36a140803c1d2417d89",
+  "origin": "increment",
+  "label": "角色单位 · 火箭筒",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_8805f133cdbb3b0f36": {
+  "sha256": "601474c232f686e4e49d9df7fb2ff037e00fc86283b6466530417e8c3cc1e41b",
+  "origin": "increment",
+  "label": "特殊敌人 CH0174",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_2b41c4a07cd177a813": {
+  "sha256": "9c90979a4ff71fafa15095541b3d1c92a3b0105c52bd81f6336485eda66bdb4b",
+  "origin": "increment",
+  "label": "特殊敌人 CH0172",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_ef91665184b25b994a": {
+  "sha256": "9102f8932a3a9e3a12a9c120866be21ce015783a945d0c6a42dd68bd24f48f3d",
+  "origin": "increment",
+  "label": "角色模型 CH0331 · 场景版",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_ee980ad8d4bb76d666": {
+  "sha256": "3ac07db3c79e8a8ea8379aece953325f81db46f9ef65380592dcfd36be41738d",
+  "origin": "increment",
+  "label": "特殊敌人 EN0014 · 原版",
+  "group": "敌方与七囚人相关"
+ },
+ "jp42_r69_0ab2d908fa35652c5e": {
+  "sha256": "3c17dc567ec217232d66d4a9763d3cdd5eac587f70868c660b33e8d47847c303",
+  "origin": "increment",
+  "label": "角色单位 · 加农炮",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_f1160b64cf08d2bea9": {
+  "sha256": "bc6363c3ec19e08bea947ad34ea410c8b9c36be35773339830b0393954738ef0",
+  "origin": "increment",
+  "label": "切里诺皇家卫兵",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_0cd461142477013964": {
+  "sha256": "e0eba9d0d14d05939d414a6dc6f0a1b02e9b06bcca87bb499bb21c902b072681",
+  "origin": "increment",
+  "label": "皇家卫兵 · 红冬 · 冲锋枪 · ST1019",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_97a09256491d797edc": {
+  "sha256": "6e3cdb3fbbcb944fa4e0a4e4db6c453d0293eada31194edf944da6fe5899b495",
+  "origin": "increment",
+  "label": "皇家卫兵 · 红冬 · 突击步枪 · ST1024",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_5ef8d6107981a96d89": {
+  "sha256": "c4caa29d393f9bb51b68998d58a82dbe6aacdfee0cf5b4f19806d484e64ef7a4",
+  "origin": "increment",
+  "label": "头盔小队 · 霰弹枪 · ST1025",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_3f833c04a020b1c5c6": {
+  "sha256": "6f13f8123f36c58db138dcbf7364552203501434b027d64444ac608d5505f056",
+  "origin": "increment",
+  "label": "皇家卫兵 · 突击步枪 · ST1027",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_02e50be18c2b55ee96": {
+  "sha256": "5feeac00766c6a2f25cbca7e76a6b410ab5dba11d92f94d515b28380de8a4cce",
+  "origin": "increment",
+  "label": "浴衣幽灵 · 火箭筒 · ST1031",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_1bf3555a574b56eabe": {
+  "sha256": "7f934aa6a0f6973c0906a92b096e5176d6a42efa9ebb8791be51120aa65eb4d1",
+  "origin": "increment",
+  "label": "兔女郎单位 · 霰弹枪 · ST1036",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_5d4e29b6e29b0d9394": {
+  "sha256": "e68f847ad8a4102eb8f47e55136925bb533f5bdb7e3e0309ff2da0125b20b7b4",
+  "origin": "increment",
+  "label": "兔女郎单位 · 突击步枪 · ST1037",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_0f0f8de9dc4da2f194": {
+  "sha256": "286fceda2e8548e25e101deab1c0fd9c1ddbe395be0c5cd0850817f5c2dabbc9",
+  "origin": "increment",
+  "label": "兔女郎单位 · 狙击枪 · ST1038",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_12ae536e8b238f8af7": {
+  "sha256": "c39c6c5fdbec6e8fd0b595a167984d43f13d37b1f7f4f644964a31d7e6e52eca",
+  "origin": "increment",
+  "label": "浴衣幽灵 · 狙击枪 · ST1042",
+  "group": "人形学生NPC与学院杂兵"
+ },
+ "jp42_r69_eb700e4e110aa2cdba": {
+  "sha256": "aa579a781c3f097603c77446c1b158ba56f043630667c020db371a32c61df8e4",
+  "origin": "increment",
+  "label": "红冬赛车 · 车组",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_r69_3003093ea86fa07b1c": {
+  "sha256": "27519e68327813609fdd81cc503be6872425229900b17ff414a48c794f71b1cc",
+  "origin": "increment",
+  "label": "红冬赛车 · 首领",
+  "group": "人形机械与复杂结构"
+ },
+ "jp42_r69_d43258f2ce2d32ea68": {
+  "sha256": "ddbfcc5d5db7ad35e87bcfb6ceb3c3f82dc7ad259d3355f67f1944336d92972e",
+  "origin": "increment",
+  "label": "红冬赛车 · 步行",
+  "group": "人形机械与复杂结构"
+ },
+ "jb4Qillu4ojAjyR0": {
+  "sha256": "2afa87590c919e45d89c1c2305f2f875ee5c02c352bc2a74e021852722199488",
+  "origin": "base",
+  "label": "茜",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Akane.glb"
+ },
+ "r9z-xIqaQR3Ef7Tj": {
+  "sha256": "a1ea6d5b55bf72f5ed1004b78dee91dc30395d6a80fa50dd4a4c4f177deb792a",
+  "origin": "base",
+  "label": "茜（制服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Akane (School Uniform).glb"
+ },
+ "GekzRiLitCc6DUAc": {
+  "sha256": "7a30404d39be9d98f64de3f71617631721973b6a9c98141983d1477f0e38f517",
+  "origin": "base",
+  "label": "明里（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Akari (New Year).glb"
+ },
+ "local-4361a38f1860352fa24d7ca8": {
+  "sha256": "e36d7f850cc441aa39b55398cd477ff63ac7ca15d318bffcb56bba2946623569",
+  "origin": "base",
+  "label": "栗滨明美（敌方）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Akemi.glb"
+ },
+ "local-8d8f469ed2ef36f537797449": {
+  "sha256": "ed9138ff1052c38bfbe511feb2bfb56931df1ff33c23f00e697824853e0fe75d",
+  "origin": "base",
+  "label": "清澄晶",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Akira.glb"
+ },
+ "local-55579b557896d0ce1764c47f": {
+  "sha256": "d591541731587ff4f1208d59deee6693d4e1e3152a947d50b61dbf4777aa6b73",
+  "origin": "base",
+  "label": "安娜",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Anna.glb"
+ },
+ "local-6d7dda325ea08698d2eb806d": {
+  "sha256": "0771e4a2d280d02af4b8ad411dafc6accc962aacdcd0f4f0a7f891394d92da0e",
+  "origin": "base",
+  "label": "爱丽丝（武装·剧情）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/特殊造型/模型/Arisu (Battle) (Scenario).glb"
+ },
+ "IYo_hZeo-lW98aqF": {
+  "sha256": "52405f4d29a0c77f25f415a8db8d05f766da379fa796d5bcf6bcc7ee41859da1",
+  "origin": "base",
+  "label": "爱丽丝（女仆）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Arisu (Maid).glb"
+ },
+ "local-be255d68809dd85165f68236": {
+  "sha256": "e22ced7d12d7e2027eee49be8ffec35086844f2ec4c5edd8d5eeef6e324c202d",
+  "origin": "base",
+  "label": "若藻（装甲车）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/特殊造型/模型/ArmoredCar_Wakamo_MG.glb"
+ },
+ "23D6oR7ZCaqjgYvW": {
+  "sha256": "9ebc64ee08a1155e860a00a853dbc0ddf0b52d63a9759545b72338c1b6baac75",
+  "origin": "base",
+  "label": "爱露",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Aru.glb"
+ },
+ "c6f512SmO7I1mbT1": {
+  "sha256": "9d90f729ae25839b4fc0fda4d6feb1327a57a9da1da265103d22072ed6c5d498",
+  "origin": "base",
+  "label": "爱露（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Aru (Dress).glb"
+ },
+ "5IILAJHpN73UJvWn": {
+  "sha256": "87e07aa279461e67c69daf95967bf1b4823f15e9e8f7943e2a4a639cdd73c460",
+  "origin": "base",
+  "label": "爱露（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Aru (New Year).glb"
+ },
+ "local-10f067ae2861e4d8e320b7e8": {
+  "sha256": "6dd3fe97ec67ea2ed9e1fc80928817d3595b5e400e5de23ab9530a6d85e82d80",
+  "origin": "base",
+  "label": "明日香（敌方）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Asuka（敌方）.glb"
+ },
+ "kNM63IxbH19KgIjo": {
+  "sha256": "3e465420f4176ed28682faee721f772a6b0b410dea2971126cdbb953b3cc3591",
+  "origin": "base",
+  "label": "明日奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Asuna.glb"
+ },
+ "_KARbUkGM6WNaOxr": {
+  "sha256": "dbbb7c067b53d33d41e506290097f6987781a29bab51e2b89a7a5af678aadac1",
+  "origin": "base",
+  "label": "明日奈（兔女郎）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Asuna (Bunny Girl).glb"
+ },
+ "kT0IaWkg7gpTvWMk": {
+  "sha256": "ea4073d66e15c7f60caad84cf4f75014de1c86bcde5ce6064c418ab8b7cd0589",
+  "origin": "base",
+  "label": "亚津子",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Atsuko.glb"
+ },
+ "BBqkKIAM-u8f3alp": {
+  "sha256": "83086b35afe4904489e1cf258f5cb678c732af507d5f97899770713ae100fc3f",
+  "origin": "base",
+  "label": "亚津子（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Atsuko (Swimsuit).glb"
+ },
+ "local-facc9163834d4febdf8127fb": {
+  "sha256": "16b7e79f266161aa5417dbd7325b4610003ea10df0f9219a551648f435b32cba",
+  "origin": "base",
+  "label": "七棱菖蒲",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Ayame.glb"
+ },
+ "local-a984251a87671d06777fceba": {
+  "sha256": "2395a68157bd6c8079ce445f576e2f1a291ef32f67f46ffeb2ca09e2947f6a4d",
+  "origin": "base",
+  "label": "七棱菖蒲（异化）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Ayame (Corrupted).glb"
+ },
+ "kqWS7rFCU4f2oOkr": {
+  "sha256": "16ca91bdd5604d791cf7b2d52221927621dab05c780cc6ae020820f2e6add019",
+  "origin": "base",
+  "label": "绫音",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ayane.glb"
+ },
+ "DKbMrWV2F0FVf0lJ": {
+  "sha256": "5e393372657dcabb82b682322a290878e48cd3fddeaf5275141baa64497e6059",
+  "origin": "base",
+  "label": "绫音（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ayane (Swimsuit).glb"
+ },
+ "8Dgs2rZJcLv9qKlF": {
+  "sha256": "bbe61271512ebe68caadfadcb35f743baea5ab392b0f135b0004c481166f6d21",
+  "origin": "base",
+  "label": "梓",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Azusa.glb"
+ },
+ "local-8a58995c6be5a6b9b9e6484e": {
+  "sha256": "396ddda94be7c20f61bd5a817f0a5daead85d7be48974a0cba7ac46bb0c31980",
+  "origin": "base",
+  "label": "梓（赛车）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/学生造型/模型/Azusa (Racing).glb"
+ },
+ "KPPmKnFSLyzkGMv7": {
+  "sha256": "f1cac665ab1c280f2af50633bb7b6c5117750768a04908963d33c311ce4d8a56",
+  "origin": "base",
+  "label": "梓（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Azusa (Swimsuit).glb"
+ },
+ "3OOYesPGbKan5esU": {
+  "sha256": "d5707055ebabac9b0c22e4c729125d979071e6a1fc9970a7ab8c96e2b6b85b92",
+  "origin": "base",
+  "label": "切里诺",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Cherino.glb"
+ },
+ "FYtUTgaZQ7YCGApa": {
+  "sha256": "ccb06df61174962522ce441d74eb820d6b9f47af6ff5ba062057eef06faf1e39",
+  "origin": "base",
+  "label": "切里诺（温泉）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Cherino (Hot Spring).glb"
+ },
+ "n-ZXzt17M7XW-DS3": {
+  "sha256": "f1c0f4aedc4c80044e6278d2393594039abd6b11d341cde560a4723c5f9e0e5a",
+  "origin": "base",
+  "label": "千明",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chiaki.glb"
+ },
+ "local-232214ea1a8a9be134f5d252": {
+  "sha256": "98fd25367bea22294a3f6f6a7cf6b51d0b8d4e8f5a6e6cfadeea4cab587f561d",
+  "origin": "base",
+  "label": "千明（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chiaki (Swimsuit).glb"
+ },
+ "MlbnrG_jWtb7DFQ9": {
+  "sha256": "eb6f49aa29c76f4dda6cf8026614a56cf6587c051fbc88da4c9b838d349745b4",
+  "origin": "base",
+  "label": "千寻",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chihiro.glb"
+ },
+ "KUeStPBKyi-ZH4da": {
+  "sha256": "0ea1b7170b2b05ddf779381a3166a0a011374b264b80b7040c87d00a9fe652e3",
+  "origin": "base",
+  "label": "千夏",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chinatsu.glb"
+ },
+ "844O67jgS_GGEJVj": {
+  "sha256": "27c1ee16bae745e9f90fb4b1d6959b26779e0b7317d07bb68f2a4ad637a11a2f",
+  "origin": "base",
+  "label": "千夏（温泉）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chinatsu (Hot Spring).glb"
+ },
+ "tQa7fZfkLHFwWYt1": {
+  "sha256": "539be4f9acfeb35e3db79a40d317803a7023e0e8be11734768d9bc24b7d79bb1",
+  "origin": "base",
+  "label": "千世",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chise.glb"
+ },
+ "Db-UgGxt1ZaunKz_": {
+  "sha256": "693a451f7e3674aede531725bdbd0001b540cd0f7f21635267f8587e7b168a6c",
+  "origin": "base",
+  "label": "千世（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Chise (Swimsuit).glb"
+ },
+ "local-659468d5332a6528264e7556": {
+  "sha256": "f951eb656fb2e04660f47f9438c0cb6cd6cd9d79f67ee8dc4ca713eef621ec93",
+  "origin": "base",
+  "label": "黑龟组机器人（突击步枪）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/Droid_Kurokame_AR.glb"
+ },
+ "local-7e34a911d493285a928db378": {
+  "sha256": "dbd4fdb74fb4b0068550c58765b5983d00fd4841cfb4889909eb132f825c2931",
+  "origin": "base",
+  "label": "黑龟组机器人（火箭筒）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/Droid_Kurokame_RL.glb"
+ },
+ "local-8749e448654a233e13e0707f": {
+  "sha256": "e5890b48fa55d0d7ac07dcc3d4353bbdd01b8d920a49c3f2d9d35f4581bd0061",
+  "origin": "base",
+  "label": "瘦型机器人（突击步枪）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/DroidThin_Hippie_AR.glb"
+ },
+ "local-810e6f53e7fee4c84156f21b": {
+  "sha256": "841bff5022f370cb62b43c0d6ed7cc634b7ecbb1fd8be65e7b18af1520080437",
+  "origin": "base",
+  "label": "瘦型机器人（手枪）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/DroidThin_Hippie_HG.glb"
+ },
+ "local-87d429e407421866de83bfac": {
+  "sha256": "cdb0e3723bc5ef234bdc0f102739794f0942520872881dc0f2e9467b5d0503f3",
+  "origin": "base",
+  "label": "瘦型机器人（狙击枪）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/DroidThin_Hippie_SR.glb"
+ },
+ "KmBBt0f01DBKK4iM": {
+  "sha256": "51fdab95965e1e8afbda8204c4a3ad2831267aaab51157dc51c014640447d8ba",
+  "origin": "base",
+  "label": "艾米",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Eimi.glb"
+ },
+ "rXqPvzwZlCTdo7EF": {
+  "sha256": "54a01401c6b6566e3fac4f1b7da5e97a9de36a6082568c3306f89c01b1d509c1",
+  "origin": "base",
+  "label": "艾米（临战）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Eimi (Battle).glb"
+ },
+ "local-5020a0294dad182bb9c8580b": {
+  "sha256": "e30b2df3e716791c8ba67f659aae305f6cb9e5ba4c3321c0e18e6b0b3d60cc9a",
+  "origin": "base",
+  "label": "艾米（临战·剧情）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/特殊造型/模型/Eimi (Battle) (Scenario).glb"
+ },
+ "a5hgpJ5ibdJS6bcf": {
+  "sha256": "b040cae59baf426ca30a866591bed3e550d2e2414737d13076b2304bb7520899",
+  "origin": "base",
+  "label": "艾米（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Eimi (Swimsuit).glb"
+ },
+ "local-1140fb23114902833fee0c0e": {
+  "sha256": "a58ce064930d7802a84986a4e729aa78b8caf2f1225d8668c89186f83bbfa3f3",
+  "origin": "base",
+  "label": "猫鬼黑影（总力战）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/EN0006_Original.glb"
+ },
+ "pQ0NpSDkQX98dqr9": {
+  "sha256": "02f3ca555d6b3c6a97158cefe07f2d458b87af773fb62b1cba069b710a179bc2",
+  "origin": "base",
+  "label": "绘里",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Eri.glb"
+ },
+ "6sSp79F9rZAjU_FL": {
+  "sha256": "f45734e24d03094e65b5be8aa22bf8c0d5f14499e5248d4affed90a2c8c28b0c",
+  "origin": "base",
+  "label": "绘梨香",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Erika.glb"
+ },
+ "local-1540c91648373ac9bb88e1e0": {
+  "sha256": "024267f3908fdf7d970d0c384be22fb6c53c44eae8fdca2006c5db7bd658dfa8",
+  "origin": "base",
+  "label": "绘里奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Erina.glb"
+ },
+ "HZZWHeQ82JmThv2F": {
+  "sha256": "5a4e1ae40a694867fbee0b02d20f0a3729153b7512e5065178c046b0bcd29f17",
+  "origin": "base",
+  "label": "吹雪",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Fubuki.glb"
+ },
+ "xLUvql24t0Z5vhgB": {
+  "sha256": "5f578828c05af410cce3d8f03f08c05ee31f4ad71058df8de4ce1b9a8da62ae2",
+  "origin": "base",
+  "label": "风香",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Fuuka.glb"
+ },
+ "DKFu15Q995IUksPL": {
+  "sha256": "7e0ec533bf67533285d654507ec9522918824e5d082352756269f3dbf69561ec",
+  "origin": "base",
+  "label": "风香（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Fuuka (New Year).glb"
+ },
+ "WHuwIEbFOxPGVM2D": {
+  "sha256": "bc46d17c39d3b2a6742a2a51a0a387d7b4ac57ddf08c7f4289ebea592cb92b56",
+  "origin": "base",
+  "label": "冬",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Fuyu.glb"
+ },
+ "local-5c840c0dba2411139a8e2798": {
+  "sha256": "baec9dee9713644af62b0bba0e52ea3273a46ad10434b381d041f099a8937cc4",
+  "origin": "base",
+  "label": "阿里乌斯防毒面具部员（榴弹发射器）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/GasMask_Arius_GL.glb"
+ },
+ "local-1df61cb80914d350e33e09d4": {
+  "sha256": "1f40a925db43413ad2a201edb82e8033d4e9067535a150b3c5a50abf4cdf3b51",
+  "origin": "base",
+  "label": "阿里乌斯防毒面具部员（重机枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/GasMask_Arius_HMG.glb"
+ },
+ "local-2a3743ca524c0e2b0552487b": {
+  "sha256": "a35e861ef8bf52ff20a1b2a23b27d026cc08df152b59ed8520f120894e426542",
+  "origin": "base",
+  "label": "阿里乌斯防毒面具部员（冲锋枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/GasMask_Arius_SMG.glb"
+ },
+ "local-c0cd7feba03e7f27cf226b43": {
+  "sha256": "6c559dcf880e4cd39170f42dc3855b9766410b8d5f2138c703fecf453b21b9ec",
+  "origin": "base",
+  "label": "玄龙门部员（手枪）",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Genryumon Mob (HG).glb"
+ },
+ "local-990c841ff01bfc9a9cca5996": {
+  "sha256": "809ef487597d4c0d83dd5941bd4eb2d8fd8814e17278a80d35c4fd9bdf584495",
+  "origin": "base",
+  "label": "玄龙门部员（机枪）",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Genryumon Mob (MG).glb"
+ },
+ "K5G3GlBjb7vr26Nq": {
+  "sha256": "f20566f8c114cfad48be3462505d9cb53f572bb7a7d763106e6784869af1fac0",
+  "origin": "base",
+  "label": "花江",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hanae.glb"
+ },
+ "ZuanefUONJqgnK4a": {
+  "sha256": "0a6c4932c1a47b03a47d3d053df2caec079972fc78118166bcecb0012d74a5d7",
+  "origin": "base",
+  "label": "花江（圣诞）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hanae (Christmas).glb"
+ },
+ "7QP7bC2V4ywZIggw": {
+  "sha256": "e88fdc0a2d7628e0947ac657b63c5d6e83a2e6d531ade1ca00f21d906fcba0fb",
+  "origin": "base",
+  "label": "花子",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hanako.glb"
+ },
+ "y9cyj3JLHY3GzOaf": {
+  "sha256": "93045d791cfcc7688ba56d12104d10ee732a60fac38caf32bdc9252e0eb3aed6",
+  "origin": "base",
+  "label": "花子（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hanako (Swimsuit).glb"
+ },
+ "dQ2FakErgHQXNkGO": {
+  "sha256": "9ccef06216a3f37fb7d907d63009994db3045cb8dcf3a8d720c7a55b9b77b65b",
+  "origin": "base",
+  "label": "晴",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hare.glb"
+ },
+ "C82qRGLtiIqe1a2z": {
+  "sha256": "f56f0261bbafa1d8dc34be042307cd3acaaf0d30233eda4792396d43bf6135c1",
+  "origin": "base",
+  "label": "晴（露营）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hare (Camping).glb"
+ },
+ "YdcccnB9Xy5SmFf_": {
+  "sha256": "64cab82c2ae2aeabee591f8ad23a011b7805f61f5b804c12e817b081d8de28c6",
+  "origin": "base",
+  "label": "春香",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Haruka.glb"
+ },
+ "6nqgOP7wtxRzrHbe": {
+  "sha256": "d13eacd0a60e7fbe530c56e6870d32cd928bd658ba7a217f1693532d2e95f0a3",
+  "origin": "base",
+  "label": "春香（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Haruka (Dress).glb"
+ },
+ "4Os-e8HWoQiLLdOv": {
+  "sha256": "6855d083fce0c7f8fbdf714ccfca97e95875e13e993de6beca3b8848eeb3848a",
+  "origin": "base",
+  "label": "春香（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Haruka (New Year).glb"
+ },
+ "Vky-gy1Kt9D-Kn_c": {
+  "sha256": "a84a97fe2fb41fbb679d358f90e8c50596db37f1d51dc6ce37a98b5ec8045dae",
+  "origin": "base",
+  "label": "莲见",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hasumi.glb"
+ },
+ "xMIIMACocbRtBPbr": {
+  "sha256": "28d5f8115d4b674ae5d01792d5a64a25c8e75f909fba0e7813f6aeeedd7bb75c",
+  "origin": "base",
+  "label": "莲见（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hasumi (Swimsuit).glb"
+ },
+ "basmdZE__qX0neWZ": {
+  "sha256": "8c92c6ec7b379ee3f1c2ab1d677beb614ae2832a164ef4034bb7f2ad250060ea",
+  "origin": "base",
+  "label": "未来",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hatsune Miku.glb"
+ },
+ "6XnpmFMvWBYufITl": {
+  "sha256": "58a29402d7e2898ba0c598a8a98da815b02bf6288809adb0d9bfbf499e9cb491",
+  "origin": "base",
+  "label": "响",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hibiki.glb"
+ },
+ "local-1ab881e9ff51f27f426619f3": {
+  "sha256": "899af35d8260ef443f64cfb3aef856113dc64bdaa2c70ae61bab6fdcfc14e521",
+  "origin": "base",
+  "label": "耶罗尼姆斯（总力战）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/20261210更新/Hieronymus.glb"
+ },
+ "6JQtQ2kdnCdyqPDU": {
+  "sha256": "cf3b9365f29ae72e5034fd954fd79f2ed9b6a5e2d62c011df12bebe57159f886",
+  "origin": "base",
+  "label": "日富美",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hifumi.glb"
+ },
+ "local-ac08c279bd107daaa64c2e96": {
+  "sha256": "30c7ddd89aefde86435fa7dd1fa22d29414b68255e8efe7c25314a9deaee6218",
+  "origin": "base",
+  "label": "日富美（赛车）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/学生造型/模型/Hifumi (Racing).glb"
+ },
+ "5LQqiCkaeNei47bZ": {
+  "sha256": "65a2115e2022b478368c77dec92f98201b47ab86133a779707ed3bd43d55f1c3",
+  "origin": "base",
+  "label": "日富美（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hifumi (Swimsuit).glb"
+ },
+ "o0AsvYBowqxND1DX": {
+  "sha256": "e47e1174c50864d22853176b55826e34cdffe8aeae91bfcfb5b129c138ad5bc1",
+  "origin": "base",
+  "label": "光",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hikari.glb"
+ },
+ "lFIwSDJOQk7EPf21": {
+  "sha256": "295f103f2286627e3d48eafe4122ee8e66df571cf60528a1799a2218cd208d27",
+  "origin": "base",
+  "label": "日鞠",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Himari.glb"
+ },
+ "1Z6NDDFPPMW38lRS": {
+  "sha256": "f1b056778f4c15d7709ce04d753c07d60fb2d30989e7802304511f7344eb645d",
+  "origin": "base",
+  "label": "日鞠（临战）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Himari (Battle).glb"
+ },
+ "LQBHDQ5wJFKt3alr": {
+  "sha256": "0bbffb3f2e498974ae82c2d9660376d6165bf9b25c0a5e2c3fbbceb451e0d8ff",
+  "origin": "base",
+  "label": "日奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hina.glb"
+ },
+ "Z6F7qgRMLSY_SHmP": {
+  "sha256": "d6ce30b87b0bbf2788e9f0ad861b78ef7696151d59ad3050957635ce417f94a9",
+  "origin": "base",
+  "label": "日奈（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hina (Dress).glb"
+ },
+ "local-dbdb31b4ea77ced219ab2ad6": {
+  "sha256": "3c2e279363dd0718f73ee5c96bd44a00103f1584822e7da335f59b4a932dc7c6",
+  "origin": "base",
+  "label": "日奈（睡衣）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hina (Pajama).glb"
+ },
+ "lvE_SwgePSjcYOBu": {
+  "sha256": "dc924a0d66e69a0cd143b160a1a27d8cd3acef5f4844e8f14558949dadda51be",
+  "origin": "base",
+  "label": "日奈（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hina (Swimsuit).glb"
+ },
+ "J3R96Iw5ADrTChym": {
+  "sha256": "765dd09ffbf4688d2c703e2e41aa374819faca0e056712af1683d1c1d4ba2fa8",
+  "origin": "base",
+  "label": "日向",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hinata.glb"
+ },
+ "20IyRLkJ75kQ6OtN": {
+  "sha256": "e03f50d013de7da561a760fc728c9fafd89d60c22a9749ab58c1270200ff66aa",
+  "origin": "base",
+  "label": "日向（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hinata (Swimsuit).glb"
+ },
+ "Pc3szwaM233sj2l8": {
+  "sha256": "ec38e7ad1f598e17e10230c05b7540265dc84b2f1615eead523d8480ab900f31",
+  "origin": "base",
+  "label": "日和",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hiyori.glb"
+ },
+ "s1TrpSk2uywjx9xG": {
+  "sha256": "abf633d1af96f22783ac61d2fe01fc6f6ccae3e178f646b99848eeebc8317384",
+  "origin": "base",
+  "label": "日和（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hiyori (Swimsuit).glb"
+ },
+ "bbt3EH49-KdiVCvt": {
+  "sha256": "3e4f1c378541ba1261352003f61c79aae94ef3c584e9e63d74856af1c672fe2a",
+  "origin": "base",
+  "label": "星野",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hoshino.glb"
+ },
+ "local-67b42fa18bcc54ad104885fc": {
+  "sha256": "32afc48061b2ef5b1a73bc0d8e6d18bbac9225240ff30d435154f90c1adb5570",
+  "origin": "base",
+  "label": "星野（临战·防御型）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hoshino (Battle CH0258_02).glb"
+ },
+ "bbt3EH49-KdiVCvt~71ecfe7873": {
+  "sha256": "d3ee05239f2627ce9ebbff7602765c94517ed375d6a22f01e602d71a4bd4b8db",
+  "origin": "base",
+  "label": "星野（临战·隐藏造型）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Hoshino (Battle).glb"
+ },
+ "local-29fb1ed73fa93a031d4ff618": {
+  "sha256": "33ae7ae97935c4e8a339841f134603ab13940e63baa05af6d98eed2c05ac6aef",
+  "origin": "base",
+  "label": "星野＊恐怖（敌方）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Hoshino (Terror).glb"
+ },
+ "local-694a39e3cc1dce05a81eca0c": {
+  "sha256": "841ea81e28ca1056f39105dc206607665a3f0092d65bc720aac6a48c4697402b",
+  "origin": "base",
+  "label": "伊吹（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ibuki (Swimsuit).glb"
+ },
+ "Mx1w0t5Q-HwcDtCy": {
+  "sha256": "05c76b53d895d7460afb42327255bf8de80b29120a74ee5d751f735a944d3a7e",
+  "origin": "base",
+  "label": "一花",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ichika.glb"
+ },
+ "E07DL_E-ZbIpdoRR": {
+  "sha256": "9c0223259a60ad811398f68f66e4d5583f45dc862291083f7e0b7f8ab5041ea3",
+  "origin": "base",
+  "label": "一花（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ichika (Swimsuit).glb"
+ },
+ "ehKCJmvSw2biTsK_": {
+  "sha256": "1c7d05a30a55de4ddd022c9346fea6f8b715689deb8d2cc5c79095bb8b75e0e4",
+  "origin": "base",
+  "label": "伊织（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Iori (Swimsuit).glb"
+ },
+ "y5PjsFoUJcP04fBQ": {
+  "sha256": "f12380a3fa974cfef4d56a8b9649efbc8e0f219fef92a010e6a74ceb5dda50b4",
+  "origin": "base",
+  "label": "泉（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Izumi (New Year).glb"
+ },
+ "7fV_xMn-ha1dNy3D": {
+  "sha256": "0d739bef037aabd3645c40fb76041a2138e6a1079351633ccfa7f3010436f1a3",
+  "origin": "base",
+  "label": "泉（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Izumi (Swimsuit).glb"
+ },
+ "WYrcNhQgu2gzYZbB": {
+  "sha256": "7aa689fae641e81e6b90ca2b91abb5adfc7f43e88c27d9281d351c45c5a8f3e2",
+  "origin": "base",
+  "label": "泉奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Izuna.glb"
+ },
+ "PXPcHv6_g6v5bg3c": {
+  "sha256": "7851cbe8246900c936e24ac79d1111e47551312dbc108923f902d5c565ff0303",
+  "origin": "base",
+  "label": "泉奈（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Izuna (Swimsuit).glb"
+ },
+ "Mjjr1vQOlcrkrX3U": {
+  "sha256": "129e654a5bff54b0d999459882251b891c12db70bfa78980dacaf44113c61f5b",
+  "origin": "base",
+  "label": "纯子（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Junko (New Year).glb"
+ },
+ "h36vA3PkDitbs3nb": {
+  "sha256": "3a3cfe96970f59caa9ee8b74eb0f2ce1247a5d99947669d8cc19956fe8b574bb",
+  "origin": "base",
+  "label": "朱莉（打工）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Juri (Part-Timer).glb"
+ },
+ "4FUz05jZYj1MUOC0": {
+  "sha256": "91d1fcdfd9a2e0178f94bfefe897a09e7c9687d6f9d7956b74e3f58f364b1150",
+  "origin": "base",
+  "label": "枫",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kaede.glb"
+ },
+ "07VGJLlkXQosoVUH": {
+  "sha256": "ec39bf49c2a8f59dcd3d1620012695388db0733300e98da8bb0ad6b125dd1073",
+  "origin": "base",
+  "label": "果穗",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kaho.glb"
+ },
+ "local-b67c243c0c4396055ce94d40": {
+  "sha256": "5b325cf7b6e1d23e8bd8060210c46c5a98463a35973c8cbb354c06aa2ff1f958",
+  "origin": "base",
+  "label": "KaitenFX_MK0",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/KaitenFX_MK0.glb"
+ },
+ "local-e6b23bd942ab625052f9a083": {
+  "sha256": "708589b3b92373bbe3b18640ee3e78dd2efe3aac83abf269bba40c6186d7a524",
+  "origin": "base",
+  "label": "寿司战队 · 黑（手枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Kaitenranger_Black_HG.glb"
+ },
+ "local-e2c3faad8a8e444169e827bf": {
+  "sha256": "6d2c1d890b6e5e990853d8aa264cee94101018032edf27a88b9d68525722530c",
+  "origin": "base",
+  "label": "寿司战队 · 绿（重机枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Kaitenranger_Green_HMG.glb"
+ },
+ "local-e4cecdaf6d41cc92391635d1": {
+  "sha256": "c78fbe4bfcf99e3994a529863f8403b6d75dbfdb05dbd307ad15685855cd6f7b",
+  "origin": "base",
+  "label": "Kaitenranger_Pink_RL",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Kaitenranger_Pink_RL.glb"
+ },
+ "local-b8b56d3cee51d7f549ab273e": {
+  "sha256": "997b308db5fea4bd31549cab517890c6d6428524b2bebd01c0b03079a64459e1",
+  "origin": "base",
+  "label": "寿司战队 · 红（步枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Kaitenranger_Red_AR.glb"
+ },
+ "local-01d464df691a53d7a275446e": {
+  "sha256": "53c9078f389e439d3542ee7d7b7e608f30de0ed5db541faf8e1e76e9e2e10ab1",
+  "origin": "base",
+  "label": "寿司战队 · 黄（狙击枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Kaitenranger_Yellow_SR.glb"
+ },
+ "731V2uOcvtRovPF3": {
+  "sha256": "3ab78a19bed2f58e435e50b7022cc74c9391522b456fef697e5768120d0edd1c",
+  "origin": "base",
+  "label": "康娜",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kanna.glb"
+ },
+ "_CDU1q_5SjWdso5k": {
+  "sha256": "7bed1598d2c33ace3ae922b73170dfb03a81b31cbfff7e042aab303f7cabba09",
+  "origin": "base",
+  "label": "康娜（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kanna (Swimsuit).glb"
+ },
+ "Gzi747WQgf_dgxNx": {
+  "sha256": "4090ec852b9c62e427a79b528cc5203fa849cd63bb6b2fe9bde09b16d1950e57",
+  "origin": "base",
+  "label": "庚",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kanoe.glb"
+ },
+ "wftWxjZo2n_onZgc": {
+  "sha256": "9433df6515e4afe192b88c8842f2734b1d417d9b8c784aea610c244ab576692e",
+  "origin": "base",
+  "label": "花凛",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Karin.glb"
+ },
+ "YegIrqRYEUVqKs9d": {
+  "sha256": "4482b7f4fd54262fd6b5ce3620ed15c56c14c77a0c8cd18a6b8bc4e7e1f8e70d",
+  "origin": "base",
+  "label": "花凛（兔女郎）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Karin (Bunny Girl).glb"
+ },
+ "local-7a01f8331e0a83b80b2e9bcf": {
+  "sha256": "be47057e27e48353abc5423dbfb45c063fed3a2c87d758e8ec1370db2a27ca11",
+  "origin": "base",
+  "label": "霞（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kasumi (Swimsuit).glb"
+ },
+ "zFhEP02Ml8h31jMk": {
+  "sha256": "96c5966fcb1c7f871e2e0ce1f67a0f8ecf6747dc5949ee7d026c3d2ca51a0662",
+  "origin": "base",
+  "label": "佳代子",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kayoko.glb"
+ },
+ "-I0fcvX-ydpg3LKs": {
+  "sha256": "25c7a935b4576765ebd2263206645609e8de64d9f82a4453fbb555b566dc3d12",
+  "origin": "base",
+  "label": "佳代子（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kayoko (Dress).glb"
+ },
+ "DfbdMa9JW58M2R4S": {
+  "sha256": "752a436bb7602ba39bdc7e3d106b40560993e415917584609a232b42e2a3fe3e",
+  "origin": "base",
+  "label": "和纱（乐团）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kazusa (Band).glb"
+ },
+ "mugGExLx65ESSkhC": {
+  "sha256": "eae652421d870907e5b450eac067e99bc07fe232a82af886b464d617956fa158",
+  "origin": "base",
+  "label": "柯伊",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kei.glb"
+ },
+ "local-37d735c730294f75d2580acf": {
+  "sha256": "472e5129d86c979935a5b2694b2c2996390c36f764a1dbd88bc02ba7482cdbe4",
+  "origin": "base",
+  "label": "柯伊（剧情 1）",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Kei (Scenario 1).glb"
+ },
+ "local-5ec45a56be793600bf87b2b8": {
+  "sha256": "b5296e489db087f1bf78297eba9bc95d6ddff0aed20fee182c4b28b2eec119c7",
+  "origin": "base",
+  "label": "柯伊（剧情 2）",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Kei (Scenario 2).glb"
+ },
+ "lfedleDfz8frWpeA": {
+  "sha256": "fe9c72ec266b1ae0b7f826807f85aad2206b33bcd262ce33eb90cbf92e7d1e91",
+  "origin": "base",
+  "label": "桔梗",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kikyou.glb"
+ },
+ "muCaIRloUmFDdti-": {
+  "sha256": "4ce50b3ef170aaed991da97c7f4964ebae871360b4658c2a7e7bbb524ce91b50",
+  "origin": "base",
+  "label": "桔梗（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kikyou (Swimsuit).glb"
+ },
+ "X3ZB-Pk_34ZfN_nF": {
+  "sha256": "49d07e56e94793cbfe9938e43b8af9abd16200331183b5663764d393a754015f",
+  "origin": "base",
+  "label": "绮罗罗",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kirara.glb"
+ },
+ "Pf80rgLwMOUyNwCV": {
+  "sha256": "a3294c0e89481cad96c519161b8f4f3a4a0fa0419e0bc8d5bd98ed0f415f9a6a",
+  "origin": "base",
+  "label": "桐乃",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kirino.glb"
+ },
+ "E8CPnDXL-67hlLVw": {
+  "sha256": "ab0cb69e91f386d7e7ad759c709b836bcdc9f1567adf6932d0b3290b66396b7f",
+  "origin": "base",
+  "label": "桐乃（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kirino (Swimsuit).glb"
+ },
+ "SObA9nsuNP2JbgPI": {
+  "sha256": "8461915345c0b0c81378c4c2822fee071d30a378c0c9b48beba81a7479a44eba",
+  "origin": "base",
+  "label": "妃咲",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kisaki.glb"
+ },
+ "vRRx2s4AdrJIVNuh": {
+  "sha256": "cb0e5d468986b68c25a9c47bedf2da2faabff257912ec716c00b45b0f53639ed",
+  "origin": "base",
+  "label": "妃咲（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kisaki (Swimsuit).glb"
+ },
+ "qz_cSZK-glaRdV_d": {
+  "sha256": "b770e4e6d3adbd876eee87b11dffd8c94bb73b853e66479c0ee9a0be5231d698",
+  "origin": "base",
+  "label": "小春（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Koharu (Swimsuit).glb"
+ },
+ "rhuRle9hN6YAsk5k": {
+  "sha256": "090f817d7750333b7aedb4bb12cf3ad8a6ee4da750ac08d98510abdf6c014d02",
+  "origin": "base",
+  "label": "心奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kokona.glb"
+ },
+ "local-1791019474d9bf5395919bfe": {
+  "sha256": "a8b3a58356d469fc2fb9849ff61436198a2794a955a79b1f96b4e7b7f284e3fd",
+  "origin": "base",
+  "label": "心",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kokoro.glb"
+ },
+ "kaXEoN7aDYsuDY-c": {
+  "sha256": "2ac181d1a48550820a8e8941c83fe735e6540fc9e849f4f31d56e1315987f72d",
+  "origin": "base",
+  "label": "木乃香",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Konoka.glb"
+ },
+ "Cyelo_6ZRnf5A7Hm": {
+  "sha256": "7c65c8c1abab7818a300267ab06d09a12e06dbaf776816a48e24aed18527c7dd",
+  "origin": "base",
+  "label": "小玉",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kotama.glb"
+ },
+ "o_dqd6jIGuORNejp": {
+  "sha256": "33f53430b204081243ecc6715e3f1dd3d401239dfa46e2feaf8228c53e558a92",
+  "origin": "base",
+  "label": "小玉（露营）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kotama (Camping).glb"
+ },
+ "local-9feb928f7de99b4c784e04ce": {
+  "sha256": "f971c087f1b36f67d0320f93f96d8cc9fa06553e534b9e9095e0cc29fd55594d",
+  "origin": "base",
+  "label": "琴音",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kotone.glb"
+ },
+ "uTjTE_xOnUSvO2ki": {
+  "sha256": "1a7933b71cf54c9e364f8b90ac88111b68f6728c8d6317dad411bd9acdfb4510",
+  "origin": "base",
+  "label": "琴里（应援团）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kotori (Cheerleader).glb"
+ },
+ "LG06ntNIWoka4Fie": {
+  "sha256": "9802f5723ad5f88acaa17be3089f5331a6a998e5be4fda288564829db3d98450",
+  "origin": "base",
+  "label": "小雪（睡衣）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Koyuki (Pajama).glb"
+ },
+ "local-9703ea2a55c062422ab0d924": {
+  "sha256": "39a4d16d7f4e4717bf975886b81f89e006d2c3839ba81848d099459574f92d4c",
+  "origin": "base",
+  "label": "黑（总力战 · 白与黑）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Kuro_Original.glb"
+ },
+ "uwco-bEVOdYPwGN_": {
+  "sha256": "63f078754671a712bb0797a80cc623095ee9e76e1c82c2d1b034103cfaa84807",
+  "origin": "base",
+  "label": "胡桃",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Kurumi.glb"
+ },
+ "7GSJ_b4SOmnmCYYO": {
+  "sha256": "33783e6040369f438279c3f5ff2cd319346cea65855e0f2097ffe67ce830d403",
+  "origin": "base",
+  "label": "真纪",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Maki.glb"
+ },
+ "HJr0oh-KocXbbKUk": {
+  "sha256": "3effae134444abdc7a64beaaa1794070b8d3d4907f5b96dc9a8c085259122488",
+  "origin": "base",
+  "label": "真琴",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Makoto.glb"
+ },
+ "local-fb4d0298ad548ffc9daa08bf": {
+  "sha256": "7953caa169e21f1322c907e494e2117052972d3e445d74fc043cf397426b4d1a",
+  "origin": "base",
+  "label": "真琴（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Makoto (Swimsuit).glb"
+ },
+ "local-81ee218c5685280969123b7b": {
+  "sha256": "0d9db3df4e4bcf5912dc99786b1f938b3117d7e2d877e42af2cfc49178852c7e",
+  "origin": "base",
+  "label": "马尔库特（战斗形态）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Malkuth (Raid).glb"
+ },
+ "8eDkNCb1Hm5rwZn_": {
+  "sha256": "cf87b1b6509370ecd17283bb5a6a65ba77f5ec16e1b6bc7617136bfc2eb8f736",
+  "origin": "base",
+  "label": "玛丽",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mari.glb"
+ },
+ "XhoOIgzC5_p481UN": {
+  "sha256": "60ea93c0dd4b8375cb45d69aa4e852ff85f043da7046f0a38b8db115a899efaf",
+  "origin": "base",
+  "label": "玛丽（偶像）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mari (Idol).glb"
+ },
+ "QZsdPHasoh52cZMK": {
+  "sha256": "18fd6ab590393c62112914d89457931ae12d52f14c3756932eaf85fbae9da7b8",
+  "origin": "base",
+  "label": "玛丽（体操服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mari (Sportswear).glb"
+ },
+ "MBemXIjZGG4dnc3x": {
+  "sha256": "d1b09240f9017f444205d329052a6a840db4123598a06bec453360d91036c0e3",
+  "origin": "base",
+  "label": "真里奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Marina.glb"
+ },
+ "C-QdHGxGF_rud6oF": {
+  "sha256": "e803e02dc26636f3e82b360aa6e3797ba4f40c9913c52aa26c5ba03e35b4622b",
+  "origin": "base",
+  "label": "真里奈（旗袍）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Marina (Qipao).glb"
+ },
+ "pWOuXmeSyx5YHyE5": {
+  "sha256": "6d64d557fbcd4d9a3d8df1d044c97f45ef1fe443a2bce680f5e4dab1e40805fc",
+  "origin": "base",
+  "label": "真白（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mashiro (Swimsuit).glb"
+ },
+ "a8CnlP5apnV0vHqf": {
+  "sha256": "b223e70d1a4ff5c3b198ba4ca31cd39c51c02f343f2db4ba160270a5cc24c77d",
+  "origin": "base",
+  "label": "惠",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Megu.glb"
+ },
+ "PRx-M6CdzfD06RTF": {
+  "sha256": "e1e854ce220ab71b6f80429e4cd26b0e5347884032f60de3f1f477b3e60b911d",
+  "origin": "base",
+  "label": "芽瑠",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Meru.glb"
+ },
+ "LvnhZWhh4WNBD1Sf": {
+  "sha256": "632effbf8f0a29a20387881c236df0f348ecca0800c1f16a942b2c51fa67a399",
+  "origin": "base",
+  "label": "满",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Michiru.glb"
+ },
+ "bjxnDLYw8iWkHHCH": {
+  "sha256": "dea6713c20d5b9fd5633c85072c7e7beba7a6d1c215a383742f73677b1a14535",
+  "origin": "base",
+  "label": "满（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Michiru (Dress).glb"
+ },
+ "atjoaS-CnpK-pJfV": {
+  "sha256": "b87d03196900bc0daf0d7b08600d90aaa16877ae59fc6328923bb7826f33517b",
+  "origin": "base",
+  "label": "绿（女仆）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Midori (Maid).glb"
+ },
+ "gJF9iWrGv571hLWp": {
+  "sha256": "f63de6b1cd096e770fc04a4c2d0cf90757f45d05e75444ad57d2495bbd223048",
+  "origin": "base",
+  "label": "未花",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mika.glb"
+ },
+ "DTnsCimrgf0DK9bJ": {
+  "sha256": "fa19382f7464dd7e5d34b022b4fc1482bd2365d628f959fd0cafdf11c80447cd",
+  "origin": "base",
+  "label": "未花（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mika (Swimsuit).glb"
+ },
+ "local-c79f6238b0e9a06ba2640e6f": {
+  "sha256": "341e7419fce7511fc36cb9dcd6bfd54144747661c04556379560f2deddb64b28",
+  "origin": "base",
+  "label": "未花（敌方）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/20261210更新/MikaEnemy_Original.glb"
+ },
+ "uyLWPuFWVI3I9VhA": {
+  "sha256": "2f5e8ce508546099c15368cb08b92c0e6cbc2857689a935bf5200a5524461c69",
+  "origin": "base",
+  "label": "三森（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mimori (Swimsuit).glb"
+ },
+ "RldK-evFSdZ6cN51": {
+  "sha256": "e08ce44366d88288bbd37370538fb5ef29c0384fb3e210fbac73df155674df59",
+  "origin": "base",
+  "label": "南",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mina.glb"
+ },
+ "0H2OJNHqkZ_sNw-7": {
+  "sha256": "8ba9831dde60947c36018e6c73ba46193d31f00ec9362dd68111904bae59e9d8",
+  "origin": "base",
+  "label": "美祢",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mine.glb"
+ },
+ "YLdB99XUFzYIb_58": {
+  "sha256": "39b98e739f8136b432fda88233a77694ff58e3d3e0bf16f8d4fb64a29a384154",
+  "origin": "base",
+  "label": "美祢（偶像）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mine (Idol).glb"
+ },
+ "86Y-2hmfiIWJxDqu": {
+  "sha256": "04909d7f5a81ce6d068b66d496e405396aea316a8f8c4973b0aa47f23c26c7dc",
+  "origin": "base",
+  "label": "实梨",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Minori.glb"
+ },
+ "js8i3Urp4F2wxQPL": {
+  "sha256": "2f84536b784e9b5110ca4f264cce85add8b38ead310a6c65ff5c8230fb7e3019",
+  "origin": "base",
+  "label": "美琴",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Misaka Mikoto.glb"
+ },
+ "wNiMlTefl1hpsx06": {
+  "sha256": "4528ee7e3d977005f48cadc23d597ed3a6df97593a6c7abb0056b13975310c97",
+  "origin": "base",
+  "label": "美咲",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Misaki.glb"
+ },
+ "dRdoOQRs5dzb89zC": {
+  "sha256": "a3814621688c5e51ec056f12da3b80219a3f81d49362157f3f223d14e653d9d3",
+  "origin": "base",
+  "label": "美咲（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Misaki (Swimsuit).glb"
+ },
+ "lJPFjx2Tdc9wo4yL": {
+  "sha256": "f79ecade5eb6a15fd66c585ea67ab65c22fdb340bb263970e2a02d387b1b6247",
+  "origin": "base",
+  "label": "宫子",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Miyako.glb"
+ },
+ "3XSpImuGNHjACt4h": {
+  "sha256": "d65938946dfdeadb6205afaa28f6fb7c16c410366bd322d62f3e7c4d63b0af4b",
+  "origin": "base",
+  "label": "宫子（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Miyako (Swimsuit).glb"
+ },
+ "a6BpjuESubGruu9q": {
+  "sha256": "6aff115d81f56f1ba0688bb97dd32e2ada76fa1e48b5c652f323d956d6f99a74",
+  "origin": "base",
+  "label": "美游",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Miyu.glb"
+ },
+ "OaZUI--Jv8w_r98x": {
+  "sha256": "237ba0550e78e5266660424adbb4d220e2db9990631afdf55ad6da7b4fa0794c",
+  "origin": "base",
+  "label": "美游（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Miyu (Swimsuit).glb"
+ },
+ "jZ1Sihl5KDmQJmRz": {
+  "sha256": "745de91ea4b1966386b9a1351a4e10e1293696a35dcd8b7a354a104fba89643e",
+  "origin": "base",
+  "label": "萌绘",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Moe.glb"
+ },
+ "sx3LpYOTt6mLDYof": {
+  "sha256": "90f065a266bc527094014f736f8176a26dd9210dae0414b2c223e5a03ab370ac",
+  "origin": "base",
+  "label": "萌绘（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Moe (Swimsuit).glb"
+ },
+ "Hob6DK-GLyOGsoG9": {
+  "sha256": "fdb1c35f2926c6bc5a7ff0b5202b6b57276a64397391df9b6c375e9b73cdcdf5",
+  "origin": "base",
+  "label": "红叶",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Momiji.glb"
+ },
+ "EVWlKmR7Z_KaBeEk": {
+  "sha256": "76dc8bf93a34a9b01d132bab5b30993c0ad8f110ebecbd8532149aa1ee81f71d",
+  "origin": "base",
+  "label": "桃（女仆）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Momoi (Maid).glb"
+ },
+ "a1jZzfSSWkHT9J-o": {
+  "sha256": "17625ec8bd6af922d89a88130d21aa41e310edf55399b94f88a16b3cc6817f15",
+  "origin": "base",
+  "label": "睦月",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mutsuki.glb"
+ },
+ "rYfVkQvmmr8H0kAd": {
+  "sha256": "e642d12b4a5e6fa2de6c862bfb623da53076d2ec5f72a89889d001439b5ab8ef",
+  "origin": "base",
+  "label": "睦月（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mutsuki (Dress).glb"
+ },
+ "wvgjN5wNnAtaphne": {
+  "sha256": "bcbdf767e137403317220a9b6e9d70db860b5c7c7a3ab8530fe8df29b30b8a2b",
+  "origin": "base",
+  "label": "睦月（正月）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Mutsuki (New Year).glb"
+ },
+ "YjkxVwxBu56-wdnN": {
+  "sha256": "19cdc043909fc9e4ed0f16c1026fe4336b9b21decdd5624d68e416e08d3aa61c",
+  "origin": "base",
+  "label": "渚",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nagisa.glb"
+ },
+ "0mlRVOaP_YMQ4riq": {
+  "sha256": "b28c02c925ea09e677e3fc2d610f012ccc3f92273a513193f414a2cc8e30e0fe",
+  "origin": "base",
+  "label": "渚（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nagisa (Swimsuit).glb"
+ },
+ "4_V-dxeUtfGuVqJv": {
+  "sha256": "8833268f051d6f91327f51741da30f8b14153e63a51dcbdc9aa2a1d0565947c1",
+  "origin": "base",
+  "label": "名草",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nagusa.glb"
+ },
+ "wZj8GHdjIrJ07kTV": {
+  "sha256": "b8f823edd5102bac9d2187793b79e7094adf4feb9fb68e85d01545b0fc81c3b2",
+  "origin": "base",
+  "label": "名草（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nagusa (Swimsuit).glb"
+ },
+ "owS6L1d_hs85GL4w": {
+  "sha256": "b1080bfddddd2e55117876344823ec75f082cf4ca44ab7ae25ea7708f04865fd",
+  "origin": "base",
+  "label": "妮露",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Neru.glb"
+ },
+ "JZfWvRwMKS6AG0DQ": {
+  "sha256": "5ae9865329dbaac0929f558003baacd53e248006ef5bfcf6edc0a52b44207a54",
+  "origin": "base",
+  "label": "妮露（兔女郎）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Neru (Bunny Girl).glb"
+ },
+ "qRuWJqGJ5W4eS5fY": {
+  "sha256": "5049576695070da54821816db6716df0a773e3923672682a1cf2485075f6f47d",
+  "origin": "base",
+  "label": "妮露（制服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Neru (School Uniform).glb"
+ },
+ "CT1JaG_nj6upGiw1": {
+  "sha256": "70eef20bf5ae61aee458de648802b1524ca718dc296e98d94459832190f6e273",
+  "origin": "base",
+  "label": "妮可",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Niko.glb"
+ },
+ "local-de0d8310a50631631b8222a8": {
+  "sha256": "d26be02fdd6477c8303a2ce03c4cff1cca88079376db4ac91208b349b39f5ca7",
+  "origin": "base",
+  "label": "妮可（场景）",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Niko (Field).glb"
+ },
+ "zrbPeJReDkFClJs7": {
+  "sha256": "aa200a7a2b27a2172dc0f3a596c3dcdafbd8dc48dbcb9f7d52ca2b683ba69eb6",
+  "origin": "base",
+  "label": "尼娅",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Niya.glb"
+ },
+ "3doQmU0M_BaSTmE_": {
+  "sha256": "9664919a24daff7bdb41b570833654e4eb054f94c0fae868f985db2cf31a75f9",
+  "origin": "base",
+  "label": "诺亚",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Noa.glb"
+ },
+ "_Ew3SDgF_rvpn5Er": {
+  "sha256": "53a72599e3e51ae2e4d0c74f5e7ee379fb226a40450cdaa80aff381844979149",
+  "origin": "base",
+  "label": "诺亚（睡衣）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Noa (Pajama).glb"
+ },
+ "IjWBJyHSUhsb6QGa": {
+  "sha256": "f49a2bf5c329d07f40096367a736090a50b7b3e65ec20382f1ddde608bfd8518",
+  "origin": "base",
+  "label": "和香",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nodoka.glb"
+ },
+ "7kRl08ne_UPLW2Vi": {
+  "sha256": "8f32407f7bc87718e3be4ffa641b797653085bc14c139dd2ed9c0c4af1e7f143",
+  "origin": "base",
+  "label": "和香（温泉）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nodoka (Hot Spring).glb"
+ },
+ "5QO6_HYS0CIxlp4y": {
+  "sha256": "8122c5279dec2ab46081eb251a87186017498430653705c9d14ff877171af8d4",
+  "origin": "base",
+  "label": "野宫",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nonomi.glb"
+ },
+ "kCnbXpIiqFMuEvil": {
+  "sha256": "b4584aa41238bebae9a6ee62917a75d7687aae01928a6594fdf8491a1e585d72",
+  "origin": "base",
+  "label": "野宫（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nonomi (Swimsuit).glb"
+ },
+ "hm4DuAj5C35ke2Lg": {
+  "sha256": "0d39458ad71857abb16de8c1ed897533183dde65a7f111110d41e0cec27ad7c9",
+  "origin": "base",
+  "label": "望",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Nozomi.glb"
+ },
+ "local-1ef43dc8da89b79468c1916c": {
+  "sha256": "351ca0e3aa3d79afa8bb8693b9406d77bf274730ee64a2ea66ce68078e8e867f",
+  "origin": "base",
+  "label": "奥茹",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/Ohr.glb"
+ },
+ "f2J8LJlC_NxPAyN-": {
+  "sha256": "70cdba98baa681fa4f4d0c1e17d93bf2a48a7f6b9b21038fb4a0e0255164648b",
+  "origin": "base",
+  "label": "御伽",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Otogi.glb"
+ },
+ "Ws5odE2reQBj8RlC": {
+  "sha256": "ef2226a0f475b00f5c0eb737ad9fa5915117d3ed19d460aa1d6196f30543fcf4",
+  "origin": "base",
+  "label": "菲娜",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Pina.glb"
+ },
+ "Dg_kvRxvCIOCykeQ": {
+  "sha256": "334e93cd5056bb0a92f5e6db3cce4b20be757b6bd74e7a2b3b569b4407dac5d1",
+  "origin": "base",
+  "label": "菲娜（导游）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Pina (Guide).glb"
+ },
+ "local-51f3ef6ad4bfc97890c0d0c6": {
+  "sha256": "4eb78733b16f12427963121cdc29d62be8107882f933a18669a17bbeaada7be3",
+  "origin": "base",
+  "label": "瓦尔基里警察（突击步枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Police_Valkyrie_AR.glb"
+ },
+ "local-260ba89490a4b48159a23e80": {
+  "sha256": "30a146314cb1be99c359844efe40b53ebb008488b8628a203a4e86aa412b895d",
+  "origin": "base",
+  "label": "瓦尔基里警察（霰弹枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Police_Valkyrie_SG.glb"
+ },
+ "local-1d9dcbd6fa46998eb3dfb997": {
+  "sha256": "c3a498c6a24dd65c78df51c97c696831b0ea301cdaedaf8bec57b8abdbd0d47b",
+  "origin": "base",
+  "label": "瓦尔基里警察（狙击枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Police_Valkyrie_SR.glb"
+ },
+ "SeqZHujsQpIa1N8k": {
+  "sha256": "d07915b3786bd609e005521648a872936cfbff38ae703a220ad5d4e75c8264fb",
+  "origin": "base",
+  "label": "兰舞",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Rabu.glb"
+ },
+ "9eD7RSzg9NWxlj8q": {
+  "sha256": "dfd8fefe48842f73218c6ccab55df8c374be3e9c28602ae1ba12cef2d092b6b2",
+  "origin": "base",
+  "label": "莱依",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Rei.glb"
+ },
+ "Lr9MQZVtY5GzAYVl": {
+  "sha256": "18e11cd076a37fd0607ff81d8de5d53488acd77d14004ed189dd5db2502a9835",
+  "origin": "base",
+  "label": "丽情",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Reijo.glb"
+ },
+ "SnSd9oI5_pdlssi9": {
+  "sha256": "030271b442935d274cc017a280500cce94e5e54815c3cc6b0154574734cf2182",
+  "origin": "base",
+  "label": "玲纱",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Reisa.glb"
+ },
+ "_6y68UQXnkFsxn1F": {
+  "sha256": "fc9b534af37c14c13e24cebce5cae9807ae40653c4bc2a906322eaa80be6e338",
+  "origin": "base",
+  "label": "玲纱（魔法）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Reisa (Magical).glb"
+ },
+ "4q3G1p9nXbfi7A1D": {
+  "sha256": "da2ae5f1c7329089685ec1354b4f349cbf9cf87559b225735f201a30f2ba1e60",
+  "origin": "base",
+  "label": "丽奈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Rena.glb"
+ },
+ "5KYM53fecIf_fqN5": {
+  "sha256": "76cbf4dedd2049f6867161ec875ece0bbe3b0410bf2327207999d3e8d2199cb3",
+  "origin": "base",
+  "label": "莲华",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Renge.glb"
+ },
+ "_akKmnTQi38SCoEL": {
+  "sha256": "5c1c0ce6806a9b5e561b787de2bb965818fe58afd256d3431ecf804a8ee2948b",
+  "origin": "base",
+  "label": "莲华（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Renge (Swimsuit).glb"
+ },
+ "fAJaRVKSWk8_1WWM": {
+  "sha256": "c4815003ab114fa87944f889c95c956acad8e7a6e09fee8a264b0d0ae9198d7f",
+  "origin": "base",
+  "label": "莉音（临战）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Rio (Battle).glb"
+ },
+ "M6Em1pw9MnCbn6AT": {
+  "sha256": "8109f99dd764df51220a6078c84ba201c78d218b961132c974ddc82f63a6f918",
+  "origin": "base",
+  "label": "律",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ritsu.glb"
+ },
+ "4gAVqvl2erOHdRxT": {
+  "sha256": "07d53bcf90cb19ef5841a2bd30ee5c048e265f260de5832e8077bce2b0b2038c",
+  "origin": "base",
+  "label": "瑠海",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Rumi.glb"
+ },
+ "KmVAl_d5trnt0sEE": {
+  "sha256": "05394b1e0195a924d39645713e4fd78cf05b1c82885659e36b772acf9e382615",
+  "origin": "base",
+  "label": "咲",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Saki.glb"
+ },
+ "Yn_muNNodROkyFg1": {
+  "sha256": "b804bfda7ca2cb65ad6f0cd39cb4fcdb075cf40826570635a67f3768af448b5c",
+  "origin": "base",
+  "label": "咲（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Saki (Swimsuit).glb"
+ },
+ "iTANGUzwoxGHQSRW": {
+  "sha256": "7295265b932a5fedc7480699d1d54e5058d3e996ac175dd9c1b340df607ef6fa",
+  "origin": "base",
+  "label": "樱子",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Sakurako.glb"
+ },
+ "ZRghQdxOK5GFO3hl": {
+  "sha256": "5ccb6cb18af9c42fada67057b0f01de1a294ff8e6e4ecd0d21709ed26800a824",
+  "origin": "base",
+  "label": "樱子（偶像）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Sakurako (Idol).glb"
+ },
+ "YL8Uq1isSNHp9Zt2": {
+  "sha256": "73bd535b6426c5b937f5106a7f6835ea6ffc5d5c7282159f76520076bd59105e",
+  "origin": "base",
+  "label": "纱织（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Saori (Swimsuit).glb"
+ },
+ "yNfkN5B8rj4WyQwp": {
+  "sha256": "e5c94befa4485784624b0a44e06639464cce12934e1a68efd0b43fe4bf746edd",
+  "origin": "base",
+  "label": "皋月",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Satsuki.glb"
+ },
+ "local-630e8f7accc495de410225d5": {
+  "sha256": "0a068adcffe982ee8783e41bc4b1027b27b17af751ded4b6aa9800fb8b9823dd",
+  "origin": "base",
+  "label": "皋月（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Satsuki (Swimsuit).glb"
+ },
+ "r-nKlazIaEjA5Iyz": {
+  "sha256": "6b1732e45f11760d08a8db5d737d7edf41c3c0223286c18224277905f7be6cc1",
+  "origin": "base",
+  "label": "纱绫",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Saya.glb"
+ },
+ "e-SLbPmJtpK3Ga9z": {
+  "sha256": "b52681fffc3b7fa1501a59dbd430497c03bf5cb9797838fc87c7713436c1b474",
+  "origin": "base",
+  "label": "纱绫（私服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Saya (Casual).glb"
+ },
+ "BWeY6QDqG8wxk--F": {
+  "sha256": "99df279b55040068b328c69b4c5b8280b0be6094825eda056776fc4c8e2d8014",
+  "origin": "base",
+  "label": "圣娅",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Seia.glb"
+ },
+ "SMj_iKAr_PLG5Lxm": {
+  "sha256": "fd11d1690c0bc747828b6765f1483c9127ad25c9ac7b0408960ad3965f6b9441",
+  "origin": "base",
+  "label": "濑名",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Sena.glb"
+ },
+ "Ckhek62AWXTP78L_": {
+  "sha256": "42ac492ce6d555a1dc3de86f6a2fc37c1cf435e34da1a96323a52f036824289c",
+  "origin": "base",
+  "label": "濑名（私服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Sena (Casual).glb"
+ },
+ "iwLofraCStKqOOGn": {
+  "sha256": "2171e9af0f0854155351536b411ae1fe2be9afe83ba729b0a3a62497281c1bfa",
+  "origin": "base",
+  "label": "芹香（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Serika (Swimsuit).glb"
+ },
+ "rZkzaiMFmT4D4dlU": {
+  "sha256": "76ef07ff551f2c8eb6e62c6e82cb9514e88ca9d061807dbc4e27ba92c18d9f3c",
+  "origin": "base",
+  "label": "芹娜",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Serina.glb"
+ },
+ "RTZ2a9zQtl4B8Du0": {
+  "sha256": "be630f6c568ded1209a989914efbcfc11b803a09c9d3812bc761252a7513b5d1",
+  "origin": "base",
+  "label": "芹娜（圣诞）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Serina (Christmas).glb"
+ },
+ "s3w9EHT9NwGOP01R": {
+  "sha256": "d191fbe02d4771d372d930a79eb35c249ead40700864cfe6a1b00fbba7f21b99",
+  "origin": "base",
+  "label": "时雨",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shigure.glb"
+ },
+ "local-09664dcb3143b103ccb4cd0c": {
+  "sha256": "e982e68019a769ca10a1afb9e94097f8af496ae3d9c3d64b5216693ec8276950",
+  "origin": "base",
+  "label": "白（总力战 · 白与黑）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Shiro_Original.glb"
+ },
+ "oB7DigtGFSLVbyvM": {
+  "sha256": "c717a7f131379199f50430a08512152663205c2b2879e0cec90a4b239a8a6a4e",
+  "origin": "base",
+  "label": "白子（骑行）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shiroko (Riding).glb"
+ },
+ "wLGqf-TzDqI1pM49": {
+  "sha256": "78f722202bdeefd6041f213a58d7bdb4b775a556edd31cd6b341685d1f7418eb",
+  "origin": "base",
+  "label": "白子（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shiroko (Swimsuit).glb"
+ },
+ "local-cf442d31d2cb8885c2d8185f": {
+  "sha256": "ac21570d7e1601bd0a9cfe28bd39867d15d8b335630e8b846a3900c6143f27d9",
+  "origin": "base",
+  "label": "白子＊恐怖（敌方首领）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Shiroko Terror (Boss).glb"
+ },
+ "POkUloas0dJKuBjj": {
+  "sha256": "caba92ea7c376fced7fa8b1f516122c7b766a97f3a461a8340fa67dbb1544d47",
+  "origin": "base",
+  "label": "白子＊恐怖",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shiroko＊Terror.glb"
+ },
+ "hGOGib7P179ymrJq": {
+  "sha256": "ddf6803edb706bc1f34828e25bdff54c937c8a9c0aedc7261453ea8432c606d6",
+  "origin": "base",
+  "label": "静子（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shizuko (Swimsuit).glb"
+ },
+ "Ky72Pk39tSLmGlir": {
+  "sha256": "19f3c55360b7210cb2670b78ea3bd43ac512a4c18f66d4b5df7175585f62a983",
+  "origin": "base",
+  "label": "操祈",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shokuhou Misaki.glb"
+ },
+ "vmMkyhQr3lPyW8Oz": {
+  "sha256": "ccb62af301dca12678f2acc28246fa4d8c1466f82d360b9ec32993d0ba7c91c5",
+  "origin": "base",
+  "label": "瞬",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shun.glb"
+ },
+ "-JudEso2KdMKieBI": {
+  "sha256": "9ed0abb0f7ba497464e7fb28bda1ac117098a36b42daf82b8645a3075a6309c5",
+  "origin": "base",
+  "label": "瞬（幼年）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shun (Kid).glb"
+ },
+ "JUEPd3VAM35h9ntE": {
+  "sha256": "f183d5e7fe7cee8dabee4016c0c176ceecd7ac5920a689bc46e84ca1771bd285",
+  "origin": "base",
+  "label": "瞬（泳装·造型 1）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shun (Swimsuit) (1).glb"
+ },
+ "C9m4kU3zEHAms9dX": {
+  "sha256": "abca8f20fc4ea2bd1538c85d36947a4cbad82793223042ac0f68131dc70afdd7",
+  "origin": "base",
+  "label": "瞬（泳装·造型 2）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Shun (Swimsuit) (2).glb"
+ },
+ "local-02fe466e2ae24943597d73c2": {
+  "sha256": "e4dfd17a4d1cb3fdbb95b0fbd60b9fae977fcc7be702b8617178920a0929119b",
+  "origin": "base",
+  "label": "格黑娜风纪委员（狙击枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/20261210更新/Soldier_Fuuki_SR.glb"
+ },
+ "local-b1ae1dea2dbe0302abe5ccd8": {
+  "sha256": "162388d1244a089df3ee85d9fa9a1f8fb0c2d0464662fc1a5214fb7bcb6a0d86",
+  "origin": "base",
+  "label": "头盔团部员（霰弹枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Soldier_Helmet_SG.glb"
+ },
+ "local-90203182985199664ef3a8fa": {
+  "sha256": "b9774fc84787e95b82e63597c78ba788cb526a87e2486c6a73aa690970d3c518",
+  "origin": "base",
+  "label": "头盔团部员（狙击枪）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/20261210更新/Soldier_Helmet_SR.glb"
+ },
+ "tPTYB8fu0Ve3aCfK": {
+  "sha256": "53ed4ddf7241e87575086165c1bf0eb15c9a805e02bd0ee37543269e2d0ea5ee",
+  "origin": "base",
+  "label": "昴",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Subaru.glb"
+ },
+ "0BWDOSev13JtILh_": {
+  "sha256": "daa5e4097d9243eb1a09b45e8255ecf0735a4dc9c117bc7191f275e132698d2b",
+  "origin": "base",
+  "label": "堇",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Sumire.glb"
+ },
+ "My37nfMdB-DAgu8k": {
+  "sha256": "1216576adaee5661d69cbe7a076130f354060622c4873f376eaeb1bd127823d2",
+  "origin": "base",
+  "label": "堇（打工）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Sumire (Part-Timer).glb"
+ },
+ "local-e43d616385ce58ed145c0c81": {
+  "sha256": "9d8ca8fc7dc2ea8c1de785b057a26371b5ec1eba2d11cdf29b454b227e0649fd",
+  "origin": "base",
+  "label": "朝雾周防（敌方）",
+  "group": "敌方与七囚人相关",
+  "relativePath": "角色库/敌方单位/模型/Suou.glb"
+ },
+ "4x9kwW7nJfedMTfi": {
+  "sha256": "9afa26ca012710b1da3aa898dfdb427ce91e38ca12051661996a33fef817924e",
+  "origin": "base",
+  "label": "铃美",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Suzumi.glb"
+ },
+ "P0dyh6vr8Ysq5CW1": {
+  "sha256": "0bde4926a58328ec326f2c26e4a1a69add93dbef729bbb3fed5c2376eeafeaf0",
+  "origin": "base",
+  "label": "铃美（魔法）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Suzumi (Magical).glb"
+ },
+ "local-6b331ac1be2f1913bbd55065": {
+  "sha256": "e25798508d230d70b4c91c9a3a93d3547d4c3f73f047761c57061386d76aacd0",
+  "origin": "base",
+  "label": "拟态机器人（突击步枪）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/Terror_Droid_Mimesis_AR.glb"
+ },
+ "local-dac849c9b2a2d92a13a88d96": {
+  "sha256": "33104ba160ac6f27ae33be87c80e1e70fd93e64ee578c063a27db48caa6b7521",
+  "origin": "base",
+  "label": "拟态机器人（火箭筒）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/Terror_Droid_Mimesis_RL.glb"
+ },
+ "rnkU0tHG6wlEwLBH": {
+  "sha256": "56eba6e74a6f80fbeef834bcf1d70705e0fb997b2eb4ead2a6aa9a532ef7e50a",
+  "origin": "base",
+  "label": "时（临战）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Toki (Battle).glb"
+ },
+ "r70gpD5z9eTWVwJN": {
+  "sha256": "68d19c077e952d86153b1dd93eec52b5e5d5202b2d6e986bdc744d1f65c3c082",
+  "origin": "base",
+  "label": "时（兔女郎）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Toki (Bunny Girl).glb"
+ },
+ "fRecepKB9PG2YJEk~fa7582f240": {
+  "sha256": "2472937fcf7c20e6369626060d281ecbb76b9a7bc2808901a184fd0efce8bedb",
+  "origin": "base",
+  "label": "时（咖啡厅）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Toki (Cafe).glb"
+ },
+ "acf17QcshgKXd9vN": {
+  "sha256": "c53934d143fe2a386e088cac8a710795d759f5f76dd13008cf830e83d7f475ed",
+  "origin": "base",
+  "label": "巴",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tomoe.glb"
+ },
+ "SkKvtkhJXwDvqbla": {
+  "sha256": "78f2ce2411ffd87c91843a72632ed7f62df8b5eaf68cce28a426569e67858a7e",
+  "origin": "base",
+  "label": "巴（旗袍）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tomoe (Qipao).glb"
+ },
+ "2Pqn9Ux2pNsJYU9O": {
+  "sha256": "b41d2a112533dc382aa96e1299e95b293d759afc3158dde6ebc6b530e2962766",
+  "origin": "base",
+  "label": "椿",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tsubaki.glb"
+ },
+ "oBDyFtw5EtQOfx2m": {
+  "sha256": "d4950cb52b1061150a2952e5f17a68bdf7adb09e36a2988c8f15b9a587813fdb",
+  "origin": "base",
+  "label": "椿（导游）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tsubaki (Guide).glb"
+ },
+ "aBw0z-35W0MiQmbg": {
+  "sha256": "747841eab2db29fbea1f9c376705756f0753d026a2d41c1dd92e3f27740027ba",
+  "origin": "base",
+  "label": "月咏",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tsukuyo.glb"
+ },
+ "8gVUihfWxNpH49vK": {
+  "sha256": "63c549acace54c826e4ff4045d00dbbe10b57790ec3cb3145e20b33a4f08ccc6",
+  "origin": "base",
+  "label": "月咏（礼服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tsukuyo (Dress).glb"
+ },
+ "5-7KVzKSzspb6hYW": {
+  "sha256": "65e2662885fd1e7808f20e0e77d1f74f8432102b52008969608a2d28a4655b72",
+  "origin": "base",
+  "label": "鹤城",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tsurugi.glb"
+ },
+ "2ta738QTffAiPR-_": {
+  "sha256": "6e7b3d58a5a2b946ecdeb4f13031da0843709aa9e2678529737f664aedf24009",
+  "origin": "base",
+  "label": "鹤城（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Tsurugi (Swimsuit).glb"
+ },
+ "Ij63Q-l1LOqfxkO-": {
+  "sha256": "b90f3c2e03539f231d1e58e1520d95a0066c22eb73a8aa3940bb8400ddd02dff",
+  "origin": "base",
+  "label": "忧",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ui.glb"
+ },
+ "2CMVgm5TVbQ_sa3p": {
+  "sha256": "3e729d83466c1e95c27d3bc84416cc91ca987d50a8f98216c95544fa18fd70e3",
+  "origin": "base",
+  "label": "忧（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Ui (Swimsuit).glb"
+ },
+ "local-1f57edbdcf580f36088fdf7c": {
+  "sha256": "6a225670ef9c8928adef96b0aa11fd46c50235710dc86914a795404c91b24fff",
+  "origin": "base",
+  "label": "丽",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Urara.glb"
+ },
+ "vSDKV-ZYOzy15p1e": {
+  "sha256": "0cd6b8b3a9d65ca8e8b599bc8861b0ce396a904f79174f83a6b7530b6217b52c",
+  "origin": "base",
+  "label": "歌原（应援团）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Utaha (Cheerleader).glb"
+ },
+ "CPNP5I0WTCwQAGkx": {
+  "sha256": "b5d39fbf7f897f4dee201b21249edca6e818ec0feb1d898838ebbd431c55a5fd",
+  "origin": "base",
+  "label": "若藻",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Wakamo.glb"
+ },
+ "ij9DYssmsN6S0JH-": {
+  "sha256": "285ec6a96f1c2611819aee107313aacdfb7d8b10e08d5b15d88c791113638633",
+  "origin": "base",
+  "label": "若藻（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Wakamo (Swimsuit).glb"
+ },
+ "local-e88313e3da3ea819934d1c1f": {
+  "sha256": "d499df8e93e06aeb94cfb79ebbd9d12795ddcb00b725b34e17a294466911094a",
+  "origin": "base",
+  "label": "若藻气垫船（总力战）",
+  "group": "人形机械与复杂结构",
+  "relativePath": "角色库/敌方单位/模型/Wakamo_HoverCraft_Original.glb"
+ },
+ "RlPfLZyCxnjEGP8a": {
+  "sha256": "0f5546a1821554aa5d300e714bd2076db425edeac9454a6aa04966280a84fd55",
+  "origin": "base",
+  "label": "八云",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yakumo.glb"
+ },
+ "N6qWmNfsvdVxcfyo": {
+  "sha256": "d37d301159855ead3849ca88d38de0200962d722d0a3697312eef16a389ac823",
+  "origin": "base",
+  "label": "好美（乐团）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yoshimi (Band).glb"
+ },
+ "r1ZxZrMp0OGHqOkn": {
+  "sha256": "15ae52270b902be3aeebc5984441ee8015ef3cc5191e1f80ee4416acbc28d676",
+  "origin": "base",
+  "label": "紫",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yukari.glb"
+ },
+ "rKdX7bu5tpcNkxDB": {
+  "sha256": "d510c2eea1e7c5968d3a4a3f502094dbb3219f3f69d934b4290ab89f2057ed0c",
+  "origin": "base",
+  "label": "紫（泳装）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yukari (Swimsuit).glb"
+ },
+ "pRPAM3wVisxmrCGG": {
+  "sha256": "aefed585a67fe6ab8ae2e959aa2de31ff2b973f09e361e54b5177e56317dffe1",
+  "origin": "base",
+  "label": "优香（睡衣）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yuuka (Pajama).glb"
+ },
+ "s6l1fdoKf3rMdyF3": {
+  "sha256": "35af31acac47a5267ac276119e09842cdf4b46c66554276f3af0de169eb00475",
+  "origin": "base",
+  "label": "优香（体操服）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yuuka (Sportswear).glb"
+ },
+ "nF53_PNJhwaxRdhb": {
+  "sha256": "c1a2974efc59f3b8dd62bc50d28a1f2314fa00de3aab7c7e77fb4da43395f48c",
+  "origin": "base",
+  "label": "柚子（临战）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yuzu (Battle).glb"
+ },
+ "g97ED0ji6nx2uEit": {
+  "sha256": "583432f90c52f4e5e9a96dcc79ea737b1ebd0a8ed0403570c4af8bc1149e1125",
+  "origin": "base",
+  "label": "柚子（女仆）",
+  "group": "普通学生与旧样本",
+  "relativePath": "角色库/学生造型/模型/Yuzu (Maid).glb"
+ },
+ "local-452512e7ff5355039686bcca": {
+  "sha256": "dd1e14315f201342be72a5fe6a4d95eaba54dabe4b99328543a861364b130944",
+  "origin": "base",
+  "label": "古畑兰娜",
+  "group": "人形学生NPC与学院杂兵",
+  "relativePath": "角色库/NPC/模型/古畑兰娜 (Rana).glb"
+ },
+ "99d9RM9abdvV1fq2": {
+  "sha256": "9f7a259818f4c55cd684937249534d1f144569e762d02bae007b5d1479766b4f",
+  "origin": "derived",
+  "relativePath": "Ibuki_merged.glb",
+  "label": "伊吹",
+  "group": "普通学生与旧样本"
+ },
+ "jp42_p58_4fc6b7fa7f3f49e195f6": {
+  "sha256": "01c32096f60f14a6d1de78f600e91810d4ce3cfec0d133f1282285c9a0341a7a",
+  "origin": "increment",
+  "label": "伊吹 · 关卡原件",
+  "group": "扩展及敌方复核"
+ }
+}

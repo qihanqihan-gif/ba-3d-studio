@@ -546,6 +546,7 @@ def library_entries(roots):
     entries = {}
     for root in roots:
         index_path = root / "索引/角色目录.json"
+        if not index_path.exists(): index_path = root / "角色目录.json"
         if not index_path.is_file():
             continue
         index = json.loads(index_path.read_text(encoding="utf-8-sig"))

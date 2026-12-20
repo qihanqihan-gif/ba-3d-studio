@@ -926,6 +926,9 @@ class CatalogLibrary(BASE["Library"]):
                 row = {"id": "r11:" + ident, "name": source.get("label") or name,
                              "sourceName": name, "url": url, "library": True,
                              "aliases": source.get("aliases", [])}
+                for key in ("sourceKind", "sourceLabel"):
+                    if source.get(key):
+                        row[key] = source[key]
                 if source.get("primaryClass"):
                     row["primaryClass"] = source["primaryClass"]
                 if source.get("motionPolicy") == "native-only":
@@ -1672,6 +1675,8 @@ class Handler(BASE["Handler"]):
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        if BASE["JP42"]["handle"](self,route):
+            return
         if _needs_material_refresh(route):
             refresh_material_content(self.server)
         if route == "/catalog.json" and (catalog := PERFORMANCES.legacy_catalog()).get("scenes"):
@@ -1772,6 +1777,9 @@ class Handler(BASE["Handler"]):
         if route.startswith("/voice-pack/"):
             return self.serve_local_voice(route.removeprefix("/voice-pack/"))
         if route.startswith("/studio/ex/"):
+            # Only the local fitting iframe's public vendor modules.
+            if route.startswith("/studio/ex/vendor/") and route in BASE["STATIC"]:
+                return self.serve_static_file(BASE["STATIC"][route], "text/javascript; charset=utf-8")
             return self.send_error(404)
         if route == "/stages":
             return self.stage_hub()
@@ -1854,7 +1862,7 @@ class Handler(BASE["Handler"]):
             return self.cafe_json(200, {"actors": [
                 {"id": row["id"].removeprefix("r11:"), "label": row["name"], "sourceName": row["sourceName"],
                  **{key: row[key] for key in ("primaryClass", "aliases", "icon") if key in row}}
-                for row in self.server.library.actor_choices()
+                for row in BASE["JP42"]["gallery"]()+BASE["JP42"]["keep_base"](self.server.library.actor_choices())
             ]})
         if re.fullmatch(r"/stage-models/[\w~-]{1,100}", route):
             ident = route.rsplit("/", 1)[-1]
@@ -1863,7 +1871,7 @@ class Handler(BASE["Handler"]):
                 path = library.files[ident] if library.prepare_model(ident) else None
             return self.serve_glb(path, ident, request.query)
         if route == "/api/r12-actors":
-            return self.cafe_json(200, {"actors": self.server.library.actor_choices()})
+            return self.cafe_json(200, {"actors": BASE["JP42"]["gallery"]()+BASE["JP42"]["keep_base"](self.server.library.actor_choices())})
         if route in ("/room-config.json", "/room20-config.json"):
             layout = room_config(route)
             layout.setdefault("decor", []).extend(row for _, row, _ in self.server.preview_furniture.values())
@@ -2103,16 +2111,21 @@ if __name__ == "__main__":
     layout = args.layout_file.resolve() if args.layout_file else PATHS["save_file"]("cafe")
     dependencies = [R11_SERVICE, HERE / "scene_broker.py", HERE / "scene-contract.json",
                     BASE["ASSET_LIBRARY_PATH"], BASE["ASSET_PREVIEW_PATH"]]
-    refresh_material_content()
     if CANDIDATE_CONTENT.is_file():
         dependencies.append(CANDIDATE_CONTENT)
     mode="workbench" if args.workbench else "cafe"
+    dependencies.append(APP / "shared/increment42.py")
+    dependencies.append(APP / "shared/module66.py")
+
+    mode+="-0.4.0-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
+                                    os.environ.get("ANI002_LIBRARY66",""),BASE["JP42"]["status66"]())
+    start="stages#studio"
     if args.lan_host:
         mode=f"{mode}@{host}"
     identity=service_identity(Path(__file__),mode,layout,dependencies)
     httpd,port=_PORT_TOOLS["open_instance"](Handler,args.port,identity,host=host)
     if httpd is None:
-        destination=f"http://{host}:{port}/"+("stages" if args.workbench else "")
+        destination=f"http://{host}:{port}/"+(start if args.workbench else "")
         print(destination,flush=True)
         if not args.no_open:webbrowser.open(destination)
         raise SystemExit(0)
@@ -2135,7 +2148,12 @@ if __name__ == "__main__":
             row["id"] for row in BASE["single_seats"]()["scenes"] if not row.get("previewOnly")
         }
         server.kinds=set(server.seat_kinds)
-        server.preview_furniture=preview_furniture()
+        # Only publish the server once both independent checks have finished.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            furniture_index = pool.submit(preview_furniture)
+            refresh_material_content()
+            server.preview_furniture = furniture_index.result()
         server.kinds.update(row["id"] for _, row, _ in server.preview_furniture.values())
         decor=room_config().get("decor",[])
         server.kinds.update(r["id"] for r in decor)
@@ -2149,7 +2167,7 @@ if __name__ == "__main__":
         server.kinds.update(r["id"] for r in extra_decor)
         server.decor={r["furniture"] for r in (*decor, *extra_decor)}
         url=f"{server.workbench_origin}/"
-        if args.workbench:url+="stages"
+        if args.workbench:url+=start
         print(url,flush=True)
         if not args.no_open:
             webbrowser.open(url)

@@ -1,4 +1,4 @@
-// Optional capture controls for the two workbench stages.
+// Common download and recording lifecycle for model-viewer and the free-stage canvas.
 const viewer = document.querySelector('model-viewer#stage');
 const transport = document.querySelector('.preview .transport, .scene > .transport');
 if (viewer && transport) {
@@ -11,8 +11,14 @@ if (viewer && transport) {
   installCapture(viewer, transport);
 }
 
-function installCapture(stage, transport) {
-  const panel = document.querySelector('#stage-export-toolbar') || document.createElement('div');
+// The canvas renderer owns the frame clock. Request a redraw during capture
+// (even while paused), without advancing actors or changing the timeline.
+export function installCanvasCapture(canvas, panel, options) {
+  return installCapture(canvas, null, {...options, panel});
+}
+
+function installCapture(stage, transport, canvasView=null) {
+  const panel = canvasView?.panel || document.querySelector('#stage-export-toolbar') || document.createElement('div');
   panel.classList.add('stage-export-toolbar');
   panel.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-inline-start:auto';
   if (!panel.isConnected) transport.after(panel);
@@ -24,23 +30,26 @@ function installCapture(stage, transport) {
   photo.textContent = '保存 PNG';
   film.textContent = '录制短片';
   sound.textContent = '单独录制声音';
-  panel.append(photo, film, sound, message);
+  panel.append(photo, film);
+  if (!canvasView) panel.append(sound);
+  panel.append(message);
   const audioOptions = document.querySelector('.voice-settings');
   const includeVoice = audioOptions?.querySelector('.voice-video-audio');
-  const sceneName = document.querySelector('#room-tools') ? '咖啡厅' : '动作室';
+  const sceneName = canvasView ? '自由舞台' : document.querySelector('#room-tools') ? '咖啡厅' : '动作室';
   const audioFormats = ['audio/mp4;codecs=mp4a.40.2','audio/webm;codecs=opus','audio/webm','audio/mp4'];
   let session = null;
   const formats = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
   const supported = formats.filter(type => window.MediaRecorder?.isTypeSupported(type));
 
   function refresh() {
-    photo.disabled = !stage.loaded || !!session;
+    const loaded = canvasView ? canvasView.ready() : stage.loaded;
+    photo.disabled = !loaded || !!session;
     sound.disabled = !stage.loaded || Boolean(session && !session.audioOnly) ||
       !audioFormats.some(type=>window.MediaRecorder?.isTypeSupported(type));
     sound.title = '只下载演出音频，最长 90 秒';
     if (includeVoice) includeVoice.disabled = Boolean(session && !session.audioOnly);
-    film.disabled = Boolean(session?.audioOnly) || (!session && (!stage.loaded || !supported.length || !HTMLCanvasElement.prototype.captureStream));
-    film.title = film.disabled && stage.loaded ? '此浏览器未提供可用的录制编码' : '录制舞台与选中的演出声音，最长 20 秒';
+    film.disabled = Boolean(session?.audioOnly) || (!session && (!loaded || !supported.length || !HTMLCanvasElement.prototype.captureStream));
+    film.title = film.disabled && loaded ? '此浏览器未提供可用的录制编码' : canvasView ? '录制全场画面，不含声音，最长 20 秒' : '录制舞台与选中的演出声音，最长 20 秒';
   }
   function download(blob, extension) {
     if (!blob?.size) throw Error('未取得舞台画面');
@@ -67,6 +76,10 @@ function installCapture(stage, transport) {
     ctx.drawImage(background, (width - w) / 2, (height - h) / 2, w, h);
   }
   async function photoBlob() {
+    if (canvasView) {
+      canvasView.draw();
+      return new Promise(resolve => stage.toBlob(resolve, 'image/png'));
+    }
     const snapshot = await stage.toBlob({mimeType:'image/png'});
     if (!stage.r12RoomBackdrop) return snapshot;
     const bitmap = await createImageBitmap(snapshot);
@@ -107,6 +120,7 @@ function installCapture(stage, transport) {
     refresh();
   }
   function videoCapture() {
+      if (canvasView) return {stream:stage.captureStream(24), paint:canvasView.refresh};
       // model-viewer 4.1 uses the same displayCanvas selection in its public toBlob().
       // Its shared WebGL canvas can be exchanged for a per-viewer canvas while another model loads.
       const sceneKey = Object.getOwnPropertySymbols(stage).find(key => key.description === 'scene');
@@ -143,7 +157,7 @@ function installCapture(stage, transport) {
       const capture=audioOnly ? {stream:new MediaStream(),paint:null} : videoCapture();
       stream=capture.stream;
       // The track stays attached during the whole recording, even before the first voice line.
-      const wantsVoice=audioOnly || (includeVoice?.checked ?? true);
+      const wantsVoice=!canvasView && (audioOnly || (includeVoice?.checked ?? true));
       const voiceTrack=wantsVoice ? stage.r13VoiceTrack?.({video:!audioOnly}) : null;
       if (wantsVoice && !voiceTrack) {
         throw Error(audioOnly ? '请先选择有语音的演员，并开启该演员的自动语音。' : '演出音轨未接通，请刷新后再录制。');
@@ -209,4 +223,5 @@ function installCapture(stage, transport) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   new IntersectionObserver(entries => { if (!entries.at(-1).isIntersecting) stop(); }).observe(document.documentElement);
   window.addEventListener('pagehide', stop);
+  return {refresh, stop};
 }

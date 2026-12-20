@@ -12,6 +12,8 @@ import os
 import re
 import struct
 import threading
+from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -51,6 +53,26 @@ def _webp(data: bytes) -> bool:
     return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
 
+@lru_cache(maxsize=4096)
+def _intact_cache(path: Path, stamp: tuple[int, int]) -> bool:
+    # The filename includes the digest of the encoded image. Validate once
+    # per file revision so a truncated cache never masks a missing preview.
+    if not 12 <= stamp[0] <= MAX_IMAGE_BYTES:
+        return False
+    with path.open("rb") as f:
+        data = f.read(MAX_IMAGE_BYTES + 1)
+    return _webp(data) and hashlib.sha256(data).hexdigest() == path.stem[-64:].lower()
+
+
+def _cache_file(path: Path) -> bool:
+    try:
+        stamp = _stamp(path)
+        return bool(stamp and path.is_file() and not path.is_symlink()
+                    and path.resolve().parent == path.parent and _intact_cache(path, stamp))
+    except OSError:
+        return False
+
+
 def _safe_component(value: Any) -> str:
     text = str(value or "asset").strip().lower()
     text = re.sub(r"[^a-z0-9_-]+", "-", text).strip("-")
@@ -65,7 +87,7 @@ class AssetPreview:
     source ``Path`` internally but never expose it in URLs.
     """
 
-    def __init__(self, repository: dict[str, Any], cache_root: Path):
+    def __init__(self, repository: dict[str, Any], cache_root: Path, *, bundled=None):
         self.repository = repository
         self.cache_root = Path(cache_root).expanduser().resolve()
         self.cache_root.mkdir(parents=True, exist_ok=True)
@@ -77,6 +99,33 @@ class AssetPreview:
         self._directory_stamp = None
         self._previews_by_prefix: dict[str, list[Path]] = {}
         self._generation = 0
+        self.bundled = bundled
+        self._packed = {}
+        self._overlaid = set()
+
+    def register_role(self, ident, label, model_url, digest, size, icon, base, pack_id):
+        # Only called at startup, from trusted pack readers. Never accept
+        # paths, hashes, model URLs or actor registrations from the browser.
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("invalid model digest")
+        if base:
+            self._overlaid.add((ident, base))
+        self._packed[ident] = dict(label=label, bytes=size, modelUrl=model_url,
+                                   digest=digest, icon=icon, pack_id=pack_id)
+
+    def pack_icon(self, ident):
+        row = self._packed.get(ident)
+        return self._cached_for_hash(row["digest"], "role") if row else None
+
+    def pack_catalog(self, generation):
+        for ident, row in self._packed.items():
+            url = row["icon"]
+            preview = None if url else self.pack_icon(ident)
+            yield dict(id="pack-" + ident, kind="role", origin="pack", label=row["label"], packId=row["pack_id"],
+                       bytes=row["bytes"], modelUrl=row["modelUrl"], previewGeneration=generation,
+                       previewUrl=url or (f"/pack-preview/{ident}" if preview else None),
+                       previewSource="sidecar" if url else "cache" if preview else None)
+
 
     def _source_items(self, force: bool = False) -> Iterable[dict[str, Any]]:
         value: Any = self.repository
@@ -183,7 +232,10 @@ class AssetPreview:
             candidate = path.with_suffix(ext)
             try:
                 if candidate.is_file() and not candidate.is_symlink() and candidate.resolve().parent == path.parent:
-                    return candidate
+                    with candidate.open("rb") as stream:
+                        head = stream.read(24)
+                    if len(head) == 24 and (head.startswith(b"\x89PNG\r\n\x1a\n") if ext == ".png" else _webp(head)):
+                        return candidate
             except OSError:
                 continue
         return None
@@ -232,20 +284,27 @@ class AssetPreview:
         except OSError:
             return None
         for path in candidates:
-            try:
-                if path.is_file() and not path.is_symlink() and path.resolve().parent == path.parent and path.stat().st_size <= MAX_IMAGE_BYTES:
-                    return path
-            except OSError:
-                continue
+            if _cache_file(path):
+                return path
         return None
 
     def catalog(self, force: bool = False) -> list[dict[str, Any]]:
         """Return URL-safe projections without hashing every source file."""
         records: dict[str, dict[str, Any]] = {}
-        for item in self._source_items(force=force):
+        items = list(self._source_items(force=force))
+        if self.bundled and self.bundled.resolve() == self.bundled:
+            items.extend(dict(kind="role", path=f, bundled=True) for f in self.bundled.glob("*.glb")
+                         if f.is_file() and f.resolve() == f)
+        for item in items:
+            meta = item.get("metadata") or {}
+            # A verified overlay replaces a base entry in each actor picker.
+            # Do not count or render that same actor twice, or mask loose imports.
+            if (item.get("assetId"), meta.get("indexSha256")) in self._overlaid:
+                continue
             record = self._record(item)
             if record is None:
                 continue
+            record["origin"] = "sample" if item.get("bundled") else meta.get("sourceKind", "library")
             records[record["id"]] = record
         with self._lock:
             self._records = records
@@ -265,12 +324,18 @@ class AssetPreview:
                 url = f"/api/local-assets/sidecar/{record['id']}?v={sidecar.stat().st_mtime_ns:x}"
             version = self._version_token(record)
             output.append({"id": record["id"], "kind": record["kind"], "label": record["label"],
-                           "bytes": record["bytes"],
+                           "bytes": record["bytes"], "origin": record["origin"],
                            "previewUrl": url, "previewSource": "sidecar" if sidecar else "cache" if preview else None,
                            "modelUrl": f"/api/local-assets/model/{record['id']}?v={version}",
                            "previewGeneration": generation,
                            **({"unregistered": True} if record.get("unregistered") else {})})
-        return output
+        output.extend(self.pack_catalog(generation))
+        # A new import or small optional pack should appear before hundreds
+        # of other uncached models, including when the player only tries 20.
+        pack_sizes = Counter(r.get("packId") for r in output)
+        return sorted(output, key=lambda r: (r["kind"] != "role",
+                      {"persistent": 0, "sample": 1, "pack": 2}.get(r["origin"], 3),
+                      pack_sizes[r.get("packId")]))
 
     def needs_match(self) -> bool:
         known = self.repository.get("known_fingerprint") if isinstance(self.repository, dict) else None
@@ -309,6 +374,11 @@ class AssetPreview:
             raise ValueError("thumbnail must be WebP and at most 512 KiB")
         if not _webp(bytes(data)):
             raise ValueError("thumbnail must be WebP")
+        if asset_id.startswith("pack-"):
+            pack = self._packed.get(asset_id[5:])
+            if not pack or pack["icon"] or not token or pack["modelUrl"].partition("?v=")[2] != token:
+                raise ValueError("unknown or outdated pack preview")
+            return self._store({"kind": "role"}, pack["digest"], data, generation)
         with self._lock:
             record = self._records.get(str(asset_id))
         if not record:
@@ -325,6 +395,9 @@ class AssetPreview:
         source_hash = self._current_hash(record)
         if _stamp(record["path"]) != before:
             raise ValueError("asset changed while fingerprinting")
+        return self._store(record, source_hash, data, generation)
+
+    def _store(self, record, source_hash, data, generation):
         body_hash = hashlib.sha256(bytes(data)).hexdigest()
         directory = self._folder(record["kind"])
         destination = directory / self._cache_name(source_hash, record["kind"], body_hash)
@@ -332,13 +405,16 @@ class AssetPreview:
             if generation is not None and generation != self._generation:
                 return None
             directory.mkdir(exist_ok=True)
-            if not destination.exists():
+            if destination.is_symlink():
+                raise OSError("缩略图路径不可用")
+            if not _cache_file(destination):
                 from tempfile import NamedTemporaryFile
                 with NamedTemporaryFile(dir=directory, delete=False) as temporary:
                     temporary.write(bytes(data))
                 os.replace(temporary.name, destination)
                 self._directory_stamp = None
-            self._cache_hits[_key(record["path"])] = destination
+            if "path" in record:
+                self._cache_hits[_key(record["path"])] = destination
         return f"/api/local-assets/thumbnail/{destination.name}"
 
     def clear(self) -> int:
@@ -367,11 +443,8 @@ class AssetPreview:
             folders = (self.cache_root,)
         for folder in folders:
             path = folder / name
-            try:
-                if path.is_file() and not path.is_symlink() and path.resolve().parent == folder and path.stat().st_size <= MAX_IMAGE_BYTES:
-                    return path
-            except OSError:
-                continue
+            if _cache_file(path):
+                return path
         return None
 
     def cached(self, path: Path, kind: str) -> Path | None:
@@ -382,9 +455,9 @@ class AssetPreview:
             return None
         key = _key(source)
         hit = self._cache_hits.get(key)
-        if (hit and self._stamps.get(key) == current and hit.is_file()
-                and not hit.is_symlink() and hit.resolve().parent == hit.parent):
+        if hit and self._stamps.get(key) == current and _cache_file(hit):
             return hit
+        self._cache_hits.pop(key, None)
         # A cold restart must not hash every large source merely to draw the
         # gallery.  asset_library may expose a persistent known_fingerprint;
         # without it, only a warm in-process digest can identify a cache hit.

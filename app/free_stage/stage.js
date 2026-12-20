@@ -1,4 +1,8 @@
+import {fieldPlayback} from '/shared/field-walk.js';
+import {bindFieldSkin} from '/shared/local-binding.js';
+import {previewParts,groundPreview,previewText} from '/shared/preview43.js';
 import {modelBytes,stageTransfer} from '/shared/load-progress.js';
+import {fieldFace58,performanceLayers} from '/shared/face58.js';
 import * as THREE from 'three';
 import { OrbitControls } from '/vendor/OrbitControls.js';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
@@ -8,8 +12,16 @@ import { bindStageTransform, normalizeStagePose, patchStagePose, readStagePose,
   stageTransformFields, writeStagePose } from '/shared/stage-transform.js';
 import { bindDeviceInput, createLocalId } from '/shared/device-input.js';
 import { createSpecialRigPlayback } from '/special-rig.js';
-import { createGalleryPicker } from '/gallery.js';
+import { createGalleryPicker, describeForm } from '/gallery.js';
 import { bindPickerButton, createOptionPicker, hidePickerSelect } from '/shared/asset-picker.js';
+// Optional in-scene appearance trial. The stage remains usable if the shared
+// experiment module is unavailable in an older mounted workbench.
+let createFittingPanel84 = null;
+let fittingPanel84 = null;
+import('/shared/fitting-stage.js').then(module => {
+  createFittingPanel84 = module.createFittingPanel;
+  updateInspector?.();
+}).catch(() => {});
 
 bindDeviceInput();
 if (window.parent !== window) document.body.classList.add('embedded');
@@ -66,21 +78,47 @@ function refresh() {
 }
 const touch = installStageTouch({THREE,camera,orbit,canvas,refresh,isBlocked:()=>Boolean(drag || gizmo.dragging)});
 const poseHistory = [];
+function labelTools(){
+  element('toolsToggle').textContent=document.body.dataset.tools==='open'?'收起':document.body.dataset.stageEmpty==='yes'?'添加对象':'工具';
+}
 function toggleTools(open) {
   document.body.dataset.tools = open ? 'open' : 'closed';
-  element('toolsToggle').setAttribute('aria-expanded',String(open));
+  element('toolsToggle').setAttribute('aria-expanded',String(open));labelTools();
+  fittingPanel84?.refresh();
 }
 element('toolsToggle').onclick = ()=>toggleTools(document.body.dataset.tools!=='open');
 element('roam').addEventListener('click',()=>toggleTools(false));
 orbit.addEventListener('change', refresh);
+let demoFit43=null;
+let sampleCamera59=null;
+function samplePosition59(cam) {
+  const ratio = camera.aspect > 0 ? Math.max(1, 1.57 / camera.aspect) : 1;
+  return cam.position.map((v,i)=>cam.target[i]+(v-cam.target[i])*ratio);
+}
 function resizeViewport() {
   const {width,height} = viewport.getBoundingClientRect();
   if (!width || !height) return;
   const ratio=renderDpr();
   if (renderer.getPixelRatio()!==ratio) renderer.setPixelRatio(ratio);
   renderer.setSize(width, height, false);
+  const aspectChanged=Math.abs(camera.aspect-width/height)>.001;
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  // Only reframe an untouched, unsaved demo. A player's camera and restored scenes take priority.
+  if(aspectChanged && demoFit43 && lastDemo && !currentNamedScene && stableSceneKey(scenePayload())===lastDemo) {
+    const clean=savedSceneKey===lastDemo;
+    fitDemo(demoFit43);
+    lastDemo=stableSceneKey(scenePayload());
+    if(clean)savedSceneKey=lastDemo;
+  }
+  // Closing the tools panel can double viewport height. Only adjust a pristine preset.
+  if(aspectChanged && sampleCamera59 && !currentNamedScene) {
+    if(stableSceneKey(scenePayload())===sampleCamera59.key){
+      camera.position.fromArray(samplePosition59(sampleCamera59));
+      orbit.update();
+      savedSceneKey=sampleCamera59.key=stableSceneKey(scenePayload());
+    }else sampleCamera59=null;
+  }
   refresh();
 }
 new ResizeObserver(resizeViewport).observe(viewport);
@@ -103,7 +141,49 @@ window.addEventListener('storage',event=>{
 });
 
 function current() {return rows.get(picker.value);}
-function report(message) {element('status').textContent = message;}
+function fittingCurrent84() {
+  const row=current();
+  if(!row || !row.root || row.assetRef?.kind==='furniture') return null;
+  const assetId=String(row.assetRef?.id || '').replace(/^r11:/,'');
+  if(!assetId) return null;
+  return {key:row.id,id:assetId,label:row.name||assetId,root:row.gltf?.scene||row.root,
+    clip:row.clip>=0 ? (row.clips[row.clip]?.name || '') : ''};
+}
+function outfitLabel(row) {
+  return row ? fittingPanel84?.suffix(row.id,String(row.assetRef?.id||'').replace(/^r11:/,''))||'' : '';
+}
+function updateOutfitLabels(){
+  for(const option of picker.options){
+    if(option.dataset.baseLabel)option.text=option.dataset.baseLabel+outfitLabel(rows.get(option.value));
+  }
+  refreshQuickStage();
+  refresh();
+}
+function refreshFittingPanel84() {
+  const host=element('fittingStage');
+  if(!host) return;
+  if(!createFittingPanel84) return;
+  try {
+    if(!fittingPanel84) fittingPanel84=createFittingPanel84({host,shortcut:element('quickFitting'),quickDetail:element('quickDetail'),scene:'自由舞台',current:fittingCurrent84,changed:updateOutfitLabels});
+    fittingPanel84.refresh?.();
+  } catch(error) { /* keep the scene usable if an optional panel fails */ }
+}
+function report(message) {
+  element('status').textContent=message;
+  const problem=message?.includes('去素材库检查');
+  if(problem){
+    element('packMessage').textContent=message;
+    element('statusCheckPack').hidden=false;
+    element('packAlert').hidden=false;
+  }else if(message?.includes('已打开')||message?.includes('已载入'))element('packAlert').hidden=true;
+}
+element('closePackAlert').onclick=()=>{element('packAlert').hidden=true;};
+for(const id of ['statusCheckPack','sceneSavesStatusCheckPack'])element(id).onclick=()=>{
+  if(element('sceneSavesDialog').open)element('sceneSavesDialog').close();
+  element('packAlert').hidden=true;
+  if(window.parent===window)window.open('/stages#assets','_blank','noopener');
+  else window.parent.postMessage({type:'ba-check-field-module'},location.origin);
+};
 const timelineRange = element('timelineRange');
 const timelineTime = element('timelineTime');
 const timelineFieldset = element('timeline');
@@ -122,7 +202,7 @@ function rowDuration(row) {
 function updateTimelineBounds() {
   const row=current();
   const count=rows.size;
-  document.body.dataset.stageEmpty = count ? 'no' : 'yes';
+  document.body.dataset.stageEmpty = count ? 'no' : 'yes';labelTools();
   picker.disabled=!count;
   currentObjectLabel.textContent=count ? '当前对象 '+(picker.selectedIndex+1)+' / '+count : '当前对象';
   timelineDelayLabel.textContent=row ? row.name+' · 起播延迟（秒）' : '当前对象起播延迟（秒）';
@@ -325,8 +405,65 @@ element('boneFocus').onclick=()=>{
   catch(e){report(e.message);}
 };
 
+function previewNotes43(){
+  const towers=[...rows.values()].filter(row=>row.assetRef?.jp42?.group==='G10');
+  element('tower43-option').hidden=!towers.length;
+  const note=element('material43'), currentMeta=jp42Index.get(current()?.assetRef?.id)??current()?.assetRef?.jp42;
+  note.textContent=previewText(currentMeta,element('tower43').checked,current()?.clip);
+  note.hidden=!note.textContent;
+}
+element('tower43').onchange=()=>{
+  const check=element('tower43').checked;
+  for(const row of rows.values())if(row.assetRef?.jp42?.group==='G10')groundPreview(row.root,check);
+  previewNotes43();
+  refresh();
+};
+
+function refreshQuickStage(){
+  const row=current(),text=element('quickActor');
+  element('quickStage').hidden=!rows.size;
+  const pos=row?[...rows.values()].indexOf(row)+1:0;
+  const actor=row?.name?.replace(/ · 关卡原件/,'')||'选择对象';
+  const action=row?.clips.length?element('clip').selectedOptions[0]?.text:'';
+  text.textContent='对象 '+pos+' / '+rows.size+' · '+actor+outfitLabel(row)+(action?' · '+action:'')+' ▾';
+  text.title='打开对象与动作面板';
+}
+element('quickActor').onclick=()=>{
+  toggleTools(true);
+  element('objects').focus({preventScroll:true});
+  element('tools').scrollTop=0;
+};
+element('quickHome').onclick=()=>element('home').click();
+let capture, captureFailed=false;
+function refreshCapture() {
+  element('stageCapture').hidden=(!capture && !captureFailed) || !rows.size;
+  capture?.refresh();
+}
+import('/stage-export.js').then(({installCanvasCapture})=>{
+  capture=installCanvasCapture(canvas,element('captureActions'),{
+    ready:()=>rows.size>0 && !graphicsLost,
+    draw:()=>renderer.render(scene,camera),refresh
+  });
+  refreshCapture();
+}).catch(error=>{
+  console.warn('舞台录制工具未载入',error);
+  captureFailed=true;
+  element('stageCapture').textContent='录制工具未载入，请刷新或检查程序文件。';
+  refreshCapture();
+});
+
+let lastInspectedRow;
 function updateInspector() {
+  if(!rows.size)capture?.stop();
+  refreshCapture();
+  for(const id of ['fieldShow','weaponShow','localShow','originalShow'])element(id).hidden=rows.size!==0 || !element(id).dataset.ready;
+  previewNotes43();
   const row = current();
+  if(row!==lastInspectedRow){
+    lastInspectedRow=row;
+    const group=row?.assetRef?.jp42?.group, select=element('jp42Group');
+    if(group && [...select.options].some(o=>o.value===group))select.value=group;
+  }
   syncBoneList(row);
   updateTimelineBounds();
   refresh();
@@ -337,17 +474,18 @@ function updateInspector() {
   const clips = element('clip');
   clips.replaceChildren();
   clips.disabled = !row?.clips.length;
-  if (!row) {clipTrigger.refresh();return;}
+  if (!row) {clipTrigger.refresh();refreshQuickStage();refreshFittingPanel84();return;}
   displayPose(row);
   if(row.clips.length) clips.add(new Option('静止','-1'));
   row.clips.forEach((c,i)=>{
-    const option=new Option((c.name || '片段 '+(i+1)) + (c.duration === 0 ? '（单帧姿势）' : ''),String(i));
+    const option=new Option((jp42Index.get(row.assetRef?.id)?.clips[i]?.label || c.name || '片段 '+(i+1)) + (c.duration === 0 ? '（单帧姿势）' : ''),String(i));
     option.dataset.index='#'+i;
     option.dataset.duration=Number.isFinite(c.duration)?c.duration.toFixed(2)+' s':'';
     clips.add(option);
   });
   clips.value = String(row.clip);
-  clipTrigger.refresh();
+  clipTrigger.refresh();refreshQuickStage();
+  refreshFittingPanel84();
 }
 function byId(id) {
   const row = rows.get(id);
@@ -389,7 +527,14 @@ element('undoPose').onclick = ()=>{
 };
 function startClip(row, index) {
   row.mixer.stopAllAction();
+  row.localSkin?.restore();row.localSkin=null;
+  const code=row.assetRef?.id,meta=row.assetRef?.jp42 && jp42Index.get(code);
+  if(meta?.batch56 && meta.clips[index]?.local56)
+    row.localSkin=bindFieldSkin(row.gltf.scene,code,row.clips[index].name);
   row.clip = index;
+  previewParts(row.root,meta,index);
+  row.layers?.(row.clips[index]?.name);
+  if(row.assetRef?.jp42)row.assetRef.jp42.clipId=jp42Index.get(row.assetRef.id).clips[index]?.id??null;
   row.nativeAction = null;
   if (index < 0) { updateTimelineBounds(); return; }
   const action = row.mixer.clipAction(row.clips[index]).reset();
@@ -416,6 +561,7 @@ function startClip(row, index) {
   updateTimelineBounds();
 }
 function clipPosition(row) {
+  if(row.assetRef?.jp42)return row.clip<0?0:row.mixer.clipAction(row.clips[row.clip]).time;
   return row.nativeAction?.time ?? row.mixer.time;
 }
 function play(id, index) {
@@ -435,11 +581,14 @@ function play(id, index) {
   }
   if (row === current()) {
     element('clip').value = String(index);
-    clipTrigger.refresh();
+    previewNotes43();
+    clipTrigger.refresh();refreshQuickStage();
   }
   refresh();
 }
 function dispose(row) {
+  row.face58?.restore();
+  row.localSkin?.restore();row.localSkin=null;
   row.root.removeFromParent();
   row.mixer.stopAllAction();
   row.mixer.uncacheRoot(row.gltf.scene);
@@ -495,8 +644,13 @@ async function buildRow(buffer, name, assetRef = null, id = createLocalId()) {
   const root = new THREE.Group();
   root.add(gltf.scene);
   root.userData.freeStageId = id;
-  const row = {id, name, root, gltf, clips:gltf.animations, clip:-1, mixer:new THREE.AnimationMixer(gltf.scene), assetRef};
+  const row = {id, name, root, gltf, clips:gltf.animations.map(clip=>fieldPlayback(clip,assetRef?.jp42&&jp42Index.get(assetRef.id))), clip:-1, mixer:new THREE.AnimationMixer(gltf.scene), assetRef};
+  if(assetRef?.jp42)previewParts(root,jp42Index.get(assetRef.id),-1);
+  if(assetRef?.jp42)row.face58=fieldFace58(gltf.scene,jp42Index.get(assetRef.id));
+  row.layers=performanceLayers(gltf.scene,row.clips);
+  row.layers?.(null);
   row.nativeRig = createSpecialRigPlayback(gltf.scene,row.clips,{auto:true});
+  if(assetRef?.jp42?.group==='G10')groundPreview(root,element('tower43').checked);
   const box = bounds(row);
   if (box.isEmpty() || ![...box.min.toArray(),...box.max.toArray()].every(Number.isFinite)) {
     dispose(row);
@@ -528,7 +682,14 @@ function commitRows(nextRows, fitView = false) {
     if(compatibleSampling)applyMaterialSampling(row.root);
     scene.add(row.root);
     rows.set(row.id,row);
-    picker.add(new Option(row.name+' · '+(++serial),row.id));
+    // Put the instance number first so two copies remain distinguishable in a narrow inspector.
+    const meta = jp42Index.get(row.assetRef?.id);
+    const display = meta?.group?.startsWith('D')
+      ? meta.form+' · '+meta.family.replace(/机器人$/, '') : row.name;
+    const choice = new Option((++serial)+' · '+display,row.id);
+    choice.title = row.name;
+    choice.dataset.baseLabel=choice.text;
+    picker.add(choice);
   });
   if (nextRows.length) { picker.value=nextRows[nextRows.length-1].id; updateInspector(); }
   if (fitView && nextRows.length) { const box=new THREE.Box3(); nextRows.forEach(row=>box.union(bounds(row))); viewAll(box); }
@@ -539,6 +700,16 @@ async function place(buffer, name, assetRef = null) {
   if (rows.size >= 100) throw Error('舞台最多可保存 100 个对象');
   const row=await buildRow(buffer,name,assetRef);
   const decor = assetRef?.kind === 'furniture';
+  if(assetRef?.jp42){
+    // A single pick is always additive. Do not invoke the comparison preset.
+    const meta=jp42Index.get(assetRef.id);
+    const idle=meta?.batch69 ? meta.clips.findIndex(c=>/(?:^|_)Idle(?:_?\d+)?$/i.test(c.name))
+      : meta?.overlay51 ? meta.clips.findIndex(c=>c.extra51 && /_Idle$/.test(c.name)) : row.clips.findIndex(c=>/_Idle$/.test(c.name));
+    if(idle>=0 || (meta?.batch69 && row.clips.length)){
+      startClip(row,Math.max(0,idle));
+      row.mixer.update(0);
+    }
+  }
   // A gallery actor may be the second object in a scene with no furniture.
   // Move only the new object. Saved layouts are restored via commitRows.
   if (element('autoArrange').checked && (decor || rows.size > 0)) {
@@ -552,6 +723,16 @@ async function place(buffer, name, assetRef = null) {
     }
   }
   commitRows([row],rows.size===0);
+  if(assetRef?.jp42){
+    if(timelineState.active)applyTimelineTime(timelineState.time);
+    if(element('autoArrange').checked){
+      const box=new THREE.Box3();
+      for(const item of rows.values())box.union(actorBox(item));
+      viewAll(box);
+    }
+    if([...jp42Group.options].some(o=>o.value===assetRef.jp42.group)) jp42Group.value=assetRef.jp42.group;
+    setJp42Status('');
+  }
   return row.id;
 }
 // Serialize user imports so duplicate names and repeated clicks retain the order of selection.
@@ -611,6 +792,7 @@ const clipTrigger = bindPickerButton(element('clip'),element('clipPicker'),{
   },
 });
 const libraryPicker = element('libraryPicker');
+const jp42Index=new Map();
 let catalog = [], furnitureCatalog = [], catalogRequest = 0, furnitureRequest = 0, assetCatalogRevision = 0;
 async function readActorCatalog() {
   const request=++catalogRequest;
@@ -626,6 +808,7 @@ async function readActorCatalog() {
     }));
     galleryAssetSelect.replaceChildren(...catalog.map(actor=>{
       const option=new Option(actor.label,actor.id);
+      describeForm(option,actor);
       option.dataset.label=actor.label;
       if(actor.icon) option.dataset.icon=actor.icon;
       if(actor.primaryClass) option.dataset.actorClass=actor.primaryClass;
@@ -645,14 +828,14 @@ let choosingFurniture = false;
 element('openLibrary').onclick=()=>{
   choosingFurniture = false;
   void readActorCatalog();
-  gallery.open(galleryAssetSelect,{title:'角色图鉴 · 添加到自由舞台',trigger:element('openLibrary'),onChoose:id=>{
+  gallery.open(galleryAssetSelect,{fitting:true,title:'角色图鉴 · 添加到自由舞台',trigger:element('openLibrary'),onChoose:id=>{
     const entry=catalog.find(actor=>actor.id===id);
     if(!entry)return;
     enqueue(entry.label,async notify=>{
       const response=await fetch('/stage-models/'+encodeURIComponent(entry.id));
       if(!response.ok)throw Error('无法读取该造型，请重新打开角色图鉴');
       return modelBytes(response,notify);
-    },{kind:'catalog',id:String(entry.id),label:entry.label,sourceName:entry.sourceName||''});
+    },entry.jp42 ? jp42Ref(entry) : {kind:'catalog',id:String(entry.id),label:entry.label,sourceName:entry.sourceName||''});
   }});
 };
 element('openLibrary').disabled=false;
@@ -696,6 +879,193 @@ element('openFurniture').onclick=()=>{
   }});
 };
 element('openFurniture').disabled=false;
+// Both the picker and scene loader work with stable, prefix-free catalog IDs.
+const jp42Status=element('jp42Status'), jp42Group=element('jp42Group'), demo=element('jp42Demo');
+let lastDemo=null;
+function setJp42Status(text,error=false){
+  jp42Status.hidden=!text; jp42Status.textContent=text; jp42Status.style.color=error?'#9f372a':'';
+}
+function jp42Ref(item){
+  const {key,group,revision}=item.jp42;
+  jp42Index.set(item.id,item.jp42);
+  return {kind:'catalog',id:item.id,label:item.label,sourceName:item.sourceName,jp42:{key,group,revision,packId:item.jp42.packId,clipId:null}};
+}
+async function fetchJp42(){
+  const response=await fetch('/api/r12-actors',{cache:'no-store'});
+  if(!response.ok)throw Error('无法读取试装目录');
+  const {actors}=await response.json();
+  return actors.filter(x=>x.jp42).map(x=>({...x,id:x.id.replace(/^r11:/,''),label:x.name||x.label}));
+}
+async function checkJp42(items){
+  const list=items.filter(o=>o.asset.jp42 || o.asset.kind==='catalog');
+  if(!list.length)return;
+  const [installed,packs]=await Promise.all([fetchJp42(),
+    fetch('/api/packs').then(r=>r.ok?r.json():null).catch(()=>null)]);
+  for(const item of list){
+    const {kind,id,jp42}=item.asset, meta=installed.find(x=>x.id===id)?.jp42;
+    const owner=Object.hasOwn(packs?.owners||{},id)?packs.owners[id]:null;
+    if(!jp42 && (!owner || meta?.overlay51 || String(id).startsWith('local-'))){
+      if(!meta?.overlay51)continue;
+      // Pre-51 saves can only address the original prefix. Upgrade a copy in memory.
+      if(item.clip>=meta.baseCount)throw Error('补充动作缺少片段编号，已保留当前场景');
+      item.asset={...item.asset,jp42:{key:meta.key,group:meta.group,revision:meta.revision,packId:meta.packId,
+        clipId:meta.clips[item.clip]?.id??null}};
+      continue;
+    }
+    if(!meta){
+      const role=String(item.asset.label||item.name||'所需造型').split(' · 关卡原件')[0].slice(0,45);
+      const pack=packs?.packs.find(row=>row.packId===(owner||jp42?.packId));
+      const prefix=pack?'「'+pack.displayName+'」中的':'';
+      throw Error('缺少'+prefix+'「'+role+'」。已保留当前场景和原存档。请去素材库检查，装回同版扩展并重启后再打开。');
+    }
+    if(kind!=='catalog'||!jp42||(jp42.packId && jp42.packId!==meta.packId)||['key','group','revision'].some(k=>meta[k]!==jp42[k]))
+      throw Error('造型版本不匹配，已保留当前场景。请去素材库检查扩展版本。');
+    if(item.clip===-1 ? jp42.clipId!==null : !jp42.clipId || meta.clips[item.clip]?.id!==jp42.clipId)
+      throw Error('动作版本不匹配，已保留当前场景。请去素材库检查扩展版本。');
+  }
+  for(const x of installed)jp42Index.set(x.id,x.jp42);
+}
+function actorBox(row){
+  row.root.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(row.root,true);
+}
+function fitDemo(box) {
+  const size=box.getSize(new THREE.Vector3()), center=box.getCenter(new THREE.Vector3());
+  const half=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  const d=Math.max((size.y+.17*size.z),size.x/Math.max(.1,camera.aspect))*0.63/half+size.z*.5;
+  orbit.target.copy(center);
+  camera.position.copy(center).addScaledVector(new THREE.Vector3(.04,.18,1).normalize(),d);
+  camera.updateProjectionMatrix();orbit.update();refresh();
+}
+async function loadJp42Demo(group){
+  if(!group || ![...jp42Group.options].some(o=>o.value===group))throw Error('请选择可对照的造型');
+  const variants=(await fetchJp42()).filter(x=>x.jp42?.group===group);
+  if(variants.length<2)throw Error('可用造型不足两个，保留当前场景');
+  const before=stableSceneKey(scenePayload());
+  if(rows.size && !confirm('并排对照将替换舞台上的 '+rows.size+' 个对象。要保留当前摆位，请先取消并存档。继续吗？'))return;
+  const transfer=stageTransfer(viewport,'并排对照'),pending=[];
+  try{
+    const boxes=[];
+    for(const item of variants){
+      transfer.begin(item.label,pending.length,variants.length);
+      const r=await fetch('/stage-models/'+encodeURIComponent(item.id));
+      if(!r.ok)throw Error('无法读取 '+item.label);
+      const row=await buildRow(await modelBytes(r,transfer.update),item.label,jp42Ref(item));
+      pending.push(row);
+      const pattern=group==='G10'?/_Appear$/:/^(H|F)/.test(group)?/_Walk_Ing$/:/_Move_Ing$/;
+      const index=row.clips.findIndex(c=>group==='H07'?c.name.endsWith('NonWeapon_Walk_Ing'):pattern.test(c.name));
+      if(index<0)throw Error('未找到试演动作');
+      startClip(row,index);
+      const box=new THREE.Box3();
+      for(const f of [0,.25,.5,.75,.96]){
+        row.mixer.setTime(f*row.clips[index].duration);
+        box.union(actorBox(row));
+      }
+      row.mixer.setTime(0);boxes.push(box);
+    }
+    if(stableSceneKey(scenePayload())!==before)throw Error('舞台已变更，请重新点试演');
+    const total=new THREE.Box3(),gap=Math.max(...boxes.map(b=>b.getSize(new THREE.Vector3()).x))*.12;
+    const width=boxes.reduce((sum,box)=>sum+box.max.x-box.min.x,2*gap*(boxes.length-1));
+    let edge=-width/2;
+    pending.forEach((row,i)=>{
+      const box=boxes[i],center=box.getCenter(new THREE.Vector3());
+      row.root.position.set(edge-box.min.x,group==='G10'?0:-box.min.y,-center.z);
+      edge+=box.max.x-box.min.x+2*gap;
+      total.union(box.translate(row.root.position));
+    });
+    // Keep the full column in frame for cross-section comparisons at identical zoom.
+    clearScene();commitRows(pending);fitDemo(total);
+    demoFit43=total.clone();
+    element('jp42Loop').checked=true;
+    beginTimeline({restart:true});
+    lastDemo=stableSceneKey(scenePayload());
+    setNamedScene(null,'',scenePayload());
+    setJp42Status('从左到右为'+variants.map(item=>item.jp42.form).join('、')+'。');
+    report(variants[0].jp42.family+' · 并排对照');
+  }catch(e){
+    pending.filter(row=>!rows.has(row.id)).forEach(dispose);
+    throw e;
+  }finally{transfer.close();}
+}
+function queueDemo(group){
+  jp42Group.value=group;demo.disabled=true;
+  setJp42Status('读取同组造型中…');
+  queue=queue.then(()=>loadJp42Demo(group)).catch(error=>{
+    setJp42Status(error.message,true);report(error.message);
+  }).finally(()=>{demo.disabled=false;if(jp42Status.textContent==='读取同组造型中…')setJp42Status('');});
+}
+let suggestedGroup=new URLSearchParams(location.search).get('jp42');
+async function prepareComparisons(){
+  const choices=new Map();
+  for(const {jp42} of await fetchJp42()){
+    const row=choices.get(jp42.group)||{family:jp42.family,count:0};
+    row.count++;
+    choices.set(jp42.group,row);
+  }
+  jp42Group.replaceChildren(...[...choices].filter(([,x])=>x.count>1).map(([id,row])=>new Option(row.family,id)));
+  const group=current()?.assetRef?.jp42?.group??suggestedGroup;
+  if([...jp42Group.options].some(o=>o.value===group))jp42Group.value=group;
+  demo.disabled=!jp42Group.options.length;
+  element('compareVariants').hidden=demo.disabled;
+  const show=element('fieldShow');
+  if(['P08','P25','P21'].every(key=>choices.has(key))){
+    const original=element('originalShow');
+    original.dataset.ready='yes';
+    original.hidden=!!rows.size;
+  }
+  if(choices.has('L01') && choices.has('L03')){
+    const local=element('localShow');
+    local.dataset.ready='yes';
+    local.hidden=!!rows.size;
+  }
+  if(choices.has('A04') && choices.has('A05')){
+    const weapon=element('weaponShow');
+    weapon.dataset.ready='yes';
+    weapon.hidden=!!rows.size;
+  }
+  if(choices.get('H07')?.count===2 && ['A01','A02','A03'].every(k=>choices.has(k))){
+    show.dataset.ready='yes';
+    show.hidden=!!rows.size;
+  }
+}
+function trySample(id,url,description){
+  const button=element(id);
+  if(rows.size || button.disabled)return;
+  const label=button.textContent;
+  button.disabled=true;
+  button.textContent='正在载入…';
+  queue=queue.then(async()=>{
+    if(rows.size)return;
+    const res=await fetch(url,{cache:'no-store'});
+    if(!res.ok)throw Error('合演示例与试装版本不一致，请用图鉴逐个添加。');
+    const data=await res.json();
+    // Let the walkers loop independently of the long animal idle.
+    if(id!=='originalShow')delete data.timeline;
+    // Preserve the horizontal framing when the stage panel is narrow.
+    const preset=['weaponShow','localShow','originalShow'].includes(id)?{...data.camera}:null;
+    if(preset)data.camera.position=samplePosition59(preset);
+    await loadScene(data,true);
+    setNamedScene(null,'',scenePayload());
+    if(preset)sampleCamera59={...preset,key:savedSceneKey};
+    report(description);
+  }).catch(e=>report(e.message)).finally(()=>{
+    button.disabled=false;
+    button.textContent=label;
+  });
+}
+element('originalShow').onclick=()=>trySample('originalShow','/api/field-show59','拖到 7.35 秒，两位胡桃的动作和嘴型各自独立。');
+element('localShow').onclick=()=>trySample('localShow','/api/field-show56','左侧明日奈对照原动作和关卡走路，右侧部员对照关卡待机和走路。');
+element('fieldShow').onclick=()=>trySample('fieldShow','/api/field-show51','五个造型各自循环。可换动作，或播放全场统一排演。');
+element('weaponShow').onclick=()=>trySample('weaponShow','/api/field-show52','每组左边持枪，右边收枪。可单独切换动作。');
+demo.onclick=()=>queueDemo(jp42Group.value);
+window.addEventListener('message',event=>{
+  if(event.source!==window.parent || event.origin!==location.origin || event.data?.type!=='ani002-42-pair')return;
+  if(rows.size)return;
+  suggestedGroup=event.data.group;
+  if([...jp42Group.options].some(o=>o.value===suggestedGroup))jp42Group.value=suggestedGroup;
+});
+// A suggestion from the studio must never insert or replace objects.
+if(new URLSearchParams(location.search).get('examples')==='1')void prepareComparisons().catch(()=>setJp42Status('暂时无法读取对照列表，仍可用「＋ 角色」。',true));
 element('files').onchange = async event=>{
   const files=[...event.target.files]; event.target.value='';
   if (localRelinkRequest) {
@@ -766,6 +1136,7 @@ function sceneShape(data) {
 function stableSceneKey(data) { return JSON.stringify(sceneShape(data)); }
 function sceneDirty() { return savedSceneKey !== null && stableSceneKey(scenePayload()) !== savedSceneKey; }
 function setNamedScene(name, etag, data=scenePayload()) {
+  sampleCamera59=null;
   currentNamedScene=name ? {name,etag:etag||''} : null;
   savedSceneKey=stableSceneKey(data);
   currentSceneSave.textContent='当前 · '+(name||'未命名舞台');
@@ -773,7 +1144,9 @@ function setNamedScene(name, etag, data=scenePayload()) {
 }
 function setSceneSaveStatus(message, error=false) {
   sceneSavesStatus.textContent=message||'';
-  sceneSavesStatus.style.color=error?'#a33b35':'';
+  element('sceneSavesStatusCheckPack').hidden=!message?.includes('去素材库检查');
+  sceneSavesStatus.style.color=error?'#873914':'';
+  if(error && sceneSavesDialog.open)sceneSavesStatus.scrollIntoView({block:'nearest'});
 }
 function validatedSceneName(value) {
   const original=String(value ?? '');
@@ -816,13 +1189,14 @@ function drawNamedScenes(rows) {
 }
 async function openNamedScenes() {
   sceneSavesDialog.showModal();
+  element('sceneSaveAppearance').hidden=!fittingPanel84?.hasChanges();
   setSceneSaveStatus('正在读取存档…'); sceneSavesList.replaceChildren();
   try { drawNamedScenes(await readNamedScenes()); setSceneSaveStatus(''); }
   catch(error) { setSceneSaveStatus(error.message,true); sceneSavesList.textContent='读取失败，请稍后重试。'; report(error.message); }
 }
 async function saveNamedScene() {
   const name=validatedSceneName(sceneSaveName.value);
-  setSceneSaveStatus('正在另存为「'+name+'」…');
+  setSceneSaveStatus('正在另存为「'+name+'」…'+(fittingPanel84?.hasChanges?.()?' 试穿外观不会写入存档。':''));
   const response=await fetch('/api/free-stage-scenes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,layout:scenePayload()})});
   const result=await response.json().catch(()=>({}));
   if(response.status===409) throw Error('这个存档名称已经存在，请换一个名称。');
@@ -839,7 +1213,7 @@ async function saveNamedScene() {
 }
 async function updateNamedScene() {
   if(!currentNamedScene) { setSceneSaveStatus('请先打开一个命名存档。',true); return; }
-  setSceneSaveStatus('正在更新「'+currentNamedScene.name+'」…'); updateNamedSceneButton.disabled=true;
+  setSceneSaveStatus('正在更新「'+currentNamedScene.name+'」…'+(fittingPanel84?.hasChanges?.()?' 试穿外观不会写入存档。':'')); updateNamedSceneButton.disabled=true;
   try {
     const headers={'Content-Type':'application/json'};
     if(currentNamedScene.etag) headers['If-Match']=currentNamedScene.etag;
@@ -858,22 +1232,34 @@ element('closeSceneSaves').onclick=()=>sceneSavesDialog.close();
 element('saveNamedScene').onclick=()=>saveNamedScene().catch(error=>{setSceneSaveStatus(error.message,true);report(error.message);});
 updateNamedSceneButton.onclick=()=>updateNamedScene();
 function clearScene() {
+  sampleCamera59=null;
+  lastDemo=null;demoFit43=null;setJp42Status('');element('jp42Loop').checked=false;
   cancelDrag();
-  [...rows.values()].forEach(dispose); rows.clear(); picker.replaceChildren(); poseHistory.length=0; serial=0; updateInspector();
+  [...rows.values()].forEach(row=>{fittingPanel84?.drop?.(row.id);dispose(row);}); rows.clear(); picker.replaceChildren(); poseHistory.length=0; serial=0; updateInspector();
   timelineState.active=false; timelineState.playing=false; timelineState.time=0; timelineState.duration=0;
   updateTimelineBounds();
 }
 function requestLocalFiles(refs) {
   return new Promise((resolve,reject)=>{ localRelinkRequest={refs,resolve,reject}; report('请选择 '+refs.length+' 个本机 GLB 以重新关联场景'); element('files').click(); });
 }
-async function loadScene(data) {
+async function loadScene(data,emptyOnly=false) {
   validateScene(data);
+  await checkJp42(data.objects);
   const localRefs=data.objects.filter(item=>item.asset.kind==='local').map(item=>item.asset);
   const missing=[...new Map(localRefs.filter(ref=>!localAssetBuffers.has(ref.sha256))
     .map(ref=>[ref.sha256,ref])).values()];
   if (missing.length) await requestLocalFiles(missing);
   const candidates=[];
   const transfer=stageTransfer(viewport,'恢复场景');
+  const buffers=new Map();
+  const remaining=new Map();
+  const resourceFor=asset=>asset.kind==='furniture'
+    ? '/furnish/'+encodeURIComponent(asset.id)+'.glb'
+    : '/stage-models/'+encodeURIComponent(asset.id);
+  for(const {asset} of data.objects)if(asset.kind!=='local'){
+    const url=resourceFor(asset);
+    remaining.set(url,(remaining.get(url)||0)+1);
+  }
   try {
     for (const item of data.objects) {
       transfer.begin(item.name,candidates.length,data.objects.length);
@@ -882,12 +1268,17 @@ async function loadScene(data) {
         buffer=localAssetBuffers.get(item.asset.sha256)?.buffer;
         if (!buffer || buffer.byteLength!==item.asset.size) throw Error('缺少匹配的本机 GLB '+item.asset.name);
       } else {
-        const resource=item.asset.kind==='furniture'
-          ? '/furnish/'+encodeURIComponent(item.asset.id)+'.glb'
-          : '/stage-models/'+encodeURIComponent(item.asset.id);
-        const response=await fetch(resource);
-        if (!response.ok) throw Error((item.asset.kind==='furniture'?'无法读取家具 ':'无法读取角色 ')+item.asset.id);
-        buffer=await modelBytes(response,transfer.update);
+        const resource=resourceFor(item.asset);
+        const left=remaining.get(resource)-1;
+        remaining.set(resource,left);
+        buffer=buffers.get(resource);
+        if(!buffer){
+          const response=await fetch(resource);
+          if (!response.ok) throw Error((item.asset.kind==='furniture'?'无法读取家具 ':'无法读取角色 ')+item.asset.id);
+          buffer=await modelBytes(response,transfer.update);
+          if(left)buffers.set(resource,buffer);
+        }
+        if(!left)buffers.delete(resource);
       }
       const row=await buildRow(buffer,item.name,item.asset,item.id);
       row.startDelay=Math.max(0,Number(item.startDelay)||0);
@@ -897,6 +1288,7 @@ async function loadScene(data) {
       startClip(row,item.clip);
       row.mixer.setTime(item.time);
     }
+    if(emptyOnly && rows.size)throw Error('舞台已添加对象，保留已有摆位。');
   } catch(error) { candidates.forEach(dispose); throw error; }
   finally {transfer.close();}
   clearScene(); commitRows(candidates,false);
@@ -1032,6 +1424,7 @@ element('remove').onclick = ()=>{
   const row=current();
   if (!row) return;
   cancelDrag();
+  fittingPanel84?.drop?.(row.id);
   dispose(row);
   rows.delete(row.id);
   for (let i=poseHistory.length-1; i>=0; i--) if(poseHistory[i].id===row.id) poseHistory.splice(i,1);
@@ -1055,7 +1448,7 @@ window.addEventListener('keydown',event=>{
 });
 // UI and future adapters can address exactly the same loaded instances; no network listener.
 window.aniFreeStage = Object.freeze({
-  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:clipPosition(r),startDelay:rowDelay(r)})),
+  inspect:()=>({objects:[...rows.values()].map(r=>({id:r.id,name:r.name,...readPose(r),clip:r.clip,time:clipPosition(r),startDelay:rowDelay(r),...(r.localSkin?{binding:r.localSkin.stats}:{})})),
     camera:camera.position.toArray(),target:orbit.target.toArray(),fov:camera.fov,
     timeline:{time:timelineState.time,duration:timelineState.duration,playing:timelineState.playing}}),
   setTransform, play, listBones, inspectBones, focusBone,
@@ -1077,7 +1470,10 @@ function renderFrame(now) {
   if (timelineState.active) {
     if (timelineState.playing) {
       timelineState.time=Math.min(timelineState.duration,timelineState.time+dt);
-      if (timelineState.time>=timelineState.duration) timelineState.playing=false;
+      if(timelineState.time>=timelineState.duration){
+        if(element('jp42Loop').checked && timelineState.duration>0)timelineState.time=0;
+        else timelineState.playing=false;
+      }
       applyTimelineTime(timelineState.time,false);
     }
     animated=[];
@@ -1093,6 +1489,8 @@ function renderFrame(now) {
     pendingMotionTime = 0;
     nextMotionAt = 0;
   }
+  for(const row of rows.values())row.face58?.sample(row.clip,clipPosition(row));
+  fittingPanel84?.tick?.();
   renderer.render(scene,camera);
   if(bonePanel.open)readBonePanel();
   if(animated.length || (timelineState.active && timelineState.playing)) refresh();
@@ -1110,13 +1508,14 @@ function stopDrawing() {
 canvas.addEventListener('webglcontextlost',event=>{
   event.preventDefault();
   graphicsLost=true;
+  capture?.stop();refreshCapture();
   stopDrawing();
   const notice=element('stageGraphics');
   notice.textContent='正在恢复 3D 画面，场景已保留。';
   notice.hidden=false;
 });
 canvas.addEventListener('webglcontextrestored',()=>{
-  graphicsLost=false;
+  graphicsLost=false;refreshCapture();
   element('stageGraphics').hidden=true;
   refresh();
 });
@@ -1140,7 +1539,7 @@ window.addEventListener('message',event=>{
   }
   if (event.data?.type==='ba-hub-visibility') {
     stageVisible=event.data.visible===true;
-    if(stageVisible)refresh();else stopDrawing();
+    if(stageVisible)refresh();else {capture?.stop();stopDrawing();}
     return;
   }
   if (event.data?.type==='ba-import-free-stage') {

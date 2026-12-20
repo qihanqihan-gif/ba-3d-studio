@@ -1,5 +1,5 @@
 // Only the public main README is read. No releases, analytics or user data are fetched.
-export const build = '0.3.5';
+export const build = '0.4.0';
 const repository = 'qihanqihan-gif/ba-3d-studio';
 const source = 'https://raw.githubusercontent.com/'+repository+'/main/README.md';
 const key = 'ba3d.github-check.v1';

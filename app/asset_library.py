@@ -5,11 +5,12 @@ import os
 from pathlib import Path, PurePosixPath
 import runpy
 import tempfile
+import stat
 import threading
 from time import monotonic
 from urllib.parse import urlsplit
 
-PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+PACKAGE_ROOT = runpy.run_path(str(Path(__file__).with_name("paths.py")))["ROOT"]
 USER_DIR = PACKAGE_ROOT / "user"
 SOURCES_FILE = USER_DIR / "asset-sources.json"
 INDEX_FILE = USER_DIR / "asset-index.json"
@@ -49,7 +50,7 @@ def save_json(path, value):
 
 def linked(path):
     info = path.lstat()
-    return path.is_symlink() or bool(getattr(info, "st_file_attributes", 0) & 0x400)
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
 
 
 def regular_directory(path):
@@ -122,15 +123,36 @@ def configure(root=None, source=None):
 
 
 def roots():
-    override = env_assets()
-    if override is not None:
-        # 显式指定就独占：素材包只解压了一份，没必要再去翻别处的旧库。
-        return (override,)
+    # Only discovery expands to the pinned, read-only library. Player imports,
+    # previews and downloads continue using paths.py in the private workspace.
     choices = [package_assets()]
+    mount = readonly_library66()
+    if mount is not None:
+        choices.append(mount)
     root = settings()["root"]
     if root:
         choices.append(Path(root))
     return tuple(dict.fromkeys(path for item in choices if (path := regular_directory(item)) is not None))
+
+
+def role_index_path(root):
+    current=root / "索引" / "角色目录.json"
+    return current if current.exists() else root / "角色目录.json"
+
+
+def readonly_library66():
+    raw = os.environ.get("ANI002_LIBRARY66")
+    if os.environ.get("ANI002_READ44") != "1" or not raw:
+        return None
+    root = Path(raw)
+    file = role_index_path(root)
+    try:
+        if (root.is_absolute() and file.resolve() == file and file.stat().st_size < 8*1024**2
+                and hashlib.sha256(file.read_bytes()).hexdigest() == "50b5a48344e25c8675e9ed040063bdfcc88b896c89d54157a7495e978fb205e2"):
+            return root
+    except (OSError, RuntimeError):
+        pass
+    return None
 
 
 def safe_file(root, relative, suffix):
@@ -143,8 +165,13 @@ def safe_file(root, relative, suffix):
     try:
         if source.suffix.casefold() != suffix or not source.is_file():
             return None
-        if any(linked(item) for item in (source, *source.parents) if item != root and item.is_relative_to(root)):
-            return None
+        # Check all relative components once. Keep strict resolution and
+        # root containment below. No link verdict survives a scan.
+        item = source
+        for _ in path.parts:
+            if linked(item):
+                return None
+            item = item.parent
         resolved = source.resolve(strict=True)
         return resolved if resolved.is_relative_to(root) else None
     except OSError:
@@ -153,7 +180,7 @@ def safe_file(root, relative, suffix):
 
 def portable_rows(root):
     rows = []
-    role_index = read_json(root / "索引" / "角色目录.json", {})
+    role_index = read_json(role_index_path(root), {})
     entries = role_index.get("entries", []) if isinstance(role_index, dict) else []
     for row in entries:
         if not isinstance(row, dict):
@@ -177,7 +204,7 @@ def portable_rows(root):
     return rows
 
 
-HOUSEKEEPING = {"索引", "previews", "素材打包暂存文件夹", "存档", "saves", "user", "cache", "缓存"}
+HOUSEKEEPING = {"试穿补件", "抽卡演出", "关卡扩展", "活动与敌人", "索引", "previews", "素材打包暂存文件夹", "存档", "saves", "user", "cache", "缓存"}
 # 演出与语音两个模块不是"玩家自建目录"，扫它们会把上千个演出/音频文件当模型塞进目录。
 NOT_A_DROP_ZONE = {name.casefold() for name in (
     *LIBRARY["module_names"]("performance"), *LIBRARY["module_names"]("voice"))}
@@ -263,7 +290,7 @@ def known_names(root=None):
         for variant in row.get("placementModels") or ():
             if isinstance(variant, dict) and isinstance(variant.get("path"), str):
                 furniture_names[Path(variant["path"]).stem.casefold()] = {"label": row["label"]}
-    roles = read_json(root / "索引" / "角色目录.json", {})
+    roles = read_json(role_index_path(root), {})
     for row in (roles.get("entries", []) if isinstance(roles, dict) else ()):
         if not isinstance(row, dict) or not isinstance(row.get("label"), str):
             continue
@@ -278,9 +305,21 @@ def make_entry(path, kind, meta):
         stat = path.stat()
     except OSError:
         return None
+    metadata = dict(meta or {})
+    # This candidate has two materially different kinds of GLB: files shipped
+    # with the library and files imported into the player-owned drop zone.  Do
+    # not derive this from the generated local-* identity: an existing library
+    # character can legitimately receive that identity too.
+    player_assets = package_assets()
+    try:
+        metadata["sourceKind"] = "persistent" if path.is_relative_to(player_assets) and not metadata.get("indexSha256") else "library"
+    except (OSError, RuntimeError, ValueError):
+        metadata["sourceKind"] = "unknown"
+    if metadata["sourceKind"] == "persistent":
+        metadata["sourceLabel"] = "本地导入 · 素材库"
     return {
         "path": path, "kind": kind, "label": meta.get("label") or path.stem,
-        "assetId": meta.get("id"), "metadata": meta,
+        "assetId": meta.get("id"), "metadata": metadata,
         "stamp": (stat.st_size, stat.st_mtime_ns),
     }
 
@@ -297,7 +336,14 @@ def scan(force=False):
             formal = portable_rows(root)
             items = list(formal)
             roles, furniture = known_names(root)
-            for relative, category in folder_models(root, skip_indexed_assets=bool(formal)):
+            # Do not reinterpret the four GLBs in the mini-game supplement as extra actors.
+            loose = folder_models(root, skip_indexed_assets=bool(formal))
+            if root == readonly_library66():
+                # Only accept player drop zones here. Do not expand embedded
+                # stage models or second copies of indexed library files.
+                loose = (row for row in loose if len(Path(row[0]).parts)==1 or
+                         Path(row[0]).parts[0].lower() in {"角色","characters","家具","furniture","场景","scenes"})
+            for relative, category in loose:
                 stem = Path(relative).stem.casefold()
                 kind = category or ("furniture" if stem in furniture else "role")
                 meta = (roles.get(stem) if kind == "role" else furniture.get(stem) if kind == "furniture" else {}) or {}

@@ -223,9 +223,17 @@ export function exSkillLabel(clip, sourceId) {
   return entry?.raw === clip.name ? entry : null;
 }
 
+// Legacy extension catalogs sometimes repeat the resource key in labelZh.
+export function clipDisplayLabel(clip) {
+  const raw=motionClipSourceName(clip);
+  const label=(clip.labelZh || clip.label || "").trim();
+  if (label && label !== raw && label !== clip.name) return label;
+  return motionLabel(raw) || label || raw;
+}
+
 export function motionClipText(clip, sourceId) {
   const name = motionClipSourceName(clip);
-  const label = clip.labelZh || motionLabel(name);
+  const label = clipDisplayLabel(clip);
   return [exSkillLabel(clip, sourceId)?.name, label !== name ? label : "", name, motionClipIndex(clip)]
     .filter(Boolean).join(" · ");
 }

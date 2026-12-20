@@ -1,7 +1,7 @@
 import {observeModelBytes,showCatalogWait,slowLoadMs} from '/shared/load-progress.js';
 import { createLocalId } from '/shared/device-input.js';
 import {measureFootprint,corners,placeOnFloor,centerOf,placedPoint,levelOnFloor,horizontalSize,verticalSize} from './cafe-placement.js';
-import {createGalleryPicker} from './gallery.js';
+import {createGalleryPicker,describeForm} from './gallery.js';
 import {bindPickerButton, createPickerShell, hidePickerSelect, normalizePickerText, renderPickerCategories} from '/shared/asset-picker.js';
 import {setTargetsVisible} from './room-visibility.js';
 import {createRoomWallOpenings} from './room-wall-openings.js';
@@ -180,7 +180,10 @@ function showEmptyRoomBanner(state){
   text.className='empty-room-banner-text';
   const title=document.createElement('strong');
   const detail=document.createElement('span');
-  if(state==='A'){
+  if(state==='roles'){
+    title.textContent='角色图鉴已就绪。';
+    detail.textContent='点「＋ 添加角色」放入一个造型。此试装未加载家具演出库。';
+  }else if(state==='A'){
     title.textContent='没有检测到素材库，所以这间房是空的。';
     const variable=document.createElement('code');
     variable.textContent='BA_ASSET_ROOT';
@@ -188,7 +191,7 @@ function showEmptyRoomBanner(state){
       ' 指向已解压的素材包，然后刷新此页。');
   }else{
     title.textContent='素材库已就绪，这间房还没有摆东西。';
-    detail.textContent='点「家具与演出」添加互动家具，或从右侧「＋ 添加角色」放一位学生进来。';
+    detail.textContent='可以先选角色，也可以先摆家具。';
   }
   text.append(title,detail);
   const actions=document.createElement('div');
@@ -196,7 +199,10 @@ function showEmptyRoomBanner(state){
   const primary=document.createElement('button');
   primary.type='button';
   primary.className='primary';
-  if(state==='A'){
+  if(state==='roles'){
+    primary.textContent='打开角色图鉴';
+    primary.addEventListener('click',()=>el('open-actors').click());
+  }else if(state==='A'){
     primary.id='empty-room-banner-open';
     primary.textContent='打开素材库';
     // 素材页的真实路由是 /resources/（cafe_server 的 FILES 里 assets.html 挂在它下面），
@@ -218,13 +224,20 @@ function showEmptyRoomBanner(state){
     try{sessionStorage.setItem(emptyRoomBannerKey,state);}catch{}
     hideEmptyRoomBanner();
   });
+  if(primary.id==='empty-room-banner-furniture'){
+    const add=document.createElement('button');
+    add.type='button';add.textContent='＋ 添加角色';add.id='empty-add-actor';
+    add.onclick=()=>el('open-actors').click();
+    primary.textContent='家具与演出';
+    actions.append(add);
+  }
   actions.append(primary,dismiss);
   banner.replaceChildren(text,actions);
   banner.hidden=false;
   // 状态 B 在用户摆入第一件家具或第一位演员后自动收起；只读内存计数。
-  if(state==='B' && !emptyRoomBannerWatch){
+  if(state!=='A' && !emptyRoomBannerWatch){
     emptyRoomBannerWatch=setInterval(()=>{
-      if(emptyRoomBannerState==='B' && !roomIsEmpty())hideEmptyRoomBanner();
+      if(emptyRoomBannerState!=='A' && !roomIsEmpty())hideEmptyRoomBanner();
     },800);
   }
 }
@@ -232,10 +245,10 @@ function evaluateEmptyRoomBanner({layoutMissing=false}={}){
   if(emptyRoomBannerDismissed())return;
   const scenes=Array.isArray(catalog?.scenes)?catalog.scenes.length:0;
   const models=Array.isArray(catalog?.actors)?catalog.actors.length:0;
-  if(!scenes && !models){showEmptyRoomBanner('A');return;}
+  if(!scenes && !models && !actors.length){showEmptyRoomBanner('A');return;}
   hideEmptyRoomBanner();
   // 存档读不出来时页面已有「已打开空房」的提示，这里不再重复解释空房。
-  if(!layoutMissing && roomIsEmpty())showEmptyRoomBanner('B');
+  if(!layoutMissing && roomIsEmpty())showEmptyRoomBanner(!models && !scenes?'roles':'B');
 }
 function trackModelProgress(viewer,source,name){
   const prefix='正在载入'+name+'… ';
@@ -531,7 +544,9 @@ async function prepare(row, instanceModel){
     if(!footprint)throw Error('该家具没有可用的地面轮廓');
     const wallOpening=cfg.wallMount?wallOpenings.attach(world):null;
     return {world,group,row,footprint,wallOpening,seatStart:clock-(row.seatTime??0),
-      dispose(){wallOpening?.dispose();group?.dispose();child?.releaseLoader();world.removeFromParent();}};
+      dispose(){
+        if(group?.victory)group.fittingKeys.forEach(key=>cast?.fitting?.drop(key));
+        wallOpening?.dispose();group?.dispose();child?.releaseLoader();world.removeFromParent();}};
   }catch(error){group?.dispose();child?.releaseLoader();world.removeFromParent();throw error;}
 }
 function setFurnitureVisibility(it,visible){
@@ -561,6 +576,7 @@ function seatTime(it){
 function setSeatPlaying(it,on,elapsed=seatTime(it)){
   if(on && it.group.victory)delete it.row.victoryStopped;
   it.group.sample(elapsed);
+  cast?.syncAppearance();
   it.row.seatTime=elapsed;it.row.seatPaused=!on;it.seatStart=clock-elapsed;
   if(!on)for(const id of occupiedActors(it.row))cue('seat-pause',id,it.row.id);
   controls();scene.queueRender();requestTick();
@@ -584,6 +600,13 @@ async function installEdited(...args){
   markLayoutEdited();
 }
 const explicitSeats=row=>row.racingSeats??row.groupSeats;
+function seatRoot(seatId,id){
+  const it=items.get(seatId);
+  if(!it?.group)return null;
+  // Use only the current room instance, never a preset, a prop or a hidden donor.
+  if(explicitSeats(it.row))return it.group.actorRoots?.[id]??null;
+  return it.row.occupant===id?it.group.actorRoot:null;
+}
 const occupiedActors=row=>explicitSeats(row)?Object.values(explicitSeats(row)):row.occupant?[row.occupant]:[];
 async function occupy(it,id,assertActive){
   const model=cast.seatCandidate(id);
@@ -820,10 +843,10 @@ function canInterruptWalk(){return autoSeat?.phase==='walking' && walk && !walk.
 function startVisitors(){
   if(busy || visitors.size)return;
   for(const a of cast.choices()){
-    if(a.seatId || manualActors.has(a.id) || cast.performance(a.id) || !cast.canWalk(a.id))continue;
+    if(a.seatId || manualActors.has(a.id) || cast.performance(a.id) || !cast.canWalk(a.id) || !cast.playback(a.id)?.walkReady)continue;
     try{cast.startSeatWait(a.id);visitors.add(a.id);}catch(error){message(error.message,true);}
   }
-  if(!visitors.size){message('暂无可找座的自由访客。正在演出或缺少咖啡厅走路片段的演员会留在原处。');return;}
+  if(!visitors.size){message('暂无可找座的自由访客。请让可入座的演员回到本人待机，再找空席。');return;}
   autoSeatControls();navigationChanged();requestTick();
 }
 function autoSeatControls(){
@@ -1136,7 +1159,7 @@ function updateActorWanderHint(actor,state){
   const mode=wanderOverrides.get(actor.id);
   let text;
   if(actor.seatId)text='正在家具席位上，离席后应用空闲行为。';
-  else if(!cast.supportsWandering(actor.id))text='此造型没有可用的走动动作。';
+  else if(!cast.supportsWandering(actor.id))text='没有找到适合循环走动的本人动作，可手动摆位。';
   else if(!actorWantsToWander(actor.id)){
     if(mode==='idle')text='空闲时留在原地。';
     else if(layoutWalkers && !layoutWalkers.has(actor.id))text='当前存档默认留在原地，可为此人开启自动走动。';
@@ -1146,7 +1169,7 @@ function updateActorWanderHint(actor,state){
   else if(!playing || !actor.playing)text='已开启自动走动，恢复播放后生效。';
   else if(state.walkKind==='wander')text='正在随机走动。';
   else if(!levelOnFloor(actor))text='落地摆正后可走动。';
-  else if(!state.idle || cast.performance(actor.id) || manualActors.has(actor.id))text='回到本人待机后可自动走动。';
+  else if(!state.walkReady || cast.performance(actor.id) || manualActors.has(actor.id))text='回到本人待机后可自动走动，当前动作会继续播放。';
   else if(visitors.size || autoWork)text='找座结束后可自动走动。';
   else text='已开启自动走动，等待路线或轮候。';
   if(actorWanderHint.textContent!==text)actorWanderHint.textContent=text;
@@ -1170,7 +1193,7 @@ function updateReadout(){
     const jointOrder=state.experimental && state.jointOrderMapped
       ? ' · 强制借播 · '+jointOrderModeLabel(state.jointOrderBorrowMode)+' · '+state.jointOrderMapped+' 对'
       : state.experimental && state.jointOrderReason ? ' · '+state.jointOrderReason : '';
-    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.clip||'无动作')+' · '+time.toFixed(1)+' 秒'+trial+jointOrder;
+    el('actor-state').textContent=status+' · '+(state.source?'借'+state.source+'的 ':'')+(state.labelZh||state.clip||'无动作')+' · '+time.toFixed(1)+' 秒'+trial+jointOrder;
   }
 }
 function draw(){
@@ -1248,7 +1271,30 @@ function controls(){
   const cameraFocusButton=el('camera-focus');
   if(cameraFocusButton)cameraFocusButton.disabled=!hasSelection;
   const selectedSeated=Boolean(actor?.seatId);
-  el('selection-transform-actions').hidden=!hasSelection;
+  el('actor-context').toggleAttribute('data-seated',selectedSeated);
+  el('seated-actions').hidden=!selectedSeated;
+  if(selectedSeated){
+    const seat=items.get(actor.seatId);
+    el('return-seat').disabled=locked||!seat;
+    const toggle=el('toggle-seat-actor');
+    toggle.disabled=locked||!seat?.group||!playing;
+    toggle.textContent=!playing?'全场已暂停':seat?.row.seatPaused?'继续互动':'暂停互动';
+  }
+  const links=el('seat-cast-links'),buttons=links.lastElementChild;
+  const occupants=selectedItem?.group?castChoices.filter(a=>a.seatId===selected):[];
+  const signature=JSON.stringify(occupants);
+  if(links.dataset.cast!==signature){
+    links.dataset.cast=signature;
+    buttons.replaceChildren(...occupants.map(a=>{
+      const button=document.createElement('button');
+      button.type='button';button.dataset.actor=a.id;
+      button.textContent=a.name+' ›';
+      return button;
+    }));
+  }
+  for(const button of buttons.children)button.disabled=locked;
+  links.hidden=!occupants.length;
+  el('selection-transform-actions').hidden=!hasSelection||selectedSeated;
   el('place-selected').disabled=busy||!hasSelection||selectedSeated;
   el('place-selected').hidden=Boolean(selectedItem && isWallItem(selectedItem.row));
   el('rotate-selected').disabled=busy||!hasSelection||selectedSeated;
@@ -1284,8 +1330,8 @@ function controls(){
   el('limit-shortcut').hidden=!full;
   el('tools-random').disabled=el('first-random').disabled;
   const swap=el('swap-actor'), state=actor && cast.playback(actor.id);
-  swap.hidden=!actor;
-  const unavailable=actor?.seatId ? '退席后可更换这位角色。'
+  swap.hidden=!actor||selectedSeated;
+  const unavailable=actor?.seatId ? ''
     : state?.walkKind==='wander' ? '暂停此人后可更换这位角色。'
     : (state?.walkKind==='seat' || state?.waiting) ? '结束找座后可更换这位角色。' : '';
   swap.disabled=locked || !actor || Boolean(unavailable);
@@ -1312,6 +1358,7 @@ function controls(){
   }
   racingPanel?.update(kinds.get(selectedItem?.row.kind)?.racing?selectedItem:null,locked);
   pairedPanel?.update(selectedItem,kinds.get(selectedItem?.row.kind),locked);
+  if(occupants.length&&links!==el('editor').firstElementChild)el('editor').prepend(links);
   victoryPanel?.(selectedItem,locked);
 
   updateUndoButton();
@@ -1344,7 +1391,10 @@ async function changeMotion(id,fn){
   finally{motionBusy=false;controls();if(visitDirty)queueMicrotask(checkAutoSeat);}
 }
 function update(time){
-  clock=time;for(const it of items.values())if(!it.row.seatPaused)it.group?.sample(seatTime(it));scene.queueRender();
+  clock=time;
+  for(const it of items.values())if(!it.row.seatPaused)it.group?.sample(seatTime(it));
+  cast?.syncAppearance();
+  scene.queueRender();
   if(time>=nextReadout){el('clock').textContent=time.toFixed(1)+' s';updateReadout();nextReadout=time+.1;}
   performances?.drawMarker();
 }
@@ -1663,7 +1713,8 @@ function toggle(on){
   const changed=on!==playing;
   playing=on;el('play').textContent=on?'暂停全场':'继续全场';
   if(!on){cancelAnimationFrame(raf);raf=0;lowRenderDue=0;}
-  updateReadout();requestTick();
+  if(cast?.current()?.seatId)controls();else updateReadout();
+  requestTick();
   if(on && visitDirty)queueMicrotask(checkAutoSeat);
   if(changed)cue(on?'room-play':'room-pause',null,null);
 }
@@ -1753,6 +1804,7 @@ async function main(){
     const empty=new Option('空席','');empty.dataset.pickEmpty='';
     select.replaceChildren(empty,...actors.map(actor=>{
       const option=new Option(actor.name,actor.id);
+      describeForm(option,actor);
       option.title=actor.sourceName??'';
       if(actor.icon)option.dataset.icon=actor.icon;
       if(actor.aliases?.length)option.dataset.aliases=actor.aliases.join(' ');
@@ -1777,7 +1829,7 @@ async function main(){
     manualActors.delete(id);
     candidateWander.release(id);
   };
-  cast=setupCast({stage,scene,models:actors,config,gallery,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
+  cast=setupCast({stage,scene,onAppearanceChange:()=>queueMicrotask(controls),models:actors,config,gallery,action,changeMotion,message,draw,requestTick,loadModel,onNavigationChange:navigationChanged,onModelsChange:gallery.refresh,
     rememberCamera:()=>{previousCamera=cameraPose();updateCameraActions();},
     onPlacementChange:(id,before,after)=>recordPlacementEdit('actor',id,before,after),
     onLayoutEdit:markLayoutEdited,
@@ -1797,7 +1849,7 @@ async function main(){
     },
     onActorPaused(id){cue('actor-pause',id,null);},
     onActorResumed:rejoinWandering,
-    onRelink:restoreSeats,
+    onRelink:restoreSeats,seatRoot,
     reservedSeat:id=>[...items.values()].find(it=>occupiedActors(it.row).includes(id))?.row.id??null,
     canShareSeat:(seat,id)=>Object.values(explicitSeats(items.get(seat)?.row??{})??{}).includes(id),
     selectActor(){selected=null;controls();},
@@ -1899,6 +1951,21 @@ async function main(){
     const key=keyOfSelection();
     if(handleTarget!==key){handleTarget=key;updateMarker();}
   }
+  el('seat-cast-links').addEventListener('click',event=>{
+    const id=event.target.dataset.actor;
+    if(!id||!selected||cast.row(id)?.seatId!==selected)return;
+    pick({type:'actor',id});
+    const entry=el('fitting-stage-host').querySelector('.fit-open');
+    (entry?.checkVisibility()?entry:el('return-seat')).focus({preventScroll:true});
+  });
+  el('return-seat').onclick=()=>{
+    const id=cast.current()?.seatId;
+    if(id&&items.has(id))pick({type:'item',id});
+  };
+  el('toggle-seat-actor').onclick=()=>{
+    const it=items.get(cast.current()?.seatId);
+    if(!busy&&!motionBusy&&playing&&it?.group)setSeatPlaying(it,Boolean(it.row.seatPaused));
+  };
   el('object-select').onchange=e=>{const [type,id]=e.target.value.split(':');pick({type,id});};
   el('drawer-toggle').onclick=()=>expand(el('object-body').hidden);
   let indexedFurniture=null;
@@ -1974,10 +2041,15 @@ async function main(){
   victorySeats.hidden=true;
   el('editor').prepend(victoryPicker,victorySeats);
   let victoryKey;
+  const activeVictorySeat=new WeakMap();
   victoryPanel=(item,locked)=>{
     const definition=kinds.get(item?.row.kind)?.victory;
     victorySeats.hidden=!definition || !item.group;
-    if(victorySeats.hidden){victoryKey=null;return;}
+    if(victorySeats.hidden){
+      if(victoryKey){victorySeats.replaceChildren();cast.fitting?.refresh();}
+      victoryKey=null;
+      return;
+    }
     victorySeats.disabled=locked;
     const assignments=item.row.victoryCast??{};
     const key=item.row.id+JSON.stringify(assignments);
@@ -1985,11 +2057,24 @@ async function main(){
     victoryKey=key;
     const heading=document.createElement('legend');
     heading.textContent='调整演出角色';
-    victorySeats.replaceChildren(heading);
+    const seats=document.createElement('div'),panels=[];
+    seats.className='victory-tabs';
+    seats.setAttribute('role','group');
+    seats.setAttribute('aria-label','选择合演席位');
+    const pickSeat=index=>{
+      activeVictorySeat.set(item,index);
+      panels.forEach(({line,tab},i)=>{
+        line.hidden=index!==i;
+        tab.setAttribute('aria-pressed',String(index===i));
+      });
+    };
+    victorySeats.replaceChildren(heading,seats);
     const replace=(index,model)=>action(async()=>{
       if(items.get(item.row.id)!==item)throw Error('这组演出已经离场。');
       message('正在更换第 '+(index+1)+' 席…',false,true);
       await item.group.replaceSeat(index,model);
+      // A successful recast invalidates just this seat, never another instance.
+      cast.fitting?.drop(item.group.fittingKeys[index]);
       const next={...(item.row.victoryCast??{})};
       const seat=index+1;
       if(model && model.id!=='r11:'+definition.actors[index].stableId)next[seat]=model.id;
@@ -2009,28 +2094,43 @@ async function main(){
       choose.type='button';
       choose.setAttribute('aria-haspopup','dialog');
       choose.textContent='换角色 · 第 '+(index+1)+' 席 · '+title;
+      choose.dataset.seatName=choose.textContent;
+      const tab=document.createElement('button');
+      tab.type='button';
+      tab.textContent=(index+1)+' 席';
+      tab.title=title;
+      tab.setAttribute('aria-label','第 '+(index+1)+' 席 · '+title);
+      tab.onclick=()=>pickSeat(index);
+      panels.push({line,tab});
+      seats.append(tab);
       choose.onclick=()=>{
         victoryPicker.replaceChildren(...actors.filter(model=>model.library&&model.url).map(model=>{
           const option=new Option(model.name,model.id);
           option.title=model.sourceName??'';
+          describeForm(option,model);
           if(model.icon)option.dataset.icon=model.icon;
           if(model.aliases?.length)option.dataset.aliases=model.aliases.join(' ');
           if(model.primaryClass)option.dataset.actorClass=model.primaryClass;
           return option;
         })); 
-        gallery.open(victoryPicker,{title:'更换第 '+(index+1)+' 席',trigger:choose,selectedValue:current??'r11:'+row.stableId,
+        gallery.open(victoryPicker,{fitting:true,title:'更换第 '+(index+1)+' 席',trigger:choose,selectedValue:current??'r11:'+row.stableId,
           onChoose:id=>{if(id!==current)void replace(index,actors.find(model=>model.id===id));}});
       };
       line.append(choose);
       if(current){
         const reset=document.createElement('button');
         reset.type='button';
-        reset.textContent='恢复原角色';
+        reset.className='reset-cast';
+        reset.textContent='换回默认演员 · '+row.label;
+        reset.title='这一席会换回默认演员并清除试穿。只想还原服装请点「恢复原套」。';
         reset.onclick=()=>void replace(index,null);
         line.append(reset);
       }
       victorySeats.append(line);
+      cast.fitting?.bindSlot(line,()=>items.get(item.row.id)===item && selected===item.row.id
+        ? item.group.fittingTarget(index) : null);
     });
+    pickSeat(activeVictorySeat.get(item)??0);
   };
   const initialVictory=[...items.values()].find(item=>item.group?.victory);
   if(initialVictory){cast.deselect();selected=initialVictory.row.id;}
@@ -2039,7 +2139,7 @@ async function main(){
     fallback:'空席',
     open:trigger=>gallery.open(preset,{trigger,title:'为「'+kinds.get(items.get(selected)?.row.kind)?.name+'」选择演员预设'}),
   });
-  addActor.onclick=()=>gallery.open(models,{title:'添加角色到咖啡厅',trigger:addActor,selectedValue:null,
+  addActor.onclick=()=>gallery.open(models,{fitting:true,title:'添加角色到咖啡厅',trigger:addActor,selectedValue:null,
     onChoose:async id=>{
       await cast.addFromCatalog(id);
       expand(true);
@@ -2048,7 +2148,7 @@ async function main(){
   swapActor.onclick=()=>{
     const actor=cast.current();
     if(!actor)return;
-    gallery.open(models,{title:'更换「'+cast.actorName(actor.id)+'」',trigger:swapActor,selectedValue:actor.model,
+    gallery.open(models,{fitting:true,title:'更换「'+cast.actorName(actor.id)+'」',trigger:swapActor,selectedValue:actor.model,
       onChoose:async id=>{
         if(id===actor.model)return;
         await action(async()=>{
@@ -2132,6 +2232,7 @@ async function main(){
     }});
   bindRoomPicking({stage,scene,visibleHit:wallOpenings.visibleHit,objects:()=>[
     ...cast.sceneRoots().map(a=>({...a,type:'actor'})),
+    ...cast.choices().filter(a=>a.seatId).map(({id,seatId})=>({type:'actor',id,root:seatRoot(seatId,id)})).filter(o=>o.root),
     ...[...items.values()].map(it=>({type:'item',id:it.row.id,root:it.world}))],onPick:pick,
     placing:()=>Boolean(moveTarget),onFloor(point){
       if(moveTarget!==keyOfSelection() || busy)return;
@@ -2374,6 +2475,7 @@ async function main(){
     addLayoutOption(list,'','默认咖啡厅');
     el('layout-current-choice').textContent='当前 · '+activeLayoutName.textContent;
     layoutStatus.textContent='正在读取存档…';
+    layoutLibrary.querySelector('.cafe-layout-appearance-note').hidden=!cast.hasAppearance();
     if(!layoutLibrary.open)layoutLibrary.showModal();
     try {
       const {layouts}=await getJSON('/api/r12-layouts');
@@ -2506,7 +2608,9 @@ async function main(){
     actors:cast.inspect(),missingActors:cast.missing(),camera:cameraPose(),surfaces:roomSurfaces?.save()??null,
     surfaceRender:roomSurfaces?.inspect()??null,
     selectedId:selected,placement:candidatePlacement?.inspect()??null,wander:{...candidateWander.inspect(),requested:wanderRequested,overrides:Object.fromEntries(wanderOverrides)},
-    items:[...items.values()].map(it=>({...it.row,...(it.group?{seatTime:seatTime(it)}:{}),footprint:it.footprint,seat:it.group?.inspect()??null}))})};
+    items:[...items.values()].map(it=>({...it.row,...(it.group?{seatTime:seatTime(it)}:{}),footprint:it.footprint,seat:it.group?.inspect()??null,
+      ...(it.group?.victory?{outfits:it.group.fittingKeys.map((key,i)=>
+        cast.fitting?.inspect(key,it.group.fittingTarget(i).root)??null)}:{})}))})};
   // Keep the normal empty-room startup free of MCP connections and camera scans.
   // The optional voice module queries this only when its idle timer expires.
   stage.r12IdleVoiceTime=id=>{

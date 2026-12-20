@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
+import { performanceLayers } from '/shared/face58.js';
 
 const SIZE = 256;
 const WALK = [/^(?:\d+_)?cafe_walk$/i, /^(?:walk|walk_ing|normal_walk|walking|走路)$/i];
@@ -34,7 +35,7 @@ function posedView(model, role) {
   model.updateMatrixWorld(true);
   const bones = new Map(), meshes = [];
   model.traverseVisible(node => {
-    if (role && node.isBone) {
+    if (role && (node.isBone || /^Bip001[_ ]/.test(node.name))) {
       const name = node.name.toLowerCase().replace(/[^a-z0-9]/g, '');
       if (!bones.has(name)) bones.set(name, node.getWorldPosition(new THREE.Vector3()));
     }
@@ -74,7 +75,7 @@ function posedView(model, role) {
   const all = new THREE.Box3();
   for (const {box} of framing) all.union(box);
   if (all.isEmpty()) throw Error('当前姿态没有可用的可见轮廓');
-  return { box: all, yaw };
+  return { box: all, yaw, framing };
 }
 
 function frameCamera(camera, box, yaw, role, view) {
@@ -107,6 +108,25 @@ function frameCamera(camera, box, yaw, role, view) {
   camera.far = span * 4;
   camera.updateProjectionMatrix();
   return center;
+}
+
+// Slanted performance poses can leave large empty corners in a world AABB.
+// Fit the visible vertices in camera space so props cannot dominate the card.
+function framePerformance(camera, framing) {
+  const bounds = new THREE.Box3(), point = new THREE.Vector3();
+  for (const {node} of framing) {
+    for (let i=0; i<node.geometry.getAttribute('position').count; i++) {
+      node.getVertexPosition(i,point).applyMatrix4(node.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      if (Number.isFinite(point.lengthSq())) bounds.expandByPoint(point);
+    }
+  }
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  const half = Math.max(size.x,size.y)*.56;
+  if (!(half>0)) return;
+  camera.left=center.x-half; camera.right=center.x+half;
+  camera.top=center.y+half; camera.bottom=center.y-half;
+  camera.updateProjectionMatrix();
 }
 
 function useHaloColors(model, sourceMaterials) {
@@ -182,8 +202,11 @@ export function createThumbnailRenderer(canvas) {
       scene.add(model);
       const role = kind === 'role';
       const clips = gltf.animations || [];
+      const layers = role ? performanceLayers(model, clips) : null;
       const walk = role && clipFor(clips, WALK);
-      const idle = role && clipFor(clips, IDLE);
+      // Only the layered pair's performance idle poses the whole skeleton.
+      // A plain *_Idle can be a prop channel with the actor still folded up.
+      const idle = (layers && clipFor(clips, [/_AroPla_Cacha_02_Idle$/i])) || (role && clipFor(clips, IDLE));
       const mixer = new THREE.AnimationMixer(model);
       const sourceMaterials = new Set();
       try {
@@ -194,6 +217,7 @@ export function createThumbnailRenderer(canvas) {
           seconds = clip ? clip.duration * (clip === walk ? .53 : .23) : 0;
           if (clip) mixer.clipAction(clip).play();
           mixer.setTime(seconds);
+          layers?.(clip?.name);
           try {
             frame = posedView(model, role);
             break;
@@ -203,6 +227,8 @@ export function createThumbnailRenderer(canvas) {
           }
         }
         const center = frameCamera(camera, frame.box, frame.yaw, role, view);
+        scene.background.set(layers ? '#627988' : '#edf3f5');
+        if (layers) framePerformance(camera,frame.framing);
         key.position.copy(camera.position);
         key.target.position.copy(center);
         renderer.render(scene, camera);

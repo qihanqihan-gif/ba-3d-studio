@@ -106,7 +106,7 @@ export function bindLibrarySeat(target,donor,group,clip,support,clips,originalAc
     throw error;
   }
   let lastGrounding=null,lastHands=null;
-  return {body,face,grounding,handSupport,
+  return {root:target.root,body,face,grounding,handSupport,
     apply(t,code,clothEnabled,part,sceneTime=t,groundEnabled=true,handsEnabled=true){
       handSupport?.restore();
       grounding?.restore();

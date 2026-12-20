@@ -1,4 +1,5 @@
 // Runtime equivalents of em, eb, eG and eT for the pinned model-viewer Three instance.
+import {wristTransfer} from './wrist61.js';
 import {isWaistSkirtBone} from './attachments.js';
 import {findActorCue, findAlternateOutfit} from './actor-cues.js';
 const propName=/(?:^|[_. -])(?:prop|weapon|gamepad|calculator|shield|wheelchair|chair|cup|book|laptop|tablet|umbrella|microphone|guitar|violin|drum|piano|ball|camera|penlight|bottle|snack|food|present|broom|fan|ticket|punch|flag|cake|macaron|fork|spoon|knife|wrench|screwdriver|hammer|medicine|pill|bullet|cart|bomb|(?:hand)?grenade|missile|detonator|table|bag|phone|smartphone|milk|bread|cheer|dron|drone|instrument|speaker|keyboard)(?=$|[_. 0-9-])/i;
@@ -145,9 +146,7 @@ function scan(scene){
       r.controls.add(j);for(let n=j.parent;n?.isBone&&!bonesWithBody.has(n)&&ownership.get(n)?.size===1;n=n.parent)r.controls.add(n);
     }
   }
-  let head;
-  root.traverse(n=>{if(n.isBone && (key(n.name)==='bip001head' || (!head && key(n.name)==='head')))head=n;});
-  const result={records,head:head??root,bonesWithBody,forTrack,driven(clip){if(!clip)return new Set();if(!clipCache.has(clip))clipCache.set(clip,new Set(clip.tracks.map(forTrack).filter(Boolean)));return clipCache.get(clip);}};
+  const result={records,bonesWithBody,forTrack,driven(clip){if(!clip)return new Set();if(!clipCache.has(clip))clipCache.set(clip,new Set(clip.tracks.map(forTrack).filter(Boolean)));return clipCache.get(clip);}};
   cache.set(root,result);return result;
 }
 function mount(scene){
@@ -332,7 +331,62 @@ function yohekiGear(mesh, stage, clip, pairs) {
   }));
 }
 
-export function createPropController({target,donor,mode,clip,pairs=[]}) {
+// All head consumers must use the same resolved anatomical pair. A model
+// root, even on a working leg rig, tells us nothing about halo placement.
+function haloAnchor(pair, copies, items, stage, restMeshes) {
+  const skip=note=>({kind:'unavailable',note});
+  if(!copies.length)return skip('动作来源没有独立光环。');
+  if(!pair)return skip('没有匹配到可靠的头部，保留原造型。');
+  const {target:t,source:s}=pair;
+  if(!t.node.isBone || !s.node.isBone)
+    return skip('头部控制点缺少直接的蒙皮参照，保留原造型。');
+  // Keep the established relative transform for like-for-like heads.
+  const angle=s.q.angleTo(t.q);
+  if(angle<Math.PI/6 && s.exact===t.exact)
+    return {kind:'relative',note:'',node:t.name};
+  const fail=()=>skip('头部朝向不同，暂时无法确认光环位置。');
+  const inv=stage.matrixWorld.clone().invert(),pt=t.p.clone();
+  const box=()=>({lo:pt.clone().setScalar(Infinity),hi:pt.clone().setScalar(-Infinity),count:0});
+  const head=box(),ring=box();
+  function include(b,v){b.lo.min(v);b.hi.max(v);b.count++;}
+  // Measure directly weighted vertices once in the target's rest pose.
+  // Split geometries can share an attribute buffer, so respect the index.
+  for(const {m,halo,prop,visible} of items){
+    if(halo||prop||!visible||!m.isSkinnedMesh)continue;
+    const bone=m.skeleton.bones.indexOf(t.node);
+    if(bone<0)continue;
+    const {index,attributes:{skinWeight:w,skinIndex:j,position}}=m.geometry;
+    if(!w||!j)continue;
+    const transform=inv.clone().multiply(m.matrixWorld),seen=new Set();
+    for(let i=0;i<(index?.count??position.count);i++){
+      const v=index?index.getX(i):i;
+      if(seen.has(v))continue;
+      seen.add(v);
+      let weight=0;
+      for(let k=0;k<4;k++)if(j.getComponent(v,k)===bone)weight+=w.getComponent(v,k);
+      if(weight>=.5)include(head,m.getVertexPosition(v,pt).applyMatrix4(transform));
+    }
+  }
+  for(const {m} of copies){
+    const matrix=restMeshes?.find(r=>r.node===m)?.haloRest;
+    if(!matrix||m.isSkinnedMesh||m.morphTargetInfluences?.length)return fail();
+    const {index,attributes:{position}}=m.geometry;
+    for(let i=0;i<(index?.count??position.count);i++)
+      include(ring,pt.fromBufferAttribute(position,index?index.getX(i):i).applyMatrix4(matrix));
+  }
+  if(head.count<8||!ring.count)return fail();
+  const size=head.hi.clone().sub(head.lo),width=ring.hi.x-ring.lo.x;
+  if(!(size.y>1e-6&&width>0&&width<size.x*4&&width>size.x*.18))return fail();
+  const delta=head.lo.clone().add(head.hi).sub(ring.lo).sub(ring.hi).multiplyScalar(.5);
+  delta.y=head.hi.y+size.y*.22-ring.lo.y;
+  // Preserve authored movement relative to the donor head. Correct the
+  // neutral frames once, never project the halo onto a world-space plane.
+  const base=t.stageRest.clone().invert().multiply(inv.clone().makeTranslation(delta.x,delta.y,delta.z)).multiply(s.stageRest);
+  if(!base.elements.every(Number.isFinite)||Math.abs(base.determinant())<1e-10)return fail();
+  return {kind:'crown',base,node:t.name,note:'按头部外形估算光环位置，动作可单独播放。',vertices:head.count};
+}
+
+export function createPropController({target,donor,mode,clip,pairs=[],headPair,restMeshes,actors}) {
   const mine=mount(target),theirs=mode==='retarget'?mount(donor):null;
   const source=theirs??mine, clones=[],hidden=theirs?mine.items.filter(r=>r.prop).map(r=>r.m.name):[];
   const stage=target.target, scratch=stage.matrixWorld.clone(), haloFrame=scratch.clone(), inverseHead=scratch.clone();
@@ -342,11 +396,12 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
   const outfit=theirs && findAlternateOutfit(mine,target.animations || []);
   let alternateOutfit=false;
   const shellGeometry=[], gearGeometry=[];
+  const wrist=wristTransfer(actors,clip,theirs?.items,pairs,mine.items,stage);
   let actorHidden=false;
   if(theirs)for(const {m,prop,halo} of theirs.items){
     const shell=cue?.shells.get(m);
     if(!prop&&!halo&&!shell)continue;
-    const gear=prop && yohekiGear(m,stage,clip,pairs);
+    const gear=prop && (wrist?.pieces(m) ?? yohekiGear(m,stage,clip,pairs));
     for (const branch of gear || [null]) {
       const copy=m.clone(false);
       copy.name=(halo?'borrowed-halo-':shell?'borrowed-shell-':'borrowed-')+m.name+(branch?'-'+branch.name:'');
@@ -363,7 +418,11 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
       stage.add(copy);(halo?haloCopies:clones).push({m,copy,shell:Boolean(shell),branch});
     }
   }
-  const bags=motionBags(source.items,clones);
+  const anchor=haloAnchor(headPair,haloCopies,mine.items,stage,restMeshes);
+  const canBorrow=anchor.kind!=='unavailable';
+  // Filtering a split mesh using the donor geometry would duplicate the phone.
+  const bags=!wrist?motionBags(source.items,clones):motionBags(
+    clones.filter(c=>!c.shell).map(c=>({m:c.copy,prop:true})),[]);
   for(const clone of clones)
     clone.grip=heldContact(clone.m,target,donor,clip,pairs,mine.items);
   const gunGrip=clones.find(c=>c.grip && c.m.material.name==='Airi_Original_Weapon')?.grip;
@@ -395,6 +454,15 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     groups.set(r.m, {id:groups.size, name:r.m.name || '道具 '+(groups.size+1), hidden:false});
   }
   const propList=[...groups.values()];
+  // Matching a wrist permits a pose, but cannot establish a grip or a release.
+  const wrists=['lhand','rhand'].filter(side=>pairs.some(p=>
+    p.source.canonical===side && p.target.canonical===side && !p.target.poseEndpoint &&
+    mine.items.some(r=>!r.prop&&!r.halo&&r.joints?.includes(p.target.node))));
+  const placement=theirs?{
+    wrists,source:clones.filter(c=>!c.shell&&(!c.branch||c.branch.wrist===false)&&!c.grip).map(c=>c.m.name),
+    contact:clones.filter(c=>c.branch?.inspect||c.grip).map(c=>c.m.name),
+    differentRig:headPair?.target?.parentCanonical!=='neck' || anchor.kind==='crown' || wrists.length!==2
+  }:null;
   function propVisibility(){
     const n=propList.filter(g=>g.hidden).length;
     return {available:propList.length>0,hidden:n>0&&n===propList.length,hiddenCount:n,
@@ -407,6 +475,7 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     outfit.set(alternateOutfit);
     return true;
   },
+  setWristFollow(value){wrist?.set(value);},
   setDonorHalo(value){useDonorHalo=Boolean(value);},
   setMotionPropsHidden(value,id=null){
     for(const g of propList)if(id===null||id===g.id)g.hidden=Boolean(value);
@@ -417,7 +486,8 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     currentTime=time;const active=clips??(clip?[clip]:[]);
     if(lastActive.length!==active.length||active.some((c,i)=>c!==lastActive[i])){
       lastActive=active.slice();activeBindings=new Set(active.flatMap(c=>[...source.data.driven(c)]));}
-    const borrowHalo=useDonorHalo && haloCopies.length>0;
+    const borrowHalo=useDonorHalo && canBorrow &&
+      [stage,headPair.target.node,headPair.source.node].every(n=>Math.abs(n.matrixWorld.determinant())>1e-12);
     if(theirs)updateMasks(theirs,false,true);
     actorHidden=Boolean(cue?.shouldHide());
     updateMasks(mine,Boolean(theirs),!theirs,borrowHalo,actorHidden);
@@ -426,6 +496,7 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
       bags.applyVisibility();return;
     }
     donor.target.updateWorldMatrix(true,false);scratch.copy(donor.target.matrixWorld).invert();
+    wrist?.sample(scratch);
     for(const {m,copy,shell,grip,branch} of clones){copy.visible=(shell||!groups.get(m)?.hidden)&&ancestryVisible(m)&&(!shell||cue.body.every(r=>r.collapsed));copy.matrix.copy(scratch).multiply(m.matrixWorld);
       if (copy.visible && grip) grip.apply(copy.matrix,scratch);
       if (copy.visible && branch) branch.apply(copy.matrix,scratch);
@@ -433,14 +504,16 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
     bags.applyVisibility();
     if(borrowHalo){
       // Retain the source halo's animated offset and orientation relative to its own head.
-      haloFrame.copy(stage.matrixWorld).invert().multiply(mine.data.head.matrixWorld)
-        .multiply(inverseHead.copy(theirs.data.head.matrixWorld).invert());
+      haloFrame.copy(stage.matrixWorld).invert().multiply(headPair.target.node.matrixWorld);
+      if(anchor.base)haloFrame.multiply(anchor.base);
+      haloFrame.multiply(inverseHead.copy(headPair.source.node.matrixWorld).invert());
     }
     for(const {m,copy} of haloCopies){
       copy.visible=borrowHalo && ancestryVisible(m);
       if(copy.visible){copy.matrix.copy(haloFrame).multiply(m.matrixWorld);copy.matrixWorldNeedsUpdate=true;copy.updateMatrixWorld(true);}
     }
   },
+  get calibratedHalo(){return useDonorHalo && anchor.kind==='crown';},
   framingMeshes(){
     return mine.items.filter(r=>!r.prop&&!r.collapsed&&(actorHidden?r.visible:ancestryVisible(r.m))).map(r=>r.m);
   },
@@ -449,12 +522,14 @@ export function createPropController({target,donor,mode,clip,pairs=[]}) {
       .filter(ancestryVisible);
   },
   inspect(){const t=details(mine),s=details(theirs);return {mode,time:currentTime,target:t,donor:s,hidden,cloned:clones.map(c=>c.m.name),
-    outfit:outfit ? {alternate:alternateOutfit,reference:outfit.reference} : null,
+    placement,outfit:outfit ? {alternate:alternateOutfit,reference:outfit.reference} : null,
     heldWeapon:gunGrip?.inspect()??null,heldBag:bagGrip?.inspect()??null,
-    heldEquipment:clones.flatMap(c=>c.branch?[c.branch.inspect()]:[]),
+    wristFollow:wrist?.inspect()??null,
+    heldEquipment:clones.flatMap(c=>c.branch?.inspect?[c.branch.inspect()]:[]),
     guestEquipment:guest ? {performer:guest.performer,unused:[...guest.unused].map(m=>m.name),splits:guest.splits,shown:guest.showUnused} : null,
     actorCue:{active:Boolean(cue),hidden:actorHidden,shellTriangles:shellGeometry.reduce((n,g)=>n+g.index.count/3,0)},
-    bags:bags.inspect(),propVisibility:propVisibility(),halo:{canBorrow:haloCopies.length>0,borrowed:useDonorHalo&&haloCopies.length>0,donorMeshes:haloCopies.map(c=>c.m.name)},
+    bags:bags.inspect(),propVisibility:propVisibility(),halo:{canBorrow,borrowed:useDonorHalo&&canBorrow,
+      anchor:anchor.kind,node:anchor.node,vertices:anchor.vertices,note:theirs?anchor.note:'',donorMeshes:haloCopies.map(c=>c.m.name)},
     visibleClones:clones.filter(c=>c.copy.visible).map(c=>c.copy.name),currentCollapsed:{target:t.currentCollapsed,donor:s?.currentCollapsed??[]}};},
     dispose(){if(alternateOutfit)outfit.set(false);bags.dispose();for(const c of [...clones,...haloCopies])c.copy.removeFromParent();for(const g of [...shellGeometry,...gearGeometry])g.dispose();mine.dispose();theirs?.dispose();}
   };

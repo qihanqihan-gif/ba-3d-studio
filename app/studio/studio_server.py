@@ -18,6 +18,7 @@ import webbrowser
 
 HERE = Path(__file__).resolve().parent
 APP_ROOT = HERE.parent
+JP42 = runpy.run_path(str(APP_ROOT / "shared/increment42.py"))
 PROJECT = APP_ROOT
 
 _PATHS = runpy.run_path(str(APP_ROOT / "paths.py"))
@@ -29,7 +30,8 @@ ASSET_LIBRARY_PATH = APP_ROOT / "asset_library.py"
 ASSET_PREVIEW_PATH = APP_ROOT / "asset_preview.py"
 ASSET_LIBRARY = runpy.run_path(str(ASSET_LIBRARY_PATH))
 ASSET_PREVIEWS = runpy.run_path(str(ASSET_PREVIEW_PATH))["AssetPreview"](
-    ASSET_LIBRARY, _PATHS["user_root"]() / "thumbnails")
+    ASSET_LIBRARY, _PATHS["user_root"]() / "thumbnails", bundled=HERE / "samples")
+JP42["bind_previews"](ASSET_PREVIEWS)
 
 
 PERFORMANCES = runpy.run_path(str(APP_ROOT / "shared/performances.py"))["Performances"](ASSET_LIBRARY, APP_ROOT)
@@ -60,7 +62,7 @@ def catalog_dependencies(directories=(), *, use_assets=True):
                     trees.append(path)
     return files, trees
 
-SHARED_UI = ("asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js", "load-progress.js", "motion-events.js")
+SHARED_UI = ("field-walk.js", "fitting-stage.js", "fitting-live.js", "fitting-drive.js", "fitting-face.js", "face58.js", "local-binding.js", "asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js", "load-progress.js", "motion-events.js", "preview43.js")
 
 ARCHIVE = APP_ROOT / "archive"
 MOTION_PACK_FILE = HERE / "motion_pack" / "motion_pack.py"
@@ -96,7 +98,7 @@ STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" 
           "/vehicle-view.js": HERE / "vehicle-view.js",
           "/vehicle.js": APP_ROOT / "cafe" / "performances" / "racing" / "vehicle.js",
           "/": HERE / "index.html", "/ui.js": HERE / "ui.js", "/style.css": HERE / "style.css",
-          "/attachments.js": HERE / "attachments.js", "/props.js": HERE / "props.js",
+          "/attachments.js": HERE / "attachments.js", "/props.js": HERE / "props.js", "/wrist61.js": HERE / "wrist61.js",
           "/face.js": HERE / "face.js", "/toon.js": HERE / "toon.js", "/toon-presets.js": HERE / "toon-presets.js",
           "/gallery.js": HERE / "gallery.js", "/gallery.css": HERE / "gallery.css",
           **{f"/{name}.js": HERE / f"{name}.js" for name in
@@ -116,6 +118,9 @@ STATIC["/motion-effects.js"] = APP_ROOT / "shared/motion-effects.js"
 STATIC["/interaction/victory/groups.json"] = VICTORY_ASSETS / "groups.json"
 EX_SAMPLE = REHEARSAL_ASSETS / "performances" / "ex"
 EX_BROKER_LOCK = threading.Lock()
+STATIC["/fitting-stage.css"] = APP_ROOT / "shared/fitting-stage.css"
+for filename in ("fitting-runtime.js", "fitting.html", "fitting.js", "fitting-data.js", "fitting-parts.js", "fitting-neck.js", "fitting-height.js", "fitting.css"):
+    STATIC["/" + filename] = HERE / filename
 STATIC["/studio/ex/"] = EX_SAMPLE / "index.html"
 STATIC.update({"/studio/ex/" + name: EX_SAMPLE / name for name in
                ("player.js", "ex-connection.js", "catalog.json")})
@@ -141,6 +146,14 @@ def read_json(path):
 
 def capped_model_viewer(content):
     """Keep model-viewer's CSS-space camera and picking; cap its draw buffer."""
+    # Optional bridge for the exact bundled viewer. Expose the existing
+    # constructors, never install a second renderer or Three in this window.
+    # On a vendor upgrade only live fitting should become unavailable.
+    if hashlib.sha256(content).hexdigest() == '6f08d20710be9ac79d316e4208c407a27ee693490a56cbde69c5292fd65713ed':
+        content = content.replace(b'e.ModelViewerElement=XE,',
+            b'e.Fitting=Object.freeze({Vector3:wi,Group:qr,Matrix3:ei,Matrix4:nn,BufferGeometry:fr,'
+            b'BufferAttribute:ar,MeshBasicMaterial:Zn,MeshStandardMaterial:sa,Mesh:Tr,DoubleSide:2,'
+            b'GLTFLoader:gu}),e.ModelViewerElement=XE,',1)
     replacements = (
         (b"this.dpr=window.devicePixelRatio", b"this.dpr=ani002StageDpr()"),
         (b"updateRendererSize(){var e;const t=window.devicePixelRatio",
@@ -520,6 +533,28 @@ def vehicle_material_variant(path, config):
     return "paint-" + hashlib.sha256(derived).hexdigest()[:16], derived
 
 
+def read_only_roles44():
+    # Only the two catalog readers use this overlay. Never add it to asset roots,
+    # folder discovery, downloads, cache, imports, exports or player settings.
+    if os.environ.get("ANI002_READ44")!="1": return (), ()
+    root=JP42["LIB"]
+    index=JP42["registry"]["base_index"](root)
+    if root.resolve()!=root or index.resolve()!=index or not index.is_file(): return (), ()
+    raw=index.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!="50b5a48344e25c8675e9ed040063bdfcc88b896c89d54157a7495e978fb205e2":
+        return (), ()
+    rows=[]
+    for row in json.loads(raw)["entries"]:
+        path=ASSET_LIBRARY["safe_file"](root,row["relativePath"],".glb")
+        if not path: continue
+        meta=dict(row.get("sourceIndexEntry") or {})
+        meta.update({k:row[k] for k in ("id","label","kind","aliases") if k in row})
+        meta["indexSha256"]=row.get("sha256")
+        record=ASSET_LIBRARY["make_entry"](path,"role",meta)
+        if record: rows.append(record)
+    return (root,), rows
+
+
 def default_library_roots():
     base = _PATHS["startup_category"]("role")
     base.mkdir(parents=True, exist_ok=True)
@@ -576,6 +611,7 @@ class Library:
 
     def discover(self):
         found = defaultdict(list)
+        self.base_icons44 = {}
         self.model_labels.clear()
         for folder in self.directories:
             index = folder / "model-index.json"
@@ -597,9 +633,15 @@ class Library:
                     ident = self.known.get(key) or local_id or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
                     found[ident].append(path)
         if self.use_asset_library:
+            extra_roots, indexed_roles=read_only_roles44()
+            for record in indexed_roles:
+                sha = record["metadata"]["indexSha256"]
+                preview = JP42["PORTRAITS"] / "原库" / (sha + ".webp")
+                if preview.is_file() and preview.resolve() == preview:
+                    self.base_icons44[record["path"]] = preview
             if MOTION_PACK:
                 try:
-                    self.library_motion_entries = MOTION_PACK["library_entries"](ASSET_LIBRARY["roots"]())
+                    self.library_motion_entries = MOTION_PACK["library_entries"](tuple(dict.fromkeys((*ASSET_LIBRARY["roots"](), *extra_roots))))
                     self.library_motion_error = None
                 except (OSError, ValueError, TypeError, KeyError) as error:
                     self.library_motion_entries = {}
@@ -679,6 +721,14 @@ class Library:
         actor = {"id": ident, "label": label if isinstance(label, str) and label else name, "sourceName": name,
                  "aliases": [s for s in aliases if isinstance(s, str)] if isinstance(aliases, list) else [],
                  "archived": False, "clips": []}
+        # Source classification is explicit metadata from the scanner.  In
+        # particular, never use local-* IDs here: those IDs are also assigned
+        # to unregistered files that already live in the shipped library.
+        source_kind = meta.get("sourceKind")
+        if source_kind in {"persistent", "library"}:
+            actor["sourceKind"] = source_kind
+            if source_kind == "persistent":
+                actor["sourceLabel"] = meta.get("sourceLabel") or "本地导入 · 素材库"
         if meta.get("kind") in {"student", "npc", "enemy", "other"}:
             actor["primaryClass"] = meta["kind"]
         if meta.get("motionPolicy") == "native-only":
@@ -699,7 +749,7 @@ class Library:
     def add_sidecar_icon(self, row, path, icons):
         icon = ASSET_PREVIEWS.sidecar(path)
         if not icon and self.use_asset_library:
-            icon = ASSET_PREVIEWS.cached(path, "role")
+            icon = self.base_icons44.get(path) or ASSET_PREVIEWS.cached(path, "role")
         if icon:
             icons[row["id"]] = icon
             row["icon"] = f"/icons/{row['id']}?v={icon.stat().st_mtime_ns:x}"
@@ -796,6 +846,9 @@ class Library:
                 paths = self.studio_paths.get(ident, [])
                 actor = self.identity(ident, paths)
                 row = {key: actor[key] for key in ("id", "label", "sourceName", "archived")}
+                for key in ("sourceKind", "sourceLabel"):
+                    if actor.get(key):
+                        row[key] = actor[key]
                 if actor.get("motionPolicy") == "native-only":
                     row["motionPolicy"] = "native-only"
                 if actor.get("primaryClass"):
@@ -916,6 +969,7 @@ class Handler(R09_HANDLER):
         if library.use_asset_library:
             ASSET_LIBRARY["scan"](force=True)
         catalog = library.refresh() if full else {"actors": library.studio_choices()}
+        catalog["actors"] = JP42["actors"](full) + JP42["keep_base"](catalog["actors"])
         origin = getattr(self.server, "workbench_origin", None)
         catalog["singleSeats"], catalog["furnitureClips"] = studio_furniture(
             catalog, self.server.library.archived, origin)
@@ -960,6 +1014,60 @@ class Handler(R09_HANDLER):
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        if route == "/api/fitting-samples" or route.startswith("/fitting-source/"):
+            try:
+                sources = read_json(HERE / "fitting-sources.json")
+                root = JP42["LIB"]
+                def locate(src):
+                    kind = src["origin"]
+                    if kind == "increment":
+                        return None
+                    if kind == "derived":
+                        bases = [_PATHS["asset_root"]() / "试穿补件", root / "试穿补件"]
+                    elif kind == "base":
+                        bases = [root]
+                    else:
+                        return None
+                    for base in dict.fromkeys(bases):
+                        relative = _LIBRARY["map_relative"](base, src["relativePath"]) if kind == "base" else src["relativePath"]
+                        path = ASSET_LIBRARY["safe_file"](base, relative, ".glb")
+                        if not path or path.resolve() != path or path.stat().st_size > 64 * 1024**2:
+                            continue
+                        if kind == "derived" and hashlib.sha256(path.read_bytes()).hexdigest() != src["sha256"]:
+                            continue
+                        return path
+                    return None
+
+                selected = [m for m in read_json(HERE / "fitting-data.json")
+                            if m["id"] in sources and sources[m["id"]].get("sha256") == m["sha256"]]
+                if route == "/api/fitting-samples":
+                    def available(m):
+                        try:
+                            src=sources[m["id"]]
+                            if src["origin"] == "increment":
+                                return m["id"] in JP42["entries"]
+                            return locate(src) is not None
+                        except (OSError, RuntimeError, ValueError):
+                            return False
+                    return self.cafe_json(200, [m for m in selected if available(m)])
+                ident = route.removeprefix("/fitting-source/")
+                if not any(m["id"] == ident for m in selected):
+                    return self.send_error(404)
+                src = sources[ident]
+                if src.get("origin") == "increment":
+                    data = JP42["model"](ident)
+                else:
+                    path = locate(src)
+                    if not path:
+                        return self.send_error(409)
+                    data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != src["sha256"]:
+                    return self.send_error(409)
+                return self.reply(data, MIME[".glb"])
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                return self.send_error(409)
+        if JP42["handle"](self,route):
+            return
         if route.startswith("/voice-pack/") and hasattr(self.server, "serve_workbench_voice"):
             return self.server.serve_workbench_voice(self, route.removeprefix("/voice-pack/"))
         try:

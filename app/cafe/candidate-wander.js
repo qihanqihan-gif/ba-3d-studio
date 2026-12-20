@@ -32,7 +32,7 @@ export function createCandidateWander({cast,walkContext,planWalk,requestTick,ran
   }
   function eligible(id){
     const row=cast.row(id);
-    return row&&row.seatId===null&&row.playing!==false&&allowed(id)&&cast.canWalk(id,{allowNativeIdle:true})&&cast.playback(id)?.idle&&!cast.performance(id);
+    return row&&row.seatId===null&&row.playing!==false&&allowed(id)&&cast.canWalk(id,{allowNativeIdle:true})&&cast.playback(id)?.walkReady&&!cast.performance(id);
   }
   function context(w){
     const c=walkContext(w.id);

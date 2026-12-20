@@ -39,6 +39,10 @@ label{display:block;font-size:13px;margin:8px 0 4px}p{margin:7px 0}.transport,.p
 @keyframes waiting{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){#status[data-loading=true]::before{animation:none}#model-progress:indeterminate{visibility:hidden}}
 .cast-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.room-selection{border-bottom:1px solid var(--line);padding-bottom:10px}
+.fitting-stage-host{margin:9px 0 4px;padding-top:8px;border-top:1px solid var(--line)}
+.fitting-stage-host:empty{display:none}
+.fitting-stage-host button{min-height:32px}
+.cafe-layout-appearance-note{margin:8px 0 0;color:#5f756e}
 .pick-head label{font-weight:700;font-size:16px;margin:0}.pick-head{margin-bottom:7px}#drawer-toggle{background:transparent;border:0}
 #editor,#actor-context,#room-tools{margin-top:12px}#room-tools{border-top:1px solid var(--line);padding-top:10px}.tabs{display:flex;gap:4px}.tabs button{flex:1}
 details{margin-top:10px;border-top:1px solid var(--line);padding-top:7px}summary{font-size:13px;font-weight:650;padding:5px 1px}
@@ -271,3 +275,47 @@ html[data-ani-layout=compact] .stage-wrap[data-viewport-size=large] #stage{heigh
 .furniture-picker-tabs{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
 .furniture-picker-tabs button{flex:1 1 92px;min-height:34px;padding:6px 7px}
 .furniture-picker-tabs button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* The item panel leads to each actual occupant. The actor panel keeps one fitting entry. */
+#seat-cast-links{margin-bottom:10px}
+#seat-cast-links>span{font-size:13px;font-weight:600;color:var(--ink)}
+#seat-cast-links>div,#seated-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+#seat-cast-links button,#seated-actions button{flex:1 1 auto;overflow-wrap:anywhere;max-width:100%}
+#seat-cast-links button{background:#eef7fc;border-color:#b5d3dc;color:#134763}
+#actor-context[data-seated] #cast-controls>:is(label,#actor-wander-mode,#actor-wander-hint,.tabs,#own-clip-row,#motion-panel,#field-clip-note,#actor-capability,.actions,#actor-scenes){display:none}
+#layout-library .cafe-layout-appearance-note{margin:7px 0;padding:7px 10px;background:#fff3de;border-radius:6px;color:#744706}
+
+#victory-seats .actions{gap:5px;align-items:center}
+#victory-seats .actions>button:first-child{flex:1 1 155px;min-width:0}
+#victory-seats .fit-slot{color:#134763;background:#eef7fc;border-color:#b5d3dc}
+#victory-seats .fit-detail{display:flex;flex:1 0 100%;gap:4px;justify-content:space-between;align-items:center;font-size:12px;color:#31516c}
+#victory-seats .fit-back{white-space:nowrap;font-size:12px;padding:5px}
+
+#compact-fitting:not(:empty){padding:0 8px}
+#victory-seats{min-width:0;border:1px solid var(--line);border-radius:9px;margin:9px 0;padding:2px 9px 7px}
+#victory-seats .actions{margin:0;padding:7px 0;display:grid;grid-template-columns:minmax(0,1fr) auto}
+#victory-seats .actions+.actions{border-top:1px solid var(--line)}
+#victory-seats .actions>button:first-child{text-align:left}
+#victory-seats .fit-detail{grid-column:1/-1}
+
+@media(max-width:760px){
+ #empty-room-banner-furniture{display:none}
+ #empty-add-actor{background:var(--ink);color:white}
+}
+
+#victory-seats .actions[hidden]{display:none!important}
+#victory-seats .victory-tabs{display:flex;gap:4px;margin:6px 0 2px;flex-wrap:wrap}
+#victory-seats .victory-tabs button{flex:1 0 42px;min-height:34px;padding:5px 2px;white-space:nowrap}
+#victory-seats .victory-tabs [aria-pressed="true"]{background:#12665e;color:white;border-color:#12665e}
+#victory-seats .actions>button:first-child{overflow-wrap:anywhere}
+#victory-seats .actions{grid-template-columns:minmax(0,1fr);gap:4px}
+#victory-seats .actions>button:first-child{width:100%;white-space:normal}
+#victory-seats .actions .reset-cast{justify-self:end;border-color:transparent;background:transparent;
+ box-shadow:none;color:#526864;font-size:12px;line-height:1.4;min-height:36px;max-width:100%;padding:5px 7px;white-space:normal;overflow-wrap:anywhere;text-align:right}
+#victory-seats .actions .reset-cast:hover{color:#795115;background:#fff4db;text-decoration:underline}
+#victory-seats .seat-outfit:not([hidden]){border-top:1px solid #d4e1df;margin-top:4px;padding-top:8px;
+ display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px}
+#victory-seats .seat-outfit .fit-detail:not([hidden]){display:contents}
+#victory-seats .seat-outfit .fit-detail span{grid-column:1/-1;grid-row:1;overflow-wrap:anywhere}
+#victory-seats .seat-outfit .fit-slot:has(+[hidden]){grid-column:1/-1}
+#victory-seats .seat-outfit .fit-back{min-height:36px;padding-inline:10px}

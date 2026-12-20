@@ -1,3 +1,6 @@
+import {fieldPlayback} from '/shared/field-walk.js';
+import {fieldFace58,performanceLayers} from '/shared/face58.js';
+import {previewParts,groundPreview} from '/shared/preview43.js';
 import {createMotionEventTrack} from '/shared/motion-events.js';
 import {observeModelBytes} from '/shared/load-progress.js';
 /*
@@ -10,6 +13,7 @@ import {observeModelBytes} from '/shared/load-progress.js';
  */
 
 import {createAttachments, isWaistSkirtBone} from './attachments.js';
+import {bindFieldSkin} from '/shared/local-binding.js';
 import {createPropController} from './props.js';
 import {createToon} from './toon.js';
 import {applyBoneBorrow, normalizeBoneBorrowMode, normalizeBoneBorrowStrength} from '/bone-borrow.js';
@@ -456,7 +460,11 @@ function snapshotScene(scene) {
     for (let n = bone.parent; n && n !== scene.model && !parentsOfBones.has(n); n = n.parent) parentsOfBones.add(n);
   });
   scene.model.traverse(node => {
-    if (node.isMesh) meshes.push({node, visible: node.visible});
+    if (node.isMesh) {
+      const haloRest = [].concat(node.material||[]).some(m=>/halo/i.test(m?.name||''))
+        ? scene.target.matrixWorld.clone().invert().multiply(node.matrixWorld) : null;
+      meshes.push({node, visible:node.visible, haloRest});
+    }
     const exact = normalizedName(node.name);
     // A donor can key a Transform that never appears in its skin's joint list.
     if (HAIR_SEGMENT.test(exact) || TORSO_AUX.test(exact)) {
@@ -495,6 +503,7 @@ function snapshotScene(scene) {
   });
   const snapshot = {scene, frameInverse, records, meshes, byExact, byCanonical, walkTraitNames,
     head:anatomicalHead(byCanonical), weighted:renderedBranchNodes(scene.model)};
+  if (snapshot.head) snapshot.head.stageRest=scene.target.matrixWorld.clone().invert().multiply(snapshot.head.worldMatrix);
   restSnapshotCache.set(scene.model, snapshot);
   return snapshot;
 }
@@ -540,6 +549,24 @@ function pickCandidate(source, candidates, used, ambiguous) {
   return scored[0].candidate;
 }
 
+// A leg may have both a main calf and a small, independently keyed knee
+// below it. Only collapse a two-way alias claim when the thigh, foot and
+// direct auxiliary child all confirm which bone controls the limb.
+function principalCalf(sources, to, source, destination) {
+  if (sources.length !== 2 || !/^[lr]calf$/.test(to.canonical)) return null;
+  const side = to.canonical[0], thigh = side + 'thigh', foot = side + 'foot';
+  const leg = sources.find(r => r.parentCanonical === thigh);
+  const knee = sources.find(r => r !== leg);
+  if (!leg || leg.canonical !== to.canonical || knee.canonical !== to.canonical ||
+      !/knee$/.test(knee.exact) || !/(calf|lowerleg|shin)$/.test(leg.exact) ||
+      knee.node.parent !== leg.node || knee.node.children.length ||
+      !leg.node.children.some(n => n.isBone && canonicalBoneName(n.name) === foot) ||
+      to.parentCanonical !== thigh || !source.weighted.has(leg.node) ||
+      !destination.weighted.has(to.node) || !to.node.isBone ||
+      destination.byCanonical.get(to.canonical)?.length !== 1) return null;
+  return leg;
+}
+
 function makePairs(source, destination) {
   const pairs = [];
   const missing = [];
@@ -560,8 +587,9 @@ function makePairs(source, destination) {
       claims.get(to).push(from);
     }
     for (const [to, sources] of claims) {
-      if (sources.length === 1) {
-        matched.set(sources[0], to);
+      const owner = sources.length === 1 ? sources[0] : principalCalf(sources, to, source, destination);
+      if (owner) {
+        matched.set(owner, to);
         used.add(to.node);
       } else {
         for (const from of sources) ambiguous.push({source:from.name, candidates:[to.name], chosen:null});
@@ -622,7 +650,53 @@ function cachedMakePairs(source, destination) {
   return mapping;
 }
 
+// Some rigs drive all limb deformation through twist bones. Their anatomical
+// parents are ordinary Transforms, even though they move the whole limb.
+// Opt in only for two complete, unique articulated chains. Never claim a
+// limb based solely on an alias, a prop bone or a partial humanoid.
+const primaryBody = ['pelvis','spine','spine1','neck','head',
+  ...['l','r'].flatMap(side=>['clavicle','upperarm','forearm','hand','thigh','calf','foot'].map(x=>side+x))];
+function completeControlChain(snapshot) {
+  const get = name => snapshot.byCanonical.get(name)?.[0];
+  if (!primaryBody.every(k=>snapshot.byCanonical.get(k)?.length===1 &&
+      snapshot.weighted.has(get(k).node) && !get(k).poseEndpoint)) return false;
+  function chain(...names) {
+    return names.slice(1).every((name,i)=>{
+      const child=get(name), parent=get(names[i]);
+      const span=child.p.distanceTo(parent.p);
+      if (!Number.isFinite(span) || span<1e-6) return false;
+      for(let node=child.node.parent; node; node=node.parent) {
+        if (node===parent.node) return true;
+        if (primaryBody.includes(canonicalBoneName(node.name))) return false;
+      }
+      return false;
+    });
+  }
+  return snapshot.head===get('head') && chain('pelvis','spine','spine1','neck','head') &&
+    ['l','r'].every(d=>chain('spine1',d+'clavicle',d+'upperarm',d+'forearm',d+'hand') &&
+                       chain('pelvis',d+'thigh',d+'calf',d+'foot'));
+}
+function borrowedControls(mapping, source, destination, clip) {
+  if (!completeControlChain(source) || !completeControlChain(destination)) return null;
+  const core=mapping.pairs.filter(p=>primaryBody.includes(p.source.canonical) &&
+      p.target.canonical===p.source.canonical);
+  if (core.length!==primaryBody.length ||
+      !core.some(p=>!p.target.node.isBone || !p.source.node.isBone)) return null;
+  // GLTFLoader keeps in/value/out on a CUBICSPLINE rotation, i.e. 12
+  // floats per key. The mixer evaluates it. Never send tangents as rotations.
+  const rotations=new Set(clip.tracks.filter(t=>t.name.endsWith('.quaternion') &&
+      (t.getValueSize()===4 || (t.getValueSize()===12 && t.createInterpolant?.isInterpolantFactoryMethodGLTFCubicSpline)))
+    .map(t=>t.name.slice(0,-11)));
+  const active=core.filter(p=>rotations.has(p.source.node.name)||rotations.has(p.source.node.uuid));
+  if (!active.some(p=>['pelvis','spine','spine1'].includes(p.source.canonical)) ||
+      !active.some(p=>/upperarm|thigh/.test(p.source.canonical))) return null;
+  // Include passive parents/endpoints so inherited world rotations are
+  // resolved through the target hierarchy. Keep its lengths, scale and root.
+  return {...mapping,pairs:core.map(p=>({...p,positionBasis:null})), articulated:true};
+}
 function experimentalPairs(mapping, source, destination, clip) {
+  const articulated=borrowedControls(mapping, source, destination, clip);
+  if (articulated) return articulated;
   const rotations = new Map(clip.tracks.filter(track =>
     track.name.endsWith('.quaternion') && track.getValueSize() === 4
   ).map(track => [track.name, track.values]));
@@ -1189,11 +1263,12 @@ function sampleClip(scene, action, time) {
   updateScene(scene);
 }
 
-function playClip(scene, info, time) {
+function playClip(scene, info, time, meta) {
   // ModelScene.playAnimation resolves through the lossy name map first, even
   // when given a numeric string. Pass the selected object directly to Three.
-  const action = scene.mixer.clipAction(info.clip, scene);
-  if (!action || action.getClip() !== info.clip) {
+  const playback = fieldPlayback(info.clip,meta);
+  const action = scene.mixer.clipAction(playback, scene);
+  if (!action || action.getClip() !== playback) {
     throw new Error(`model-viewer 无法绑定动作：${info.name}（${info.index}）`);
   }
   scene.currentAnimationAction = action.reset().play();
@@ -1316,6 +1391,50 @@ function shoeSurface(scene, material, triangles) {
   };
 }
 
+// A wide-hipped short rig may move a shoe inwards by nearly half its
+// hip span. Copying that angle to a much longer leg can cross both knees.
+// For experimental walking only, transfer lateral travel in hip widths,
+// keeping the longitudinal swing, segment lengths and axial twist.
+function prepareWalkAxes({pairs,articulated,clip}) {
+  if (!articulated || !/^(?:Cafe_Walk|Field_NPC_.+_Walk_Ing)$/i.test(clip)) return null;
+  const pair = name => pairs.find(p=>p.target.canonical===name);
+  const pelvis=pair('pelvis'), left=pair('lthigh'), right=pair('rthigh');
+  if (!left || !right || !pelvis) return null;
+  const span = rig=>left[rig].p.clone().sub(right[rig].p);
+  const src=span('source'), dst=span('target');
+  const ratio=dst.length()/src.length();
+  if (!(ratio>0 && Number.isFinite(ratio)) || src.normalize().dot(dst.normalize())<.98) return null;
+  const segments=new Map();
+  for (const side of ['l','r']) {
+    const chain=['thigh','calf','foot'].map(k=>pair(side+k));
+    if (chain.some(x=>!x)) return null;
+    for (let i=0;i<2;i++) {
+      const parent=chain[i], child=chain[i+1];
+      const bone = rig=>child[rig].p.clone().sub(parent[rig].p);
+      const from=bone('source'), to=bone('target');
+      const gain=ratio*from.length()/to.length();
+      if (!(gain>0 && gain<.8) || from.normalize().dot(to.normalize())<.92) return null;
+      segments.set(parent,{gain,local:to.applyQuaternion(parent.target.q.clone().invert())});
+    }
+  }
+  const axis=dst.clone(), direction=dst.clone(), swing=dst.clone(), twist=pelvis.target.q.clone();
+  // Use the actor's local left/right axis. Pelvis yaw during a stride
+  // would otherwise swing a long leg across the centre of the path.
+  return (pair,rotation)=>{
+    const segment=segments.get(pair);
+    if (!segment) return;
+    direction.copy(segment.local).applyQuaternion(rotation).normalize();
+    const lateral=direction.dot(axis);
+    swing.copy(direction).addScaledVector(axis,-lateral);
+    if (swing.lengthSq()<1e-8) return;
+    // Long legs also magnify the inward step of a narrow walk. Reserve
+    // part of the hip span so the shoes can pass, even as the pelvis turns.
+    const corrected=lateral*segment.gain*segment.gain;
+    swing.setLength(Math.sqrt(1-corrected*corrected)).addScaledVector(axis,corrected);
+    rotation.premultiply(twist.setFromUnitVectors(direction,swing)).normalize();
+  };
+}
+
 function applyRetarget(session) {
   const source = session.source;
   const destination = session.destination;
@@ -1350,6 +1469,7 @@ function applyRetarget(session) {
       pair.parentQ.copy(desired).multiply(pair.adjustment);
       desired.slerp(pair.parentQ,1-session.seatWeight);
     }
+    session.walkAxes?.(pair,desired);
     desired.premultiply(targetFrame);
     const parentWorld = worldRotation(parent,pair.parentQ).invert();
     parentWorld.multiply(desired).normalize();
@@ -1424,6 +1544,9 @@ function applyVisiblePose(session) {
   session.props.apply(session.time);
   session.gripContact?.apply();
   session.face?.apply();
+  // An unrelated donor can have the same slot number. Only own clips carry these events.
+  session.layers?.(session.mode==='native' ? session.clip : null);
+  session.face58?.sample(session.mode === 'native' ? session.info.index : -1, session.time);
 }
 
 export class MotionPlayer {
@@ -1529,12 +1652,52 @@ export class MotionPlayer {
     }
   }
 
+  // Fit the complete machine, including children that a human-oriented classifier
+  // would otherwise treat as removable props. Sample only at clip selection/reset.
+  setGround43(enabled) {
+    this.useGround43=enabled;
+    const s=this.session;
+    if(s?.target?.jp42?.group!=='G10')return;
+    groundPreview(s.destination.scene.model,enabled);
+    this._render();
+  }
+
+  trialFrame() {
+    const session=this.session;
+    if(!session?.target?.jp42 || session.mode!=='native')return this.framingAtPose();
+    const {scene}=session.destination;
+    const {time,auxiliaryTime,loops,playing}=session;
+    let box=null;
+    try{
+      session.playing=false;
+      for(const t of [0,.22,.5,.78,.98]){
+        this._pose(t*session.duration);
+        updateScene(scene);
+        const meshes=[];
+        scene.model.traverseVisible(obj=>{if(obj.isMesh)meshes.push(obj);});
+        const bounds=characterBounds(scene,meshes);
+        if(!bounds)continue;
+        if(!box)box=bounds;
+        else {box.min.min(bounds.min);box.max.max(bounds.max);}
+      }
+    } finally {
+      this._pose(time,auxiliaryTime);
+      session.loops=loops;
+      session.playing=playing;
+      updateScene(scene);
+    }
+    if(box && session.target.jp42.group==='G10' && this.useGround43!==false && box.max.y>0)box.min.y=Math.max(0,box.min.y);
+    return box?{actor:box,whole:box,large:false,surfaces:[],offsetActor:false}:this.framingAtPose();
+  }
+
   framingAtPose() {
     const session = this.session;
     if (!session) return null;
     const {scene}=session.destination;
     updateScene(scene);
     const actorMeshes=session.props.framingMeshes();
+    if(session.props.calibratedHalo)
+      actorMeshes.push(...session.props.stagePropMeshes().filter(m=>m.name.startsWith('borrowed-halo-')));
     const actor=characterBounds(scene,actorMeshes);
     const surfaces=[];
     const props=characterBounds(scene,session.props.stagePropMeshes(),surfaces);
@@ -1598,7 +1761,7 @@ export class MotionPlayer {
     if (!target) throw new Error('set() 缺少 target');
     const specialPair = Boolean(clip && donor && !sameDescriptor(donor,target) &&
       [target,donor].some(actor => actor?.motionPolicy === 'native-only'));
-    if (specialPair && !extremeBorrow) throw new Error('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容」。');
+    if (specialPair && !extremeBorrow) throw new Error('此造型建议用本人动作。可在设置中开启「极限兼容」试播，表情和持物可能不匹配。');
     if (!['anatomical','source'].includes(rootPosition)) throw new Error('根定位需要 anatomical 或 source');
     const token = ++this.generation;
     this._loading?.abort(new Error('已被更新的换人请求取代'));
@@ -1615,6 +1778,8 @@ export class MotionPlayer {
     this.session?.face?.dispose();
     this.session?.props?.dispose();
     this.session?.attachments?.dispose();
+    this.session?.localSkin?.restore();
+    this.session?.face58?.restore();
     this.session?.walkSkirt?.restore();
     if (this.session?.destination?.scene) {
       this.session.destination.scene.stopAnimation();
@@ -1649,7 +1814,7 @@ export class MotionPlayer {
       if (clip) {
         if (sameModel) {
           info = clipInfo(destinationScene, clip);
-          action = playClip(destinationScene, info, wrapTime(initialTime, info.duration));
+          action = playClip(destinationScene, info, wrapTime(initialTime, info.duration),target.jp42);
           mode = 'native';
         } else {
           onStage?.('donor');
@@ -1662,7 +1827,7 @@ export class MotionPlayer {
           source = {scene: sourceScene, snapshot: snapshotScene(sourceScene)};
           restoreRest(source.snapshot);
           info = clipInfo(sourceScene, clip);
-          action = playClip(sourceScene, info, wrapTime(initialTime, info.duration));
+          action = playClip(sourceScene, info, wrapTime(initialTime, info.duration),donor.jp42);
           mode = 'retarget';
         }
       }
@@ -1684,7 +1849,7 @@ export class MotionPlayer {
         const rigPairCount = mapping.pairs.filter(pair => !pair.source.poseEndpoint && !pair.target.poseEndpoint).length;
         if (!hasPelvis || rigPairCount < 3) {
           if (!extremeBorrow)
-            throw new Error(`骨架可用匹配不足：${rigPairCount} 个，缺少骨盆或主体骨。可在设置开启「极限兼容」试播。`);
+            throw Object.assign(new Error(`骨架可用匹配不足：${rigPairCount} 个，缺少骨盆或主体骨。可在设置开启「极限兼容」试播。`), {code:'RIG_INCOMPATIBLE'});
           experimental = true;
         }
       }
@@ -1714,12 +1879,18 @@ export class MotionPlayer {
         rootPosition, auxiliaryTime:initialTime, hipOffset:sourceHeight.hipHeightAboveFeet !== null && targetHeight.hipHeightAboveFeet !== null
           ? targetHeight.hipHeightAboveFeet-sourceHeight.hipHeightAboveFeet : null,
       };
-      const headPair = mapping.pairs.find(pair => pair.target === destination.snapshot.head);
+      const headPair = mapping.pairs.find(pair => pair.target === destination.snapshot.head && pair.source === source.snapshot.head);
       session.headBinding = headPair ? {source:headPair.source.name, target:headPair.target.name,
         sourceParent:headPair.source.node.parent?.name, targetParent:headPair.target.node.parent?.name} : null;
       session.wearable = standard ? wearableTracks(destination, source, mapping.pairs, info) : null;
       session.attachments = standard ? createAttachments(session) : null;
+      if(mode==='native' && target.jp42?.batch56 && target.jp42.clips[info.index]?.local56)
+        session.localSkin=bindFieldSkin(destination.scene.model,target.id,info.name);
+      previewParts(destination.scene.model,target.jp42,mode==='native'?info.index:-1);
+      if(target.jp42?.source58) session.face58=fieldFace58(destination.scene.model,target.jp42);
       session.props = createPropController({
+        actors:standard&&!ordinal?{target,donor}:null,
+        headPair:standard ? headPair : null, restMeshes:source.snapshot.meshes,
         target:destination.scene, donor:source.scene, mode:experimental ? 'static' : mode,
         clip:ordinal ? null : info?.clip, pairs:mapping.pairs,
       });
@@ -1752,10 +1923,14 @@ export class MotionPlayer {
       session.props.setDonorHalo(this.useDonorHalo);
       session.props.setMotionBagsHidden(this.motionBagsHidden);
       session.face = standard ? createFace(session) : null;
+      session.layers=performanceLayers(destination.scene.model,destination.scene.animations);
+      session.articulated=!!mapping.articulated;
+      session.walkAxes=prepareWalkAxes(session);
       if (mode === 'retarget' && mapping.pairs.length) applyRetarget(session);
       else updateScene(destination.scene);
       applyVisiblePose(session);
       if(this.toonEnabled)session.toon=createToon(destination.scene,this.lightDirection,this.toonStyle,this.tone);
+      if(session.target?.jp42?.group==='G10')groundPreview(destination.scene.model,this.useGround43!==false);
       session.effects=createMotionEffects({
         model:destination.scene.model,sourceId:session.donor?.id,targetId:session.target?.id,
         clips:[session.clip],redraw:()=>destination.scene.queueRender?.(),
@@ -1774,6 +1949,8 @@ export class MotionPlayer {
       candidateSession?.face?.dispose();
       candidateSession?.props?.dispose();
       candidateSession?.attachments?.dispose();
+      candidateSession?.localSkin?.restore();
+      candidateSession?.face58?.restore();
       candidateSession?.walkSkirt?.restore();
       // A late timeout/error from an older request must not clear or overwrite
       // the session that a newer request already owns.
@@ -1808,6 +1985,7 @@ export class MotionPlayer {
     session.toon?.dispose();
     session.toon=null;
     if(this.toonEnabled)session.toon=createToon(session.destination.scene,this.lightDirection,style,this.tone);
+    if(session.target?.jp42?.group==='G10')groundPreview(session.destination.scene.model,this.useGround43!==false);
     this._render();
   }
 
@@ -1878,6 +2056,14 @@ export class MotionPlayer {
     this._render();
   }
 
+  setWristFollow(value) {
+    const session=this.session;
+    if(!session?.props)return;
+    session.props.setWristFollow(value);
+    session.props.apply(session.time);
+    this._render();
+  }
+
   setMotionPropsHidden(value, id=null) {
     const session = this.session;
     if (!session) return;
@@ -1906,6 +2092,7 @@ export class MotionPlayer {
     const session = this.session;
     if (!session) return;
     session.effects?.sample(session.clip,session.time);
+    this.onAfterPose?.();
     session.destination.scene.queueShadowRender?.();
     session.destination.scene.queueRender?.();
   }
@@ -2026,7 +2213,7 @@ export class MotionPlayer {
       mapped: session.mapped,
       ...this.jointOrderState(),
       mode: session.mode,
-      experimental: session.experimental,
+      experimental: session.experimental, articulated:!!session.articulated, walkAxes:!!session.walkAxes,
       loops: session.loops,
       target: {id: session.target.id, label: session.target.label || session.target.name || null},
       donor: {id: session.donor.id, label: session.donor.label || session.donor.name || null},
@@ -2055,6 +2242,8 @@ export class MotionPlayer {
       missingBones: session.missing,
       ambiguousBones: session.ambiguous,
       headBinding: session.headBinding,
+      localSkin:session.localSkin?.stats??null,
+      fieldMouth:session.face58?.current??null,
       props, face:session.face?.inspect() ?? null, toon:session.toon?.inspect() ?? null, attachments: session.attachments?.inspect() ?? null,
       visibility:{hidden:props.hidden.map(name=>({name})),unsupported:[],kept:[]},
       wearable: session.wearable?.wearableBones.length ? {clip:session.wearable.name, bones:session.wearable.wearableBones} : null,
@@ -2077,6 +2266,8 @@ export class MotionPlayer {
     this.session?.face?.dispose();
     this.session?.props?.dispose();
     this.session?.attachments?.dispose();
+    this.session?.localSkin?.restore();
+    this.session?.face58?.restore();
     this.session?.walkSkirt?.restore();
     if (this.session) {
       this.session.destination.scene.stopAnimation();

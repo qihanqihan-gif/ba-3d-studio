@@ -1,4 +1,7 @@
-import {createSpecialRigPlayback,specialClipTime} from '/special-rig.js';
+import {fieldPlayback} from '/shared/field-walk.js';
+import {previewParts} from '/shared/preview43.js';
+import {fieldFace58,performanceLayers} from '/shared/face58.js';
+import {createSpecialRigPlayback,specialClipTime,roomGait} from '/special-rig.js';
 import {createMotionEffects} from '/motion-effects.js';
 
 // Each actor loads a separate scene and mixer through the same loader as furniture.
@@ -13,7 +16,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     model:root,sourceId:def.id,targetId:def.id,clips:clips.map(clip=>clip.name),redraw,
   });
   let action = null, selected = null;
-  let nativeRig = null;
+  let nativeRig = null, face58 = null, layers = null;
   const offsets=new Map();
   let appliedOffset=null;
   // A battle formation can start many metres from the unit's own origin.
@@ -59,13 +62,16 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     effects?.sample(null,0);
     action?.stop();
     selected=index;
-    action=mixer.clipAction(animations[index],root);
+    previewParts(root,def.jp42,index);
+    layers?.(animations[index].name);
+    action=mixer.clipAction(fieldPlayback(animations[index],def.jp42),root);
     action.reset().play();
     action.paused=true;
     appliedOffset=offsets.get(animations[index])??null;
     if(appliedOffset)root.position.sub(appliedOffset);
   }
   function dispose() {
+    face58?.restore();
     effects?.dispose();
     mixer.stopAllAction();
     mixer.uncacheRoot(root);
@@ -74,8 +80,10 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
   }
   try {
     mixer.stopAllAction();
+    layers=performanceLayers(root,animations);
+    if (def.jp42?.source58) face58=fieldFace58(root,def.jp42);
     if (def.motionPolicy==='native-only') nativeRig=createSpecialRigPlayback(root,animations,{
-      nativeOnly:true,sourceName:def.sourceName,wanderIdleClip:def.wanderIdleClip,
+      nativeOnly:true,room:true,sourceName:def.sourceName,wanderIdleClip:def.wanderIdleClip,
     });
     root.userData.freeActorId=def.id;
     world.add(root);
@@ -85,21 +93,28 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     root.traverse(node=>{if(node.name.toLowerCase().replace(/[^a-z0-9]/g,'')==='bip001head') head??=node;});
     const preferred=['Cafe_Idle','Normal_Idle','Formation_Idle','Idle'];
     const nativeIdle=nativeRig?.idleIndex;
-    const initial=clipIndex ?? (nativeIdle>=0 ? nativeIdle : null) ??
-      preferred.map(name=>clips.find(c=>c.name===name)).find(Boolean)?.index ?? clips[0]?.index;
+    const gaitIndex=roomGait(root,animations,nativeRig);
+    const fieldIdle=gaitIndex!=null ? clips.find(c=>/(?:^|_)idle$/i.test(c.name) && c.duration>0)?.index : null;
+    // An explicit choice (including a saved pose) wins. A newly added walker
+    // should start from ordinary rest, even if Idle_Fishing is listed first.
+    const initial=clipIndex ?? (nativeRig && !nativeRig.wander ? fieldIdle : null) ??
+      (nativeIdle>=0 ? nativeIdle : null) ??
+      preferred.map(name=>clips.find(c=>c.name===name)).find(Boolean)?.index ?? fieldIdle ?? clips[0]?.index;
     if (initial != null) selectClip(initial);
     return {
-      name:def.name, root, head, clips, selectClip, dispose, nativeRig,
+      name:def.name, root, head, clips, selectClip, dispose, nativeRig, gaitIndex,
       sample(time, step=null) {
         if (!action) return;
         nativeRig?.wanderPose?.clear();
         const duration=animations[selected].duration;
         action.time=specialClipTime(time,duration,nativeRig?.rule(selected));
         mixer.update(0);
+        face58?.sample(selected,action.time);
         effects?.sample(animations[selected].name,action.time);
         if(step && selected===nativeRig?.idleIndex)nativeRig.wanderPose?.apply(step,Math.abs(world.scale.z));
       },
       inspect:()=>({clipIndex:selected,clip:clips[selected]??null,formationOffset:appliedOffset?.toArray()??null,
+        ...(face58 && {fieldMouth:face58.current}),
         ...(nativeRig && {nativePlayback:nativeRig.inspect(selected)})}),
     };
   } catch (error) {

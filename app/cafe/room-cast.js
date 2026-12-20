@@ -1,17 +1,20 @@
 import { createLocalId } from '/shared/device-input.js';
+import {describeForm} from './gallery.js';
 import {createFreeActor} from './free-actor.js';
 import {motionBorrowOptions,jointOrderModeLabel} from './global-settings.js';
-import {exSkillLabel, loadExSkillLabels, motionClipIndex, motionClipSourceName, motionClipText, motionLabel} from './motion-labels.js';
+import {exSkillLabel, loadExSkillLabels, motionClipIndex, motionClipSourceName, motionClipText, clipDisplayLabel} from './motion-labels.js';
 import {bindPickerButton, createOptionPicker} from '/shared/asset-picker.js';
-import {placeOnFloor,centerOf,measureFootprint,levelOnFloor} from './cafe-placement.js';
+import {placeOnFloor,placedPoint,centerOf,measureFootprint,levelOnFloor} from './cafe-placement.js';
 import {prepareLocalModel, saveLocalModel, readLocalModel, listLocalModels, modelCapabilities} from './local-models.js';
 import {actorVehicleTargets, restoreNamedTargets, setTargetsVisible, visibilityExplanation} from './room-visibility.js';
+import {createFittingPanel} from '/shared/fitting-stage.js';
 
 const el = id => document.getElementById(id);
 const idleNames = ['Cafe_Idle','Normal_Idle','Formation_Idle','Idle'];
 
 function modelOption(def, text = def.name) {
   const option = new Option(text,def.id);
+  describeForm(option,def);
   option.dataset.label = def.name;
   if(def.aliases?.length)option.dataset.aliases=def.aliases.join(" ");
   if (def.primaryClass) option.dataset.actorClass = def.primaryClass;
@@ -20,21 +23,46 @@ function modelOption(def, text = def.name) {
   return option;
 }
 
-export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange, rememberCamera}) {
+export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, seatRoot, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange, rememberCamera, onAppearanceChange}) {
   const live = new Map();
   const unavailable = new Map();
   const defs = new Map(models.filter(m => m.id.startsWith('r11:')).map(m => [m.id, m]));
   const randomActors=[...defs.values()];
   const modelList = el('cast-model'), list = el('cast-list'), clips = el('cast-clip');
   const motionPanel=el('motion-panel'), own=el('motion-own'), borrow=el('motion-borrow');
+  const fittingHost=el('fitting-stage-host');
   const sources=el('motion-source'), sourceClips=el('motion-clip'), sourceCache=new Map();
   const noClips=[], clipMenus=new WeakMap();
   let modelRevision=0, sourceChoices=null;
   let selected = null, locked = true;
   let exLabelsRequested = false;
   let borrowOptions=motionBorrowOptions();
+  let fittingPanel=null;
   const motionPicker = createOptionPicker({id:'cafe-motion-picker'});
   const actorName = () => live.get(selected)?.actor.name ?? '所选演员';
+  // An instance can move between its own rig, a borrowing rig and a seat rig.
+  // Furniture can recreate all of its roots even when the seat ID is unchanged.
+  function appearanceTarget(it) {
+    if (!it) return null;
+    const {id,model,seatId}=it.row;
+    const seated=seatId!==null;
+    const actor=visibleActor(it);
+    const root=seated ? seatRoot(seatId,id) : actor.fittingRoot||actor.root;
+    return root ? {key:String(id),id:String(model||'').replace(/^r11:/,''),
+      ordinal:[...live.keys()].indexOf(id)+1,label:it.actor.name,root,clip:seated?'家具互动':actor.clip?.name||''} : null;
+  }
+  function followAppearance(it) {
+    if (!fittingPanel?.hasChanges() || live.get(it.row.id)!==it) return;
+    const target=appearanceTarget(it);
+    if (target) fittingPanel.rebind(target.key,target.root);
+    else fittingPanel.drop(String(it.row.id));
+  }
+  if (fittingHost) {
+    fittingPanel=createFittingPanel({
+      host:fittingHost, mobileAnchor:el('compact-fitting'), scene:'咖啡厅', changed:()=>{scene.queueRender();onAppearanceChange?.()},
+      current:()=>appearanceTarget(live.get(selected)), busy:()=>locked
+    });
+  }
   const sourceTrigger = bindPickerButton(sources,el('motion-gallery-open'),{
     fallback:'选择动作来源',
     open:trigger=>gallery.open(sources,{title:'为「'+actorName()+'」选择动作来源',trigger}),
@@ -66,7 +94,8 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       existing.summary=summary;
       return existing;
     }
-    const def={id,name,summary,sessionFile,url:null,users:0};
+    const def={id,name,summary,sessionFile,url:null,users:0,
+      sourceKind:'temporary',sourceLabel:'临时本场（浏览器缓存，可随时清除）'};
     defs.set(id,def);
     modelRevision++;
     modelList.add(modelOption(def,name+' · '+id.slice(6,14)));
@@ -187,6 +216,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   function showActor(it, borrowed) {
     it.actor.root.visible=!borrowed;
     if (it.motion) it.motion.root.visible=borrowed;
+    if(it.row.seatId===null)followAppearance(it);
   }
   function refreshMotion(it) {
     if (it.motion) it.motion.sample(it.row.time);
@@ -340,9 +370,6 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   function playableClip(it, name) {
     return it.actor.clips.find(clip=>clip.name===name && Number.isFinite(clip.duration) && clip.duration>0);
   }
-  function nativeWanderClip(it) {
-    return it.actor.clips[it.actor.nativeRig?.wander?.index];
-  }
   function nativeEnd(it) {
     const index=it.row.clipIndex;
     return !it.motion && it.actor.nativeRig?.rule(index)?.loop===false
@@ -350,12 +377,15 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   }
   function walkClip(it, allowNativeIdle=false) {
     const clip=availableWalkClip(it,allowNativeIdle);
-    if (!clip) throw Error(it.actor.name+' 没有可播放的本人 Cafe_Walk 原片。');
+    if (!clip) throw Error(it.actor.name+' 没有适合在房间循环行走的本人动作。');
     return clip;
   }
   function availableWalkClip(it, allowNativeIdle) {
-    if (it.actor.nativeRig) return allowNativeIdle ? nativeWanderClip(it) : null;
-    return playableClip(it,'Cafe_Walk');
+    const {clips,nativeRig,gaitIndex}=it.actor;
+    // A special rig can roam without opting into furniture and seat motion.
+    if (!allowNativeIdle && nativeRig) return null;
+    if (nativeRig?.wander) return clips[nativeRig.wander.index];
+    return gaitIndex===null ? null : clips[gaitIndex];
   }
   function sampleClip(it, index, time) {
     it.actor.selectClip(index);
@@ -490,6 +520,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     scene.model.add(world);
     live.set(id,next);
     next.row.id = oldRow.id;
+    fittingPanel?.drop(id);
     previous.motion?.dispose(); previous.actor.dispose(); previous.world.removeFromParent();
     onLayoutEdit?.();
     select(id); motionChanged();
@@ -551,7 +582,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     if(placeholder)writeOption(menu,index++,'',placeholder);
     for(const clip of entries){
       const raw=motionClipSourceName(clip), skill=exSkillLabel(clip,model);
-      const label=[skill?.name,clip.labelZh || motionLabel(raw)].filter(Boolean).join(' · ');
+      const label=[skill?.name,clipDisplayLabel(clip)].filter(Boolean).join(' · ');
       const option=writeOption(menu,index++,clip.index,label);
       option.dataset.original=raw;
       option.dataset.index=motionClipIndex(clip);
@@ -673,6 +704,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     }
     list.disabled=busy;
     const seated=it?.row.seatId!==null;
+    fittingPanel?.refresh();
     for(const id of ['cast-focus','cast-rotate','cast-hide']) if(el(id)) el(id).disabled=busy || !it || seated;
     el('cast-remove').hidden=!it;
     el('cast-remove').disabled=busy || !it;
@@ -704,6 +736,11 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     sourceClips.disabled=preventMotion || !it?.sourceMenu?.length;
     sourceTrigger.refresh();
     ownTrigger.refresh();
+    const note=el('field-clip-note');
+    const meta=it&&!browsing&&!it.motion&&!seated&&defs.get(it.row.model)?.jp42;
+    const hint=meta?.source58&&meta.clips[it.row.clipIndex]?.previewNote;
+    note.textContent=hint||'';
+    note.hidden=!hint;
     borrowTrigger.refresh();
     motionPicker.refresh();
   }
@@ -745,7 +782,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       const source=it.source, wasRoaming=it.walking?.kind==='wander';
       if (!borrowOptions.extremeBorrow && [it.row.model,source].some(id=>defs.get(id)?.motionPolicy==='native-only')){
         controls();
-        message('请在「设置 → 房间与演出」开启「动作互换 · 极限兼容」。',true);
+        message('此造型建议用本人动作。可在设置中开启「极限兼容」试播，身体、表情或持物可能不匹配。',true);
         return;
       }
       if (!(await manualActor(it))) return;
@@ -811,7 +848,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   }
   el('cast-file').onchange=e=>selectFile(e.target,null);
   el('cast-relink').onchange=e=>selectFile(e.target,el('cast-missing').value);
-  function freeSpot() {
+  function freeSpot(def) {
     const f=config.floor, step=config.step, spots=[];
     const occupied=[...live.values()].map(it=>it.row).concat([...unavailable.values()]);
     for(let i=Math.ceil(f.minX/step); i<=Math.floor(f.maxX/step); i++)
@@ -822,6 +859,14 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       }
     spots.sort((a,b)=> Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
     if (!spots.length) throw Error('房间已没有合适的空位。');
+    // Allow room around deployed towers when possible. Only the incoming
+    // actor moves. Leave loaded transforms and manual placement unchanged.
+    if(def.jp42?.group==='G10' || occupied.some(o=>defs.get(o.model)?.jp42?.group==='G10')){
+      const space=spots.find(({x,z})=>
+        x>=f.minX+step && x<=f.maxX-step && z>=f.minZ+step && z<=f.maxZ-step &&
+        occupied.every(o=>Math.hypot(x-o.x,z-o.z)>=3*step-1e-6));
+      if(space)return space;
+    }
     return spots[0];
   }
   function move(changes,id=selected) {
@@ -864,7 +909,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     message('正在载入'+def.name+'…',false,true);
     const id=createLocalId();
     try{
-      await add({id,model:def.id,clipIndex:null,time:0,playing:true,yaw:0,...freeSpot()},assertActive);
+      await add({id,model:def.id,clipIndex:null,time:0,playing:true,yaw:0,...freeSpot(def)},assertActive);
     }catch(error){throw Error(def.name+'入场失败，可重试或换一人。'+error.message);}
     onLayoutEdit?.();
     requestTick();message(def.name+'已入场。');
@@ -906,6 +951,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       const it=live.get(id);
       if(!it)return;
       await onActorLeaving(it.row);
+      fittingPanel?.drop(id);
       it.motion?.dispose();it.actor.dispose();it.world.removeFromParent();live.delete(id);
       onLayoutEdit?.();
       select(live.keys().next().value??null);
@@ -921,9 +967,33 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     const height=head ? Math.abs(it.world.worldToLocal(head.getWorldPosition(head.position.clone())).y) : .8;
     const h=Math.max(.45,Math.min(2.6,height))*(it.row.scale??1);
     rememberCamera?.();
-    stage.cameraTarget=it.row.x+'m '+((config.floorY??0)+(it.row.y??0)+h*(it.row.sy??1)*.58)+'m '+it.row.z+'m';
     const orbit=stage.getCameraOrbit();
-    stage.cameraOrbit=orbit.theta+'rad 73deg '+(3.2*h)+'m';stage.jumpCameraToGoal();
+    let target={x:it.row.x,y:(it.row.y??0)+h*(it.row.sy??1)*.58,z:it.row.z},radius=3.2*h;
+    // Machines have no reliable head height. Frame the current pose above the floor.
+    if(defs.get(it.row.model)?.jp42?.group){
+      const box=measureFootprint(visibleActor(it).root,it.world);
+      if(box){
+        const corners=[],row=visibleRow(it);
+        for(const x of [box.minX,box.maxX])for(const y of [box.minY,box.maxY])for(const z of [box.minZ,box.maxZ]){
+          const point=placedPoint(row,x,y,z);
+          point.y=Math.max(0,point.y);
+          corners.push(point);
+        }
+        const mid=axis=>corners.reduce((sum,p)=>sum+p[axis],0)/corners.length;
+        target={x:mid('x'),y:mid('y'),z:mid('z')};
+        const vf=Math.tan((stage.getFieldOfView()||30)*Math.PI/360);
+        const hf=vf*Math.max(1,stage.clientWidth)/Math.max(1,stage.clientHeight);
+        const s=Math.sin(orbit.theta),c=Math.cos(orbit.theta),tilt=17*Math.PI/180;
+        radius=Math.max(.5,...corners.map(p=>{
+          const x=p.x-target.x,y=p.y-target.y,z=p.z-target.z,depth=x*s+z*c;
+          const up=y*Math.cos(tilt)-depth*Math.sin(tilt);
+          return depth*Math.cos(tilt)+y*Math.sin(tilt)+1.12*Math.max(Math.abs(x*c-z*s)/hf,Math.abs(up)/vf);
+        }));
+      }
+    }
+    stage.cameraTarget=target.x+'m '+((config.floorY??0)+target.y)+'m '+target.z+'m';
+    stage.cameraOrbit=orbit.theta+'rad 73deg '+radius+'m';stage.jumpCameraToGoal();
+    if(matchMedia('(max-width:720px)').matches)stage.scrollIntoView({block:'center',behavior:'instant'});
     message('已切到演员特写，可用「恢复上一机位」返回。');
   };
   window.addEventListener('ani002:global-applied',({detail})=>{
@@ -955,7 +1025,10 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       const time=temporary?.time??it.row.time, duration=clip?.duration??0;
       const localTime=!temporary && nativeEnd(it)!==null ? Math.min(time,duration)
         : duration>0 ? time%duration : time;
-      return {clip:clip?.name??'',time,duration,localTime,
+      return {clip:clip?.name??'',labelZh:clip ? clipDisplayLabel(clip) : undefined,time,duration,localTime,
+        walkReady:!temporary && !it.motion && it.row.seatId===null && it.row.playing &&
+          !!clip && (clip.index===it.actor.gaitIndex || clip.index===it.actor.nativeRig?.wander?.index ||
+          /(?:^|[_. -])idle(?:[_. -]?\d+)?$/i.test(clip.name)),
         idle:it.row.seatId===null && !it.walking && Boolean(it.waiting?it.waiting.clip:it.row.playing) &&
           /(?:^|_)idle(?:$|_)/i.test(clip?.name??''),
         source:!temporary && it.motion?defs.get(it.row.motionSource)?.name:null,
@@ -1006,7 +1079,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       const it=live.get(id);
       if (!it || it.row.seatId!==null || it.walking) throw Error('需要一位在场空闲的演员才能开始走路。');
       const clip=walkClip(it,kind==='wander');
-      const nativeIdle=clip.name!=='Cafe_Walk';
+      const nativeIdle=!!it.actor.nativeRig?.wander;
       const phase=nativeIdle && clip.index===it.row.clipIndex ? it.row.time : 0;
       switchClip(it,clip.index,phase);
       // The saved row retains the actor's chosen clip, play state and free position.
@@ -1021,6 +1094,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       if (![x,z,yaw,elapsed].every(Number.isFinite) || elapsed<0) throw Error('步行位置或时间无效。');
       const pose={x,z,yaw:((yaw%360)+360)%360};
       it.actor.sample(it.walking.phase+elapsed, it.walking.kind==='wander' ? step : null);
+      fittingPanel?.tick?.();
       it.walking.pose=pose;
       it.walking.time=it.walking.phase+elapsed;
       place(it,{...it.row,...pose});
@@ -1050,12 +1124,13 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       const it=live.get(id);
       if (!it) return false;
       if (seatId!==null && liveHasSeat(seatId,id) && !canShareSeat?.(seatId,id)) throw Error('该席位已有演员。');
-      if (it.row.seatId===seatId) return true;
+      if (it.row.seatId===seatId) {followAppearance(it);return true;}
       // The free clock and its play preference stay on the actor even across a save/reload.
       if (seatId===null && !it.walking) refreshMotion(it);
       it.waiting=null;
       it.row.seatId=seatId;
       it.world.visible=seatId===null;
+      followAppearance(it);
       controls();draw();scene.queueRender();
       if (seatId===null) requestTick();
       onNavigationChange?.();
@@ -1066,7 +1141,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       if (!it || !def) return null;
       return {id:def.id,name:def.name,summary:def.summary,sourceName:def.sourceName,url:def.url??null,library:Boolean(def.library),sessionFile:def.sessionFile??null};
     },
-    choices:()=>[...live.values()].map((it,index)=>({id:it.row.id,name:(index+1)+' · '+it.actor.name,seatId:it.row.seatId})),
+    choices:()=>[...live.values()].map((it,index)=>({id:it.row.id,name:(index+1)+' · '+it.actor.name+(fittingPanel?.suffix(String(it.row.id),String(it.row.model||'').replace(/^r11:/,''))||''),seatId:it.row.seatId})),
     deselect(){if(selected!==null){selected=null;controls();}},
     current:()=>live.has(selected) ? visibleRow(live.get(selected)) : undefined,
     rows:()=>[...live.values()].filter(it=>it.row.seatId===null).map(it=>({...visibleRow(it)})),
@@ -1110,7 +1185,12 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
         }
       }
     },
+    // Called after the furniture and the free actors have both sampled this frame.
+    fitting:fittingPanel,
+    syncAppearance:()=>fittingPanel?.tick(),
+    hasAppearance:()=>Boolean(fittingPanel?.hasChanges()),
     inspect:()=>[...live.values()].map(it=>({...visibleRow(it),seatId:it.row.seatId??null,
+      outfit:fittingPanel?.inspect(String(it.row.id),appearanceTarget(it)?.root)??null,
       walking:it.walking ? {kind:it.walking.kind,clipIndex:it.walking.clip.index,time:it.walking.time} : null,
       waiting:it.waiting ? {clipIndex:it.waiting.clip?.index ?? null,time:it.waiting.time} : null,
       details:visibleActor(it).inspect()})),
