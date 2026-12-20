@@ -4,6 +4,24 @@
 
 **最新版本 v0.4.0** · [安装、试穿和已知限制](docs/0.4.0.zh-CN.md) · [已发布版本](https://github.com/qihanqihan-gif/ba-3d-studio/releases) · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
 
+![在动作室让夏（乐团）试穿优香的服装，再互换头身、走动并恢复原套](docs/images/v040/fitting.gif)
+
+**从换身试穿开始。** 选角时勾选「只看可试穿」，打开「换身试穿」挑一套服装。点「互换头身」看另一种搭配，再点「应用到本场」。上图演示了两个方向，最后恢复原套。
+
+| 移动、旋转、缩放 | 在咖啡厅自由摆家具 |
+| :--- | :--- |
+| [![使用三色手柄移动、旋转和缩放选中的演员](docs/images/v040/transform.gif)](docs/images/v040/transform.gif) | [![从家具图鉴选中格斗游戏机，再沿两个方向拖到合适位置](docs/images/v040/furniture.gif)](docs/images/v040/furniture.gif) |
+| 选中演员，切换三色手柄，单独调整位置、朝向和大小。 | 打开「家具与演出」，选一台游戏机，拖动手柄摆到演员身边。 |
+
+| 换演员，保留布景 | 换头后的走路特写 |
+| :--- | :--- |
+| [![在同一间咖啡厅将爱理换成优香，再给优香试穿](docs/images/v040/cast.gif)](docs/images/v040/cast.gif) | [![优香的头部搭配夏（乐团）的服装走路](docs/images/v040/after.gif)](docs/images/v040/after.gif) |
+| 在「对象与动作」中点「更换此角色」，再给新演员试穿。 | 优香的头部搭配夏（乐团）的服装。可以保存 PNG 或录制短片留住画面。 |
+
+演示使用另装的本地素材。源码包自带两只公仔和示例房间。换身仅在本场生效，不写入存档或动画 GLB。
+
+![BA 3D Studio v0.4.0 宣传图，夏（乐团）原装与优香换头效果并排对照](docs/images/v040/cover.png)
+
 BA 3D Studio is a local 3D animation workbench for motion retargeting, café layouts and multi-object staging. [English quick start](#english-quick-start) · [Windows 快速上手](docs/quickstart.zh-CN.md)
 
 第一次打开可以在动作室选择杏橙和薄荷公仔，给一个公仔换上另一个的动作。已有素材的用户请从「素材库 → 读取本地目录」选中原素材根目录，再点「刷新素材库」。
