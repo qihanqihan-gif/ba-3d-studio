@@ -129,7 +129,7 @@ export function suggest(head,body){
  }
  const mean=ringError.reduce((total,d)=>total+d.y,0)/ringError.length
  const chin=(head.chin-body.chin)*1000
- if(Math.abs(chin-mean)>6||ringError.some(d=>d.length()>16))return {offset:0,reason:'上下接缝差异较大，请手调'}
+ if(Math.abs(chin-mean)>6||ringError.some(d=>d.length()>16))return {offset:0,uncertain:'上下接缝差异较大，请手调',mean,chin}
  const target=-(.55*mean+.45*chin)/body.axisY
  const offset=Math.abs(target)<1.5?0:Math.min(6,Math.max(-6,Math.round(target*.8)))
  return {offset,mean,chin}
@@ -145,7 +145,7 @@ export function headMatrix(left,right,scale,dy){
  return matrix
 }
 export function assembly(head,body){
- const group=new T.Group(),face=head.top.clone(),torso=body.base.clone()
+ let fixed=null;const group=new T.Group(),face=head.top.clone(),torso=body.base.clone()
  group.add(torso,face)
  const vertices=new Map()
  // Originals, the unadjusted comparison and input GLBs must remain immutable.
@@ -209,7 +209,7 @@ export function assembly(head,body){
     else{
      // Favor preserving the face. If one side would fold, vary the split
      // of displacement, not the offset or shape of the entire character.
-     for(const weight of [.25,.5,0,.75,1]){
+     for(const weight of (fixed===null?[.25,.5,0,.75,1]:[fixed])){
       from.forEach((p,i)=>{
        const goal=p.clone().lerp(to[i],weight)
        write(a[i],goal.clone().applyMatrix4(inv));write(b[i],goal)
@@ -282,7 +282,7 @@ export function assembly(head,body){
   }
   return {joined,before,after,reason,ratio,count}
  }
- return {group,face,close}
+ return {group,face,close,setFixed:f=>{if(f!==null&&!(Number.isFinite(f)&&f>=0&&f<=1))throw Error('ratio');fixed=f}}
 }
 
 // Omit normal recomputation only for the non-rendered slider probes.

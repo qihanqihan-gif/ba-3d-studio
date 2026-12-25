@@ -4,7 +4,7 @@ from pathlib import Path
 import runpy
 
 ROOT = Path(__file__).resolve().parent.parent
-USER_ROOT = ROOT / "user"
+USER_ROOT = Path(os.environ["STUDIO_STATE"]) if "STUDIO_STATE" in os.environ else ROOT / "user"
 ASSET_FOLDERS = {
     "role": ("角色", "characters"),
     "furniture": ("家具", "furniture"),
@@ -47,7 +47,7 @@ def user_root():
 
 
 def save_root():
-    return existing_or_default(ROOT, "存档", "saves", Path.is_dir)
+    return USER_ROOT / "saves" if os.environ.get("STUDIO_STATE") else existing_or_default(ROOT, "存档", "saves", Path.is_dir)
 
 
 def asset_category(kind):

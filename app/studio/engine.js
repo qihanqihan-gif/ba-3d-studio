@@ -1756,7 +1756,7 @@ export class MotionPlayer {
     return true;
   }
 
-  async set(target, donor, clip, {playing = true, time = 0, onStage, onModelProgress, extremeBorrow = false, jointOrderBorrow = false, jointOrderBorrowMode = 'mimic', jointOrderBorrowStrength = 1, rootPosition = clip?.rootPosition ??
+  async set(target, donor, clip, {handoff65 = null, playing = true, time = 0, onStage, onModelProgress, extremeBorrow = false, jointOrderBorrow = false, jointOrderBorrowMode = 'mimic', jointOrderBorrowStrength = 1, rootPosition = clip?.rootPosition ??
     (['cafe','jointVictory'].includes(clip?.kind) ? 'source' : 'anatomical')} = {}) {
     if (!target) throw new Error('set() 缺少 target');
     const specialPair = Boolean(clip && donor && !sameDescriptor(donor,target) &&
@@ -1818,7 +1818,11 @@ export class MotionPlayer {
           mode = 'native';
         } else {
           onStage?.('donor');
-          pendingDonor = await this._loadDonor(donor, loading.signal, onModelProgress);
+          const staged=handoff65?.native
+          if(staged && !staged.reused && sameDescriptor(handoff65.descriptor, donor) &&
+             staged.viewer.isConnected && !handoff65.control.signal.aborted){
+            pendingDonor=staged;handoff65.native=null
+          }else pendingDonor = await this._loadDonor(donor, loading.signal, onModelProgress);
           loading.signal.throwIfAborted();
           onStage?.('binding');
           const sourceScene = pendingDonor.scene;
@@ -1894,6 +1898,7 @@ export class MotionPlayer {
         target:destination.scene, donor:source.scene, mode:experimental ? 'static' : mode,
         clip:ordinal ? null : info?.clip, pairs:mapping.pairs,
       });
+      if(handoff65)session.props.hold65(true)
       session.walkGrounding = standard ? shieldWalkGrounding(session) : null;
       if (standard && session.clip === 'Cafe_Walk') {
         session.walkSkirt = await prepareWalkSkirt(session, loading.signal);
@@ -2159,6 +2164,7 @@ export class MotionPlayer {
     const delta = session.previous ? (now - session.previous) / 1000 : 0;
     session.previous = now;
     const time = session.time + Math.max(0,delta);
+    if(this.ended62?.(session,time))return;
     this._pose(time, session.auxiliaryTime + Math.max(0,delta));
     // A suspended tab can skip many loops. Don't replay a backlog of cues.
     if (session.events) {

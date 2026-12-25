@@ -1,4 +1,5 @@
 import {characterBounds} from './engine.js';
+import {readActors,resolveActor} from './room-actor-state.js';
 
 const el=id=>document.getElementById(id);
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
@@ -384,7 +385,7 @@ export function createSceneFraming({stage,scene,cast,items,frameRoom,cameraPose,
 }
 
 // All scene reads and camera writes run in the tab which the player connected.
-export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCamera,applyTransform,rehearsal,cast,items,kinds,roomSpec,selection,pick,clock,ready,getCameraBounds}){
+export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCamera,applyTransform,rehearsal,cast,items,kinds,seatTime,seatRoles,roomSpec,selection,pick,clock,ready,getCameraBounds}){
   const button=el('scene-connect'),status=el('scene-status');
   let connection=null;
   const cameraPose=()=>{
@@ -456,16 +457,9 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
     }
     return result;
   }
+  const actorState=id=>readActors({cast,items,kinds,seatTime,seatRoles},id);
   function inspect(){
-    const actors=cast.choices().map(({id,seatId})=>{
-      const row=cast.row(id),seat=items.get(seatId);
-      const anchor=seat?.row??row,performance=seat?.group?.inspect();
-      return {id,name:cast.actorName(id),model:row.model,seatId,anchor:seat?'item':'actor',
-        x:anchor.x,y:anchor.y??0,z:anchor.z,pitch:anchor.pitch??0,yaw:anchor.yaw,roll:anchor.roll??0,
-        scale:anchor.scale??1,sx:anchor.sx??1,sy:anchor.sy??1,sz:anchor.sz??1,personalScale:row.scale??1,
-        motion:performance?{itemId:seatId,source:performance.donor,segment:performance.segment,
-          time:performance.localTime}:cast.playback(id)};
-    });
+    const actors=actorState();
     return {session:connection.session,workspace:connection.workspace,roomSpec:roomSpec(),selected:selection(),actors,
       items:[...items.values()].map(({row})=>({...row,scale:row.scale??1,name:kinds.get(row.kind)?.name})),
       camera:cameraPose(),...clock()};
@@ -486,6 +480,9 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
   async function execute({tool,arguments:args,expiresAt},active){
     if(Date.now()>=expiresAt)throw Error('镜头请求已过期');
     if(tool==='inspect_scene')return inspect();
+    if(tool==='resolve_actor'){
+      return {session:active.session,...resolveActor(actorState(),args,ready()),...clock()};
+    }
     if(tool==='inspect_instance'){
       // Read-only on purpose: runs before the visibility guard so an operator can
       // ask what an instance really contains even while the tab is in the background.
@@ -523,8 +520,8 @@ export function installSceneControl({stage,scene,frameRoom,readCamera,restoreCam
         const base=root?inspectObject(root)
           :{meshes:null,skinnedMeshes:null,materialCount:null,size:null,
             note:'该演员当前没有可见模型根；其余字段照常返回。'};
-        return {session:active.session,kind,id,...base,
-          name:typeof cast.actorName==='function'?cast.actorName(id):null,
+        const {name,model,ordinal,displayName,appearance,seatId,driver}=actorState(id)[0];
+        return {session:active.session,kind,id,...base,name,model,ordinal,displayName,appearance,seatId,driver,
           playback:typeof cast.playback==='function'?cast.playback(id):null,
           performance:typeof cast.performance==='function'?cast.performance(id):null,
           footprint:typeof cast.actorFootprint==='function'?cast.actorFootprint(id):null,

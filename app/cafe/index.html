@@ -86,7 +86,9 @@
 <div hidden><select id="cast-model" tabindex="-1" aria-hidden="true" disabled></select><button id="cast-add" disabled>添加演员</button></div>
 <button id="tools-random" hidden disabled>随机添加一人</button>
 <details><summary>演员数量设置</summary><label for="cast-limit">手动添加的演员上限</label><select id="cast-limit"><option value="2">2 位</option><option value="4" selected>4 位</option><option value="8">8 位</option><option value="0">不限</option></select><p class="hint" id="cast-limit-hint">只影响新添加的演员。已有布局照常恢复。</p></details>
-<details><summary>临时导入（本场）</summary><label class="model-file">选择 GLB<input type="file" id="cast-file" accept=".glb" disabled></label>
+<details><summary>临时导入（本场）</summary>
+<p class="hint" id="cast-storage-hint">布局只记模型引用。咖啡厅会尝试在当前浏览器缓存 GLB。换浏览器、换地址或清除网站数据后，可能要重新关联原文件。</p>
+<label class="model-file">选择 GLB<input type="file" id="cast-file" accept=".glb" aria-describedby="cast-storage-hint" disabled></label>
 <div id="import-report" class="hint" role="status" hidden></div><details id="import-details" hidden><summary>骨架与原片索引</summary><p id="import-chains" class="hint"></p><ul id="import-clips"></ul></details>
 <div id="missing-models" hidden><label for="cast-missing">待找回的模型</label><select id="cast-missing"></select><label>重新关联原文件<input type="file" id="cast-relink" accept=".glb" disabled></label></div>
 <a href="/model-import-guide.md" download="人形模型骨骼与导入指南.md">模型作者指南</a></details>

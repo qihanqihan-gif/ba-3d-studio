@@ -11,7 +11,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 PACKAGE_ROOT = runpy.run_path(str(Path(__file__).with_name("paths.py")))["ROOT"]
-USER_DIR = PACKAGE_ROOT / "user"
+USER_DIR = Path(os.environ["STUDIO_STATE"]) if "STUDIO_STATE" in os.environ else PACKAGE_ROOT / "user"
 SOURCES_FILE = USER_DIR / "asset-sources.json"
 INDEX_FILE = USER_DIR / "asset-index.json"
 
@@ -129,6 +129,8 @@ def roots():
     mount = readonly_library66()
     if mount is not None:
         choices.append(mount)
+    if os.environ.get("BA_TRIAL_176"):
+        choices.append(Path(os.environ["BA_TRIAL_176"]))
     root = settings()["root"]
     if root:
         choices.append(Path(root))
@@ -148,7 +150,7 @@ def readonly_library66():
     file = role_index_path(root)
     try:
         if (root.is_absolute() and file.resolve() == file and file.stat().st_size < 8*1024**2
-                and hashlib.sha256(file.read_bytes()).hexdigest() == "50b5a48344e25c8675e9ed040063bdfcc88b896c89d54157a7495e978fb205e2"):
+                and hashlib.sha256(file.read_bytes()).hexdigest() == "d9ca264d351a87da125ad740e81f58618b17fb2971d7bc570d08fa02fa3b7ce2"):
             return root
     except (OSError, RuntimeError):
         pass

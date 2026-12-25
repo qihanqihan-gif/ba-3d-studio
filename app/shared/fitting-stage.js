@@ -45,10 +45,13 @@ export function createFittingPanel({host,scene,current,openPreview,mobileAnchor,
  const open=openPreview||makeDialog(),live=new Map(),slots=new Set()
  const entry=element('button','fit-open','换身试穿'),badge=element('span',''),back=element('button','fit-back','恢复原套')
  const detail=element('div','fit-detail'),description=element('span',''),note=element('small','fit-result')
+ const scope=element('small','fit-scope',scene==='动作室'
+  ?'本场支持：换身 · 实验肤色 · 看脸和领口（仅本场生效，不写入存档或 GLB）'
+  :'本场支持：换身 · 定格领口微调（仅本场生效，不写入存档或 GLB）')
  if(studio){entry.id='open-fitting';badge.id='fitting-count'}
  entry.setAttribute('aria-haspopup','dialog')
  entry.append(badge);detail.append(description,back);host.classList.add('fit-panel')
- host.replaceChildren(entry,detail,note)
+ host.replaceChildren(entry,scope,detail,note)
  let catalog=null,context=null,error='',previousKey=null
  const ready=availableSamples().then(rows=>{catalog=new Map(rows.map(m=>[m.id,m]));refresh()})
   .catch(()=>{error='读取试穿清单失败，请刷新后重试';refresh()})
@@ -143,9 +146,15 @@ export function createFittingPanel({host,scene,current,openPreview,mobileAnchor,
   detail.hidden=!skin
   // The collapsed stage has one status and one undo, shared with its inspector.
   if(quickDetail){
-   const destination=skin&&compactTools.matches&&document.body.dataset.tools!=='open'?quickDetail:host
+   const compact=compactTools.matches&&document.body.dataset.tools!=='open'
+   const destination=skin&&compact?quickDetail:host
    if(detail.parentNode!==destination)destination.append(detail,note)
-  }
+   const scopeDest=compact&&actor?quickDetail:host
+   if(scope.parentNode!==scopeDest){
+    if(scopeDest===quickDetail)quickDetail.append(scope)
+    else host.insertBefore(scope,entry.nextSibling)
+   }
+  }else if(scope.parentNode!==host)host.insertBefore(scope,entry.nextSibling)
   if(skin){
    const {head,body}=skin.pick
    const who=mobileAnchor&&small.matches&&actor.ordinal?actor.ordinal+' · '+actor.label+' · ':''
@@ -208,6 +217,7 @@ export function createFittingPanel({host,scene,current,openPreview,mobileAnchor,
   if(!valid()||own.applying)throw Error('选中演员已变化，请重新打开试穿')
   if(!catalog.has(head)||!catalog.has(body)||!Number.isInteger(dy)||Math.abs(dy)>10||typeof halo!=='boolean')throw Error('请检查造型和微调值')
   const pick={head,body,dy,halo}
+  if(studio&&window.directApply62?.(actor,pick)){own.dialog.close();return}
   let next=null
   own.applying=true
   try{
@@ -226,9 +236,22 @@ export function createFittingPanel({host,scene,current,openPreview,mobileAnchor,
  }
  refresh()
  window.addEventListener('pagehide',e=>{if(!e.persisted){context?.controller.abort();for(const k of live.keys())remove(k)}})
- return {suffix,headSource:key=>live.get(key)?.pick.head,refresh,tick,drop,rebind,bindSlot,hasChanges:()=>live.size>0,
+ const attached=(skin,root)=>!!root&&root===skin.root&&root.children.some(n=>n.userData?.sessionAppearance)
+ return {adopt(key,skin){
+   remove(key)
+   if(skin){skin.mount();live.set(key,skin)}
+   error='';refresh();changed()
+  },suffix,headSource:key=>live.get(key)?.pick.head,refresh,tick,drop,rebind,bindSlot,hasChanges:()=>live.size>0,
+  // Read the applied instance only. A preview in the dialog does not count.
+  appearance({key,id,label,root}){
+   const skin=live.get(key)
+   if(!skin)return {state:'original',head:{id,label},body:{id,label}}
+   if(!attached(skin,root))return null
+   const part=id=>({id,label:catalog?.get(id)?.label??null})
+   return {state:'fitted',head:part(skin.pick.head),body:part(skin.pick.body),issue:skin.issue||null}
+  },
   inspect(key,root){
    const skin=live.get(key)
-   return skin?{...skin.pick,alignment:skin.alignment(),attached:!!root&&root===skin.root&&root.children.some(n=>n.userData?.sessionAppearance),issue:skin.issue||''}:null
+   return skin?{...skin.pick,alignment:skin.alignment(),attached:attached(skin,root),issue:skin.issue||''}:null
   }}
 }

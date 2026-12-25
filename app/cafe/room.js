@@ -616,9 +616,10 @@ async function occupy(it,id,assertActive){
   await install({...it.row,occupant:id,seatTime:it.row.seatTime??0},false,model,autoSeat?.phase!=='walking',assertActive);
   cast.setSeat(id,it.row.id);
 }
+const seatRoles=definition=>definition?.racing?racingRoles:definition?.pairedRoles;
 async function assignGroupSeats(it,selection,restore=false,beforeCommit=null){
   const definition=it && kinds.get(it.row.kind);
-  const roles=definition?.racing?racingRoles:definition?.pairedRoles;
+  const roles=seatRoles(definition);
   if(!roles)throw Error('请选择房内多人互动家具。');
   const field=definition.racing?'racingSeats':'groupSeats';
   const seats=Object.fromEntries(Object.entries(selection).filter(([,id])=>id));
@@ -1724,9 +1725,19 @@ async function main(){
   const draftKey='r12-enlarged-layout', draft=sessionStorage.getItem(draftKey);
   const layoutParams=new URLSearchParams(location.search);
   const layoutName=layoutParams.get('layout')??'';
+  const garden71=!layoutName && layoutParams.get('demo')==='garden'
   const demoCafe=!layoutName && layoutParams.get('demo')==='cafe';
   const layoutEndpoint=layoutName?'/api/r12-layouts/'+encodeURIComponent(layoutName):'/api/r12-layout';
   const readLayout=async()=>{
+    if(garden71){
+      const actors=['0358','0359'].map((id,i)=>({id:'garden-'+id,model:'r11:ch'+id+'-cafe176',x:i?2:-2,z:1,yaw:0,
+        scale:1,y:0,clipIndex:null,time:0,playing:true,seatId:null}))
+      const furniture={id:'garden-table',kind:'native-group-minigarden',actor:null,x:0,y:0,z:-1.8,yaw:0,scale:1,
+        groupSeats:{seat1:actors[0].id,seat2:actors[1].id},seatTime:0,seatPaused:false}
+      const camera={x:0,y:.7,z:-1.8,theta:.45,phi:1.13,radius:5,fov:31}
+      return {saved:{version:12,roomSpec:'display-20x20',items:[furniture],actors,camera,wanderActors:[]},
+        recovering:false,tag:null,draftNeedsCopy:true,imported:true}
+    }
     if(draft){
       const stored=JSON.parse(draft);
       return {saved:stored.layout??stored, recovering:false, tag:stored.tag??null, draftNeedsCopy:!stored.layout||stored.exportOnly===true,imported:stored.imported===true};
@@ -1752,6 +1763,7 @@ async function main(){
   }
   const activeLayoutName=el('active-layout-name');
   activeLayoutName.textContent=demoCafe?'演示 · 咖啡厅热闹全景':layoutName||'默认咖啡厅';
+  if(garden71)activeLayoutName.textContent='日服 1.76 · 迷你花园（双人预览）'
   activeLayoutName.hidden=false;
   if(recovering)offerLayoutCopy('这份存档暂时读不出来，已打开空房。可从「存档」切换，或导出当前房间的 JSON 副本。');
   if(draftNeedsCopy)offerLayoutCopy(imported?'当前是布局预览，可以导出 JSON 副本。':'这份扩建草稿可以导出布局副本。');
@@ -2770,7 +2782,7 @@ async function main(){
     try{
       const {installSceneControl}=await import('./room-scene-control.js');
       const control=installSceneControl({stage,scene,frameRoom:frame,readCamera:cameraPose,applyTransform,rehearsal,
-        restoreCamera,cast,items,kinds,pick,roomSpec:()=>roomSpec,
+        restoreCamera,cast,items,kinds,pick,seatTime,seatRoles,roomSpec:()=>roomSpec,
         getCameraBounds:()=>camera.cameraBounds(config,limited()),
         selection:()=>cast.current()?{kind:'actor',id:cast.current().id}:selected?{kind:'item',id:selected}:null,
         clock:()=>({time:clock,scenePaused:!playing}),ready:()=>!busy&&!motionBusy});

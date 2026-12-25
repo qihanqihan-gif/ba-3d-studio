@@ -35,14 +35,14 @@
       "archive": "01-characters.rar",
       "bytes": 1071107355,
       "sha256": "bd8422152d010b90818a6d4d76fd1d1320fd61375dadb5311f790d30b526f5df",
-      "description": "学生、NPC、敌方和其他造型。基础目录共 384 个，含原有动作。",
+      "description": "学生、NPC、敌方和其他造型。基础目录共 386 个，含原有动作。",
       "requiresBase": false,
       "url": "https://huggingface.co/datasets/qihanqihan/ba-3d-studio-assets/blob/main/packs/01-characters.rar",
       "folders": [
         "角色库"
       ],
-      "expected": 384,
-      "catalogSha256": "50b5a48344e25c8675e9ed040063bdfcc88b896c89d54157a7495e978fb205e2"
+      "expected": 386,
+      "catalogSha256": "d9ca264d351a87da125ad740e81f58618b17fb2971d7bc570d08fa02fa3b7ce2"
     },
     {
       "packId": "cafe",

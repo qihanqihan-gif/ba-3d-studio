@@ -1,13 +1,33 @@
 {
   "kind": "cafe",
-  "contractVersion": 7,
+  "contractVersion": 8,
   "tools": [
     {
       "name": "inspect_scene",
-      "description": "Read this workspace's kind, contract version and available commands, selected instance, actors, furniture, camera, camera diagnostics (actual FOV, focus range and signed limit distances), and clock.",
+      "description": "Read workspace, selection, actors, furniture, camera and clock. Each actor has a current UI ordinal and displayName, full instance id, model, appearance (original, fitted or unknown) and driver. Use driver for the current clip and local pause, plus scenePaused for the room. A seatId identifies furniture, driver.role identifies a seat. Ordinals can change and a replacement can reuse the same id.",
       "inputSchema": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "resolve_actor",
+      "description": "Read-only lookup in the current cast. Combine exact filters. head and body match a current part id or full label. role matches driver.role, for example seat1 or occupant. Only unique returns an actorId. Never guesses or changes selection. Recheck by actorId and model plus relevant filters before acting. A stale result means the instance is gone or no longer matches.",
+      "inputSchema": {
+        "type": "object",
+        "minProperties": 1,
+        "properties": {
+          "actorId": {"type": "string", "minLength": 1},
+          "model": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1},
+          "ordinal": {"type": "integer", "minimum": 1},
+          "appearance": {"type": "string", "enum": ["original", "fitted"]},
+          "head": {"type": "string", "minLength": 1},
+          "body": {"type": "string", "minLength": 1},
+          "seatId": {"type": "string", "minLength": 1},
+          "role": {"type": "string", "minLength": 1}
+        },
         "additionalProperties": false
       }
     },
@@ -387,7 +407,7 @@
     },
     {
       "name": "inspect_instance",
-      "description": "Read-only structural truth about one instance: mesh count, skinned mesh count, bone count, triangle count, world axis-aligned bounding-box size, material count, a list of materials carrying no texture at all, a list of near-white untextured materials, and the current playback state. Never modifies the scene.",
+      "description": "Read-only geometry and material inspection. Actors include the same displayName, ordinal, model, appearance, seatId and driver as inspect_scene. playback is the personal track and can be inactive while seated. Read driver and scenePaused for the current action. Furniture includes its seat map and original seatTime anchor.",
       "inputSchema": {
         "type": "object",
         "properties": {

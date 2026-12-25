@@ -159,7 +159,7 @@ def handle(handler,route):
         handler.cafe_json(404,{"error":"无此预览图"})
         return True
     if route=="/api/jp42":
-        handler.cafe_json(200,dict(label="0.4.0",actors=len(entries),clips=sum(len(x["jp42"]["clips"]) for x in entries.values()),
+        handler.cafe_json(200,dict(label="0.4.1-rc.1",actors=len(entries),clips=sum(len(x["jp42"]["clips"]) for x in entries.values()),
             groups=list(dict.fromkeys(x["jp42"]["group"]for x in entries.values())),errors=errors,module=status66()))
         return True
     if not (route.startswith(("/models/jp42_","/stage-models/jp42_","/api/studio-actor/jp42_","/api/r12-motion/jp42_"))

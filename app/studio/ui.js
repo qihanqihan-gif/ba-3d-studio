@@ -36,7 +36,7 @@ const range = byId("time");
 const gallery = setupGallery(targetMenu,donorMenu,id=>studioFitting?.suffix(id,id)||"");
 const kinds = {cafe:"家具动作", jointVictory:"联合胜利"};
 const studioParams = new URLSearchParams(location.search);
-const emptyStudio = studioParams.get("empty") === "1";
+const emptyStudio = studioParams.get("empty") === "1"; let flow62=null;
 const studioDemo = new Map([
   ["ensemble",{actor:"g85SWqBPjk8NzICm",donor:"g85SWqBPjk8NzICm",group:"1"}],
   ["export",{actor:"Aj5e1umXFG0vrkh1",donor:"nnQ2BY2S7F1TDCu3"}],
@@ -57,8 +57,8 @@ const recentOwnMotion = new Map();
 const rejectedStudioActors = new Set();
 const alternateOutfitActors = new Set();
 const resumeKey = "ani002-r2659-resume-"+(studioParams.get("jp42")||studioParams.get("demo")||"local");
-function readResume() { if (studioDemo) return {}; try { return JSON.parse(sessionStorage.getItem(resumeKey) || "null") || {}; } catch { return {}; } }
-function saveResume(extra = {}) {
+function readResume() { if (studioDemo || emptyStudio) return {}; try { return JSON.parse(sessionStorage.getItem(resumeKey) || "null") || {}; } catch { return {}; } }
+function saveResume(extra = {}) { if(emptyStudio)return;
   if (studioDemo) return;
   try {
     const next = {...readResume(), ...extra, updatedAt:Date.now()};
@@ -253,7 +253,8 @@ function message(text, loading = false) {
   clearTimeout(noticeTimer);
   // Hidden on the parent only. The transport still sees an in-flight load.
   box.hidden = !text || loading;
-  if (text && loading) noticeTimer=setTimeout(()=>{box.hidden=false;},slowLoadMs);
+  if (flow62?.visible() && (loading || text?.endsWith("…"))) box.hidden=true;
+  if (text && loading && !flow62?.visible()) noticeTimer=setTimeout(()=>{box.hidden=false;},slowLoadMs);
   modelLoading.hidden = !loading;
   loadBar.removeAttribute("value");
   loadNumber.textContent = "";
@@ -824,7 +825,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
   }
   player.pause();
   transport();
-  if (!ensemble?.hasGroups()) stage.style.visibility = "hidden";
+  if (!ensemble?.hasGroups() && !flow62?.visible()) stage.style.visibility = "hidden";
   byId("actorTitle").textContent = title(target);
   const motionName = clip && [...new Set([clipTitle(clip), motionClipSourceName(clip), motionClipIndex(clip)])]
     .filter(Boolean).join(" · ");
@@ -872,6 +873,8 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
       loadBar.value = percent;
       loadNumber.textContent = "综合进度 " + percent + "%";
     };
+    const flight62=flow62?.begin(actor,motionSource,clip,options,()=>epoch===request)
+    if(flight62){options.playing=false;options.time=0;keepCamera=flight62.keep;options.handoff65=flight62}
     await player.set(actor, motionSource, clip, options);
     if (request !== epoch) return;
     if (alternateOutfitActors.has(target.id)) player.setAlternateOutfit(true);
@@ -908,6 +911,11 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     framedModel=state.loadedModel.uuid;
     framedClipKey=clipKey;
     framedOffsetActor=Boolean(geometry?.offsetActor);
+    if(flight62){
+      await flow62.finish(flight62)
+      if(request!==epoch)return
+      if(flight62.play&&player.session?.duration)player.play()
+    }
     active = true;
     studioFitting?.refresh();
     if (target?.jp42 && window.parent!==window && document.referrer) {
@@ -985,6 +993,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     if (!state.experimental) emitStudioVoiceIfReady(state);
   } catch (error) {
     if (request !== epoch) return;
+    flow62?.failed(error);
     // Only undo an incompatible inherited donor on target change. Never weaken the rig check.
     if (allowRestore && error.code==='RIG_INCOMPATIBLE') {
       if (inheritedMotion && target?.id !== donor?.id && target?.clips?.some(c=>c.ready)) {
@@ -1028,7 +1037,7 @@ function waitingForActor() {
   }
   byId("motionTitle").textContent = "选择出镜角色";
   byId("binding").textContent = "空场就绪";
-  message(actors.some(a=>a.ready) ? "选一位出镜角色，或点击「随机选一人」。"
+  message(actors.some(a=>a.ready) ? "请从顶部「出镜角色」选择一位演员。"
     : "角色库暂无可选模型。加入 GLB 后刷新角色库。");
   drawClips();
 }
@@ -1048,13 +1057,14 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
   ensemble?.controlSolo();
   const request = ++epoch;
   const resume = () => selectStudio(targetId,donorId,preference,{previousClip,random,inheritedMotion});
+  flow62?.enterSelect(targetId,donorId,previousClip);
   checkingStudioActor = true;
   clearPropPicker();
   if (active && lastPlayable) lastPlayable.playback = playbackState();
   if (outfitToggle) outfitToggle.parentElement.hidden = true;
   if (equipmentToggle) equipmentToggle.parentElement.hidden = true;
   retryActor.hidden = true;
-  if (!ensemble?.hasGroups()) stage.style.visibility = "hidden";
+  if (!ensemble?.hasGroups() && !flow62?.visible()) stage.style.visibility = "hidden";
   byId("camera").disabled = true;
   byId("frame-options").hidden = true;
   active = false;
@@ -1097,6 +1107,11 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
     fillSelectors(target.id,donor.id);
     const savedClip = readResume().clip && donor.clips.find(c => keyOf(c) === readResume().clip);
     clip = selectPreferred(donor.clips.filter(c => c.ready), previousClip || savedClip);
+    if(previousClip?.take62)clip=donor.clips.find(c=>c.ready&&c.name===previousClip.name&&c.kind==='embedded'&&!c.fieldExtra)||clip;
+    else if(!previousClip&&flow62?.visible()&&lastPlayable?.target.id===target.id){
+      const old=lastPlayable.clip
+      clip=donor.clips.find(c=>c.ready&&c.name===old?.name&&c.kind==='embedded'&&!c.fieldExtra)||clip
+    }
     drawClips();
     checkingStudioActor = false;
     await perform(preference,true,{inheritedMotion});
@@ -1268,6 +1283,16 @@ donorMenu.addEventListener("change", () => {
     const id = donorMenu.value;
     if (targetMenu.value && id && (!active || id !== donor?.id)) {
       byId("query").value = "";
+      // While the replacement is staged the live menus still describe the old session.
+      if(active && flow62?.visible() && targetMenu.value===target?.id){
+        donorMenu.value=donor.id;
+        if(flow62.tryDonor(target,id,playing)){
+          gallery.refresh();
+          renderIdentities();
+          return;
+        }
+        donorMenu.value=id;
+      }
       selectStudio(targetMenu.value,id,{playing,time:0});
     }
     return;
@@ -1289,6 +1314,10 @@ byId("clips").addEventListener("click", event => {
   if (scene) { scenes.open(scene); return; }
   if (!selected.ready) return;
   ensemble?.controlSolo();
+  if(flow62?.tryClip(target, donor, selected)){
+    if(motionPicker.open)motionPicker.close()
+    return
+  }
   clip = selected;
   if (motionPicker.open) motionPicker.close();
   const filterChanged = Boolean(byId("query").value);
@@ -1675,3 +1704,11 @@ if (emptyStudio) {
   }
 } else await refresh();
 setInterval(transport, 125);
+const {setup}=await import('/studio62.js')
+flow62=setup({
+ player,stage,panel:studioFitting,transport,renderIdentities,detail:studioActor,
+ state:()=>({active,donor,target,clip,epoch,actors,busy:checkingStudioActor||exporting||ensemble?.controlled()||ensemble?.hasGroups()}),
+ select:(a,d,name,play=true)=>selectStudio(a,d,{playing:play,time:0},{previousClip:{name,take62:true}}),
+ replay:()=>perform({playing:player.session?.playing??true,time:0})
+})
+await flow62.start()

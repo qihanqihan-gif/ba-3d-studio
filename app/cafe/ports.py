@@ -69,7 +69,7 @@ def open_instance(handler, preferred, identity, host="127.0.0.1"):
     if preferred == 0:
         server = LocalServer((host, 0), handler)
         return server, server.server_port
-    settings = Path(__file__).resolve().parents[2]/"本地数据"/"端口"
+    settings = Path(os.environ.get("STUDIO_STATE") or Path(__file__).resolve().parents[2]/"本地数据")/"端口"
     memo = settings / f"{identity['instance'][:32]}-{preferred}.txt"
     try:
         last = int(memo.read_text(encoding="ascii"))

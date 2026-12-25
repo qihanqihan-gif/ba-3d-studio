@@ -141,12 +141,13 @@ async function sample(g,m,split=true,geometryOnly=false){
   const ownMouth=()=>mouth.select(activePlate(mouths))
   ownMouth()
   return {m,top,base,strip,mouth,ownMouth,anchor:head.matrixWorld.clone(),neck:gpos(neck),
-   update(section){
+   update(section,probe=null){
     g.scene.updateMatrixWorld(true)
     this.anchor.copy(head.matrixWorld)
     neck.getWorldPosition(this.neck)
-    if(section!=='head')for(const mesh of base.children)mesh.resample()
-    if(section!=='body')for(const mesh of top.children)mesh.resample()
+    const hit=mesh=>!probe||probe.has(mesh.geometry.attributes.position.array)
+    if(section!=='head')for(const mesh of base.children)if(hit(mesh))mesh.resample()
+    if(section!=='body')for(const mesh of top.children)if(hit(mesh))mesh.resample()
    }}
 
 }

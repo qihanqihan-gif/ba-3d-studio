@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>BA 3D Studio · 素材工作台 · 0.4.0</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/asset-launcher.css">
+<title>BA 3D Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/asset-launcher.css">
 <style>
 *{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#f1f3ef;color:#203c3a;font:14px/1.4 "Microsoft YaHei UI",sans-serif}
 header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:4px clamp(6px,3vw,46px);background:#fffefa;border-bottom:1px solid #cbd8d0}
@@ -40,7 +40,32 @@ catch(error){
   tooOld.textContent='当前浏览器版本过旧，无法运行本页（需要支持可选链的现代浏览器）。请升级 Chrome（80 以上）、Edge、Firefox，或改用手机自带浏览器。';
   document.body.insertBefore(tooOld,document.body.firstChild);
 }
-</script><header><strong title="换身仅本场有效，存档和 GLB 不含换身">BA 3D Studio <span style="font-size:12px;color:#197267">0.4.0</span></strong><nav aria-label="切换场景">
+</script>
+<style>
+#trial71{font:inherit;cursor:pointer;border:1px solid #abd2c5;border-radius:7px;color:#075f53;background:#e2f6ee;min-height:36px;padding:4px 10px;font-weight:650}
+#tours71{color:#153f3b;width:min(485px,93vw);border:none;border-radius:14px;box-shadow:0 12px 44px #24313430;padding:22px;max-height:90dvh}
+#tours71::backdrop{background:rgb(10 30 38 / .45)}
+#tours71 h2{font-size:19px;margin:0 0 4px}#tours71 p{font-size:13px;color:#536b69;line-height:1.6}
+#tours71 a{display:block;text-decoration:none;padding:13px 14px;color:#063f3a;border:1px solid #d8e6e1;border-radius:10px;margin:9px 0;background:#fafcfb}
+#tours71 a:hover,#tours71 a:focus-visible{border-color:#229181;background:#edf9f5}
+#tours71 a small{display:block;color:#4d6663;margin-top:4px;line-height:1.5;font-size:13px}
+#tours71 button{float:right;cursor:pointer;background:white;color:#25554f;border:1px solid #c7dad6;border-radius:7px;padding:6px 10px}
+#tours71 a b:after{float:right;content:"↗";font-size:15px;color:#158275}
+@media(max-width:720px){header strong{display:none}header{grid-template-columns:minmax(0,1fr) auto}header nav{justify-content:flex-start}#trial71{font-size:12px;padding:3px 6px}header nav a{padding-inline:5px}}
+@media(max-width:375px){header nav a,html[data-ani-layout=compact] nav a{padding-inline:2px;font-size:12px}.shell-tools a{font-size:12px}}
+</style>
+<dialog id="tours71" aria-labelledby="title71">
+<form method="dialog"><button>关闭</button></form>
+<h2 id="title71">试玩路线</h2>
+<p>在新标签页打开，保留当前场景。换身和肤色只在本次排演生效。</p>
+<a target="_blank" rel="noopener" href="/stages?case=7#studio"><b>濑名 × 伊织　换身与肤色</b><small>试试「头部跟身体」，按住看原色，再暂记这套。换动作后可以换回。</small></a>
+<a target="_blank" rel="noopener" href="/stages?case=16&amp;lab=1#studio"><b>惠 × 御伽　两种走路动作</b><small>在对照区点「两段轮播」，观察梓与星野交接时的领口和脚步。</small></a>
+<a target="_blank" rel="noopener" href="/stages?case=1&amp;lab=1#studio"><b>真里奈 × 妮可　提起动作</b><small>在爱丽丝和未花之间来回换。留意准备时的旧动作与武器交接。</small></a>
+<a target="_blank" rel="noopener" href="/trial-fitting"><b>扩展试穿　新增 64 个实验造型</b><small>先看光与夏（乐团），再试未花。只在独立预览里显示，动作中仍可能开缝。</small></a>
+<a target="_blank" rel="noopener" href="/stages?demo=garden#cafe"><b>日服 1.76　迷你花园</b><small>两位演员自动入座。大约 35 秒后，观察草帽的位置与两人的动作。</small></a>
+<p>也可以在动作室和咖啡厅搜 CH0358 或 CH0359。花园目前支持原班双人。</p>
+</dialog>
+<header><strong title="试用数据和存档独立">BA 3D Studio <span id="brand71" hidden style="font-size:12px;color:#197267">试玩 71</span></strong><nav aria-label="切换场景">
 <a id="studio" href="#studio">动作室</a><a id="cafe" href="#cafe">咖啡厅</a><a id="free" href="#free">自由舞台</a></nav><div class="shell-tools"><a id="asset-library" href="#assets" aria-controls="asset-launcher" aria-haspopup="dialog">素材库</a><button type="button" class="stage-appearance-open" id="stage-appearance-open" aria-haspopup="dialog" hidden>设置</button></div></header>
 <details id="first-run-guide" class="first-run" hidden><summary>使用指南 · 选角、走动与试穿</summary>
 <ol>
@@ -48,6 +73,7 @@ catch(error){
   <li><strong>咖啡厅。</strong>选中演员，在「空闲时怎么做」里设置走动。排演或入席时以当前动作优先。</li>
   <li><strong>自由舞台。</strong>点「＋ 角色」保留已有摆位，可给每个对象单独选动作。</li>
   <li><strong>头身互换。</strong>选角时勾选「只看可试穿」，选中演员后点「换身试穿」。应用仅限本场，可录短片，不写入存档或 GLB。</li>
+  <li><strong>找来源与家具。</strong>在选角里搜索 <code>CH0358</code> 或 <code>CH0359</code> 可看日服两位新角色；顶部「动作来源」可切换动作来源，家具可在动作室「家具与演出」或咖啡厅家具库查找。</li>
 </ol>
 <p><button id="guide-dismiss" type="button" title="可从素材库重新打开">知道了，不再显示</button></p>
 </details>
@@ -251,11 +277,25 @@ window.addEventListener('ba-preview-cache-cleared',()=>{
 });
 let studioAttempt,studioSerial=0;
 const demo=new URLSearchParams(location.search).get('demo');
+// R27.71B: 试玩路线只留在 lab=1 实验入口，默认玩家入口不再弹试玩弹窗；选角搜 CH0358/CH0359 与「家具与演出」/咖啡厅家具库仍可发现来源和家具。
+const labTour71=new URLSearchParams(location.search).get('lab')==='1'
+const tours71=document.getElementById('tours71')
+if(!labTour71)tours71?.remove()
+else{
+ document.title='BA 3D Studio · 试玩 71'
+ const brand71=document.getElementById('brand71');if(brand71)brand71.hidden=false
+ const trial71=document.createElement('button')
+ trial71.id='trial71'
+ trial71.textContent='试玩'
+ trial71.setAttribute('aria-haspopup','dialog')
+ trial71.onclick=()=>tours71.showModal()
+ document.querySelector('.shell-tools').prepend(trial71)
+}
 function cafeSource() {
   const shellParams=new URLSearchParams(location.search), childParams=new URLSearchParams();
   const layout=shellParams.get('layout');
   if(layout)childParams.set('layout',layout);
-  else if(shellParams.get('demo')==='cafe')childParams.set('demo','cafe');
+  else if(['garden','cafe'].includes(shellParams.get('demo')))childParams.set('demo',shellParams.get('demo'));
   return childParams.toString()?'/?'+childParams.toString():'/';
 }
 let pendingFreeScene,freeReady=false;
@@ -378,6 +418,11 @@ async function loadStudio(){
       throw new Error('动作室地址无效');
     if(studioAttempt!==attempt)return;
     url.searchParams.set('hubAttempt',attempt.id);
+    const trial=new URLSearchParams(location.search)
+    for(const key of ['case','lab','compatoff','take','tone','run','cold']){
+      const val=trial.get(key)
+      if(val && /^(?:[1-9]|1[0-6]|head|body|six|pickup|pair)$/.test(val))url.searchParams.set(key,val)
+    }
     if(jp42Valid)url.searchParams.set('jp42',jp42Group);
     if(showExamples)url.searchParams.set('examples','1');
     if(['ensemble','export','students'].includes(demo))url.searchParams.set('demo',demo);

@@ -236,7 +236,7 @@ export function createGalleryPicker({id = 'ba-gallery', inputId, gridId} = {}) {
     }
     const detail = aliases.get(libraryId(row.id))?.detail || (expands ? group.rows.length + ' 个造型'
       : row.primaryClass === 'local' ? (row.sourceLabel || '本地导入')
-      : row.primaryClass === 'temporary' ? '仅本场 · 未入库'
+      : row.primaryClass === 'temporary' ? (row.sourceLabel || '仅本场 · 未入库')
       : row.meta?.outfit || (row.primaryClass !== 'student' && classLabels[row.primaryClass]) || row.sourceName);
     card.append(portrait(label,row.url,observeImage),element('span','gallery-name',label));
     if (detail && detail !== label) card.append(element('small','gallery-code',detail));

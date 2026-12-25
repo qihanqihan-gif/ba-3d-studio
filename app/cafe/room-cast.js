@@ -87,15 +87,21 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   if (initial) modelList.value = initial.id;
 
   function registerLocal({id,name,summary}, sessionFile) {
+    const sourceLabel=sessionFile?'未缓存 · 未入库':'已缓存 · 未入库';
     const existing=defs.get(id);
     if (existing) {
       existing.sessionFile=sessionFile ?? existing.sessionFile;
-      if (existing.summary!==summary) modelRevision++;
+      if (existing.summary!==summary || existing.sourceLabel!==sourceLabel) modelRevision++;
+      if (existing.sourceLabel!==sourceLabel) {
+        existing.sourceLabel=sourceLabel;
+        const option=[...modelList.options].find(o=>o.value===id);
+        if(option)describeForm(option,existing);
+      }
       existing.summary=summary;
       return existing;
     }
     const def={id,name,summary,sessionFile,url:null,users:0,
-      sourceKind:'temporary',sourceLabel:'临时本场（浏览器缓存，可随时清除）'};
+      sourceKind:'temporary',sourceLabel};
     defs.set(id,def);
     modelRevision++;
     modelList.add(modelOption(def,name+' · '+id.slice(6,14)));
@@ -841,8 +847,8 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       showMissing();controls();requestTick();
       if (count && onRelink) errors.push(...await onRelink());
       const done=(count?'已找回 '+count+' 位演员及原摆位。':'')+(motions?'已恢复 '+motions+' 场借播。':'') ||
-        '模型已就绪，可添加演员。';
-      const storage=saved?'':'本浏览器无法保存模型文件；重开后请重新关联。';
+        '模型已就绪，请点「＋ 添加角色」让演员入场。';
+      const storage=saved?'已缓存到当前浏览器，未加入素材库。':'本次无法缓存 GLB，重开后请重新关联原文件。';
       message([done,storage,...errors].filter(Boolean).join(' '), !saved || errors.length>0);
     });
   }
@@ -1017,6 +1023,10 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     },
     row:id=>live.has(id) ? {...visibleRow(live.get(id))} : undefined,
     actorName:id=>live.get(id)?.actor.name ?? null,
+    actorAppearance(id) {
+      const target=appearanceTarget(live.get(id));
+      return (target && fittingPanel?.appearance(target)) ?? {state:'unknown',head:null,body:null};
+    },
     playback(id) {
       const it=live.get(id);
       if(!it)return null;
@@ -1033,6 +1043,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
           /(?:^|_)idle(?:$|_)/i.test(clip?.name??''),
         source:!temporary && it.motion?defs.get(it.row.motionSource)?.name:null,
         walkKind:it.walking?.kind, waiting:Boolean(it.waiting),
+        ...(temporary?{temporaryClipIndex:temporary.clip?.index??null}:{}),
         experimental:Boolean(!temporary && it.motion?.experimental), mapped:it.motion?.mapped,
         jointOrderMapped:it.motion?.jointOrderMapped, jointOrderReason:it.motion?.jointOrderReason,
         jointOrderBorrowMode:it.motion?.jointOrderBorrowMode,

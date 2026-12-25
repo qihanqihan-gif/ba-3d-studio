@@ -770,7 +770,8 @@ function enqueueBatch(items) {
     }catch(error){added.forEach(dispose);throw error;}
     finally {transfer.close();}
     commitRows(added,rows.size===0);
-    report('已放入 '+added.length+' 个对象');
+    const local=items.some(item=>item.assetRef?.kind==='local');
+    report('已放入 '+added.length+' 个对象'+(local?'。GLB 仅在本页可用，刷新后读档请重选原文件。':''));
   }).catch(error=>report('导入失败 · '+error.message));
 }
 const galleryAssetSelect = element('assetChoices');

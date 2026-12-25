@@ -21,3 +21,7 @@ dialog.fit-dialog iframe{width:100%;min-height:0;border:0;flex:1}
 #compact-fitting .fit-panel{margin:4px 0 6px}
 #compact-fitting .fit-panel button{min-height:40px}
 #compact-fitting .fit-detail{padding-inline:6px}
+
+/* R27.74_UI收口 UI-1 三场景统一入口提示 */
+.fit-panel .fit-scope{display:block;min-width:0;font-size:11px;line-height:1.45;color:#3f6069;background:#eef7f6;border:1px solid #d3e7e4;border-radius:7px;padding:4px 7px;overflow-wrap:anywhere}
+.fit-panel .fit-scope[hidden]{display:none!important}

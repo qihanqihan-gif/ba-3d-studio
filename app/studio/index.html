@@ -6,13 +6,13 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/gallery.css">
-<script type="module" src="/vendor/model-viewer.js"></script>
-<title>角色动作室 · BA 本地预览</title>
+<link rel="stylesheet" href="/studio62.css"><script type="importmap">{"imports":{"three":"/three.module.js"}}</script><script type="module" src="/vendor/model-viewer.js"></script>
+<title>角色动作室 · BA 3D Studio</title>
 </head>
 <body>
 <main>
   <header class="page-header">
-    <div class="title"><span class="mark" aria-hidden="true"></span><h1>角色动作室</h1></div>
+    <div class="title"><span class="mark" aria-hidden="true"></span><h1>角色动作室</h1><span class="lab62-version" hidden>试玩 71</span></div>
     <div class="library"><span id="inventory">正在读取角色库</span><button id="refresh" type="button">刷新角色库</button></div>
   </header>
   <p id="small-library-hint" class="small-library-hint" hidden></p>
@@ -23,6 +23,7 @@
     <span class="identity-voice" title="启用角色语音时，使用出镜造型匹配的台词">发声：<strong id="identity-voice">—</strong></span>
   </div>
   <div id="compact-fitting"></div>
+  <nav id="compact69" aria-label="当前试穿"><button type="button" id="jump69" aria-controls="manual62">换身</button><span id="mini69"></span><button id="back69" type="button">恢复原套</button></nav>
   <div class="workspace">
     <section class="preview" aria-label="实时预览">
       <div class="studio-stage-toolbar" role="group" aria-label="舞台工具">
@@ -45,12 +46,13 @@
           </div>
           <button id="camera" type="button">复位视角</button>
         </div>
+        <button id="compare65-stage" type="button" hidden aria-pressed="false" title="按住查看原色，松开恢复当前肤色">按住看原色</button>
         <div id="notice" hidden>
           <div id="noticeText" role="status"></div>
           <div id="modelLoading" aria-hidden="true" hidden><progress max="100"></progress><span></span></div>
         </div>
       </div>
-      <div class="transport">
+      <div class="transport"><div id="live62" hidden><span id="badge62"></span><div><span id="status62" role="status"></span><progress id="bar65" hidden aria-label="当前准备步骤"></progress></div><button id="cancel65" hidden>取消</button></div>
         <div class="now"><span id="motionTitle">选择动作</span><output id="clock">0.00 / 0.00 s</output></div>
         <div class="scrub"><span id="ensemble-controller"></span><button id="play" type="button" disabled>播放</button><input id="time" type="range" min="0" max="1" step="0.001" value="0" aria-label="动作进度" disabled><button id="zero" type="button" disabled>回到开头</button></div>
         <div class="transport-foot">
@@ -68,7 +70,53 @@
       </div>
     </section>
     <aside id="studio-controls" aria-label="选角与动作">
-      <section class="motions" aria-labelledby="motion-heading">
+      <section class="switch62" id="outfit69" aria-label="换身">
+ <div class="sh62"><h2>换身</h2><button id="restore62">恢复原套</button></div>
+ <div id="now67" aria-live="polite">正在准备角色…</div>
+ <small class="limit69" id="limit69">给当前角色换身体、调肤色（实验）· 头部与借演动作默认跟随当前出镜/动作来源</small>
+ <small class="scope62" id="scope62">本场支持：换身 · 实验肤色 · 看脸和领口（仅本场生效，不写入存档或 GLB）</small>
+ <div class="row62" id="short69"><button id="choose69" aria-haspopup="dialog" aria-controls="motion-picker">只换动作</button><button id="edit69" aria-controls="manual62">自选搭配</button></div>
+ <div id="lab69" hidden>
+ <label class="line62"><span>快速试穿</span><select id="presets62" aria-label="快速试穿"></select></label>
+ <div class="cue68"><span>只换动作</span><span id="turn68">保留当前搭配</span></div>
+ <div class="pair62"><button id="left62">爱丽丝提起</button><button id="right62">未花提起</button></div>
+ <div class="row62"><button id="loop62" aria-pressed="false">两段轮播</button><button id="queue62" aria-pressed="false">轮借六人动作</button></div>
+ <button type="button" id="pickup62" aria-pressed="false">轮借六人的提起动作</button>
+ </div>
+ <div id="feedback69" hidden><div><strong id="next69"></strong><span id="note69"></span></div><button id="cancel69" hidden>取消</button></div>
+ <label class="line62"><span>肤色（实验）</span><select id="tone65" aria-label="换身后的肤色" disabled>
+   <option value="off">保留原色</option><option value="head">身体跟头部</option><option value="body">头部跟身体</option>
+ </select></label>
+ <label class="line62"><span>肤色 v2.1（实验 r27.74）</span><input id="tone65v2" type="checkbox" aria-label="启用肤色 v2 原型"></label>
+ <button id="compare65" type="button" disabled aria-pressed="false">按住看原色</button>
+ <small id="hint65">先试穿，再选择肤色。仅本次生效。</small>
+ <div class="row62"><button id="near65">看脸和领口</button><button id="wide65">看全身</button></div>
+ <label id="endChoice69"><input id="atEnd69" type="checkbox">仅换动作时，等这一轮播完再换</label>
+ <div class="memory67">
+  <div class="row62"><button type="button" id="pin67" disabled>暂记这套（本页）</button><button type="button" id="wear67" disabled>换回这套</button></div>
+  <small id="look67" role="status">换回时沿用当前动作，从头播放。刷新后清空。</small>
+ </div>
+ <details id="manual62" hidden><summary>更多：自选头身与借演动作（可选）</summary>
+ <div class="who69"><strong id="actor69">当前演员</strong><span id="dirty69" hidden>未应用</span></div>
+ <small class="follow62" id="follow62">头部与借演动作默认跟随当前出镜角色 / 动作来源，通常只需选「身体」。</small>
+ <div class="grid62 primary62">
+  <label>身体<select id="body62"></select></label><label>动作<select id="clip62"></select></label>
+ </div>
+ <div class="secondary62">
+  <small>次级切换：改头部或改借演动作（默认跟随当前出镜 / 动作来源）</small>
+  <div class="grid62">
+   <label>头部<select id="head62"></select></label><label>借用谁的动作<select id="donor62"></select></label>
+  </div>
+ </div>
+ <button id="apply62">应用到当前演员</button>
+ <small>支持待机、走路、互动、编队待机和提起。首次试穿失败或切到其他动作可能恢复原套。</small>
+ </details>
+ <details id="checks69" hidden><summary>接缝检查与侧面镜头</summary>
+ <p id="read62"></p>
+ <div class="row62"><button id="neck62">看领口</button><button id="full62">看全身</button></div>
+ <div id="log62" aria-live="off"></div></details>
+</section>
+<section class="motions" aria-labelledby="motion-heading">
         <div class="performance-heading"><h2 id="motion-heading">当前动作</h2>
           <a id="ex-entry" class="cafe-entry" href="/studio/ex/" target="_blank" rel="noopener">EX 演出 ↗</a>
         </div>

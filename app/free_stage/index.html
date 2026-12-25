@@ -115,6 +115,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
   body:not([data-mode=edit]) #quickDetail{display:none}
   footer:has(#quickDetail:not(:empty)){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:6px}
   #quickStage,#quickDetail .fit-result{grid-column:1/-1}
+  #quickDetail:has(.fit-scope){grid-column:1/-1}
   footer #quickDetail{grid-column:1;min-width:0}
   #quickDetail .fit-detail{padding:0 1px}
   body[data-stage-empty=yes]:not([data-tools=open]) #toolsToggle{background:var(--brand);color:white}
@@ -137,7 +138,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
   <label for="objects" id="currentObject">当前对象</label>
   <select id="objects" aria-label="当前对象" disabled></select>
 </div>
-<div class="add-asset"><button id="openLibrary" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 角色</button><button id="openFurniture" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 家具</button><select id="assetChoices" hidden aria-hidden="true"></select><select id="furnitureChoices" hidden aria-hidden="true"></select><label class="file" title="只加入当前自由舞台；不会写入持久素材库">临时导入（本场）<input id="files" type="file" multiple accept=".glb"></label></div>
+<div class="add-asset"><button id="openLibrary" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 角色</button><button id="openFurniture" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 家具</button><select id="assetChoices" hidden aria-hidden="true"></select><select id="furnitureChoices" hidden aria-hidden="true"></select><label class="file" title="GLB 只保留在当前页面，刷新后读档要重新选择原文件">临时导入（本场）<input id="files" type="file" multiple accept=".glb"></label></div>
 <div id="fittingStage" hidden aria-live="polite"></div>
 <details id="compareVariants" hidden><summary>同组造型对照</summary><div class="pair-tools"><select id="jp42Group" aria-label="对照造型"></select><button id="jp42Demo" type="button" disabled title="替换舞台上的对象。已有对象时会先确认。">并排对照</button></div></details><label class="pair-loop"><input type="checkbox" id="jp42Loop"> 循环全场</label>
 <div id="tower43-option" hidden><label class="pair-loop"><input type="checkbox" id="tower43" checked> 模拟地面遮挡</label></div>
@@ -161,7 +162,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
 <button type="button" id="boneFocus" disabled>对准当前骨骼</button>
 <p class="hint">显示舞台坐标。暂停后对准，滚轮可拉近查看。</p></details>
 <details><summary>舞台设置</summary><label class="toolcheck"><input id="grid" type="checkbox" checked>参考网格</label><label>漫游速度<select id="walkSpeed"><option value="0.5">慢</option><option selected value="1">标准</option><option value="2">快</option></select></label></details><div id="status" role="status">正在打开自由舞台…</div></aside></main>
-<dialog id="sceneSavesDialog" class="save-dialog" aria-labelledby="sceneSavesTitle"><div class="pickerHead"><h2 id="sceneSavesTitle">自由舞台存档</h2><button type="button" id="closeSceneSaves">关闭</button></div><p id="currentSceneSave" class="hint">当前 · 未命名舞台</p><p id="sceneSaveAppearance" class="hint" style="color:#804510;background:#fff4db;padding:.5em .7em;border-radius:6px" hidden>试穿外观仅本场可见。读档后演员会穿回原套。</p><p id="sceneSavesStatus" class="hint" role="status"></p><button type="button" id="sceneSavesStatusCheckPack" hidden>去素材库检查</button><p class="hint">存档只记录场景、镜头和对象引用。本机 GLB 仍需在打开时重新选择。</p><h3>打开存档</h3><div id="sceneSavesList" class="save-list" role="list"><span class="hint">正在读取存档…</span></div><label>新存档名称<input id="sceneSaveName" maxlength="60" placeholder="例如：舞台全景"></label><div class="save-actions"><button type="button" id="updateNamedScene" disabled>保存</button><button type="button" id="saveNamedScene">另存为</button></div></dialog>
+<dialog id="sceneSavesDialog" class="save-dialog" aria-labelledby="sceneSavesTitle"><div class="pickerHead"><h2 id="sceneSavesTitle">自由舞台存档</h2><button type="button" id="closeSceneSaves">关闭</button></div><p id="currentSceneSave" class="hint">当前 · 未命名舞台</p><p id="sceneSaveAppearance" class="hint" style="color:#804510;background:#fff4db;padding:.5em .7em;border-radius:6px" hidden>试穿外观仅本场可见。读档后演员会穿回原套。</p><p id="sceneSavesStatus" class="hint" role="status"></p><button type="button" id="sceneSavesStatusCheckPack" hidden>去素材库检查</button><p class="hint">存档保留场景、镜头和模型引用。临时 GLB 只在本页可复用，刷新或关闭后读档请重新选择原文件。</p><h3>打开存档</h3><div id="sceneSavesList" class="save-list" role="list"><span class="hint">正在读取存档…</span></div><label>新存档名称<input id="sceneSaveName" maxlength="60" placeholder="例如：舞台全景"></label><div class="save-actions"><button type="button" id="updateNamedScene" disabled>保存</button><button type="button" id="saveNamedScene">另存为</button></div></dialog>
 <script type="module">
 import('/free-stage/stage.js').catch(error=>{
   const message=error.name==='StageGraphicsUnavailable'

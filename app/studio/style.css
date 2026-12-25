@@ -419,3 +419,55 @@ html[data-ani-touch=true] :is(.studio-stage-toolbar button, #studio-export-open,
   #identity-target[data-dressed] strong{display:inline-block;vertical-align:middle;white-space:normal;line-height:1.3;font-size:12px;max-width:calc(100% - 34px);overflow-wrap:anywhere}
   #identity-target[data-dressed] span:not(.gallery-current){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }
+
+/* Keep performer and motion-source labels distinguishable on narrow screens. */
+@media (max-width:600px) {
+  .studio-identities { align-items:stretch; }
+  .studio-identities #identity-swap { align-self:center; }
+  .studio-identities :is(#identity-target,#identity-donor) {
+    display:grid;
+    grid-template-columns:25px minmax(0,1fr);
+    gap:0 5px;
+    align-items:center;
+    align-content:center;
+    min-width:0;
+    overflow:visible;
+    text-align:left;
+    white-space:normal;
+    padding:4px 7px;
+  }
+  .studio-identities :is(#identity-target,#identity-donor) > .gallery-current {
+    grid-row:1 / 3;
+    grid-column:1;
+    margin:0;
+    float:none;
+  }
+  .studio-identities :is(#identity-target,#identity-donor) > span:not(.gallery-current) {
+    grid-row:1;
+    grid-column:2;
+    position:static;
+    width:auto;
+    height:auto;
+    clip-path:none;
+    overflow:visible;
+    margin:0;
+    font-size:11px;
+    line-height:14px;
+  }
+  .studio-identities :is(#identity-target,#identity-donor) > strong {
+    display:block;
+    grid-row:2;
+    grid-column:2;
+    min-width:0;
+    max-width:none;
+    overflow-wrap:anywhere;
+    white-space:normal;
+    text-wrap:balance;
+    font-size:13px;
+    line-height:17px;
+  }
+  .studio-identities #identity-target[data-dressed]:not(:has(.gallery-current:not(:empty))) {
+    grid-template-columns:0 minmax(0,1fr);
+    column-gap:0;
+  }
+}

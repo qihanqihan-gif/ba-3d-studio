@@ -119,6 +119,16 @@ STATIC["/interaction/victory/groups.json"] = VICTORY_ASSETS / "groups.json"
 EX_SAMPLE = REHEARSAL_ASSETS / "performances" / "ex"
 EX_BROKER_LOCK = threading.Lock()
 STATIC["/fitting-stage.css"] = APP_ROOT / "shared/fitting-stage.css"
+_WARDROBE = HERE / 'wardrobe'
+STATIC['/catalog'] = _WARDROBE/'catalog.json'
+for _name in ('studio62.js','studio62.css','drive.js','flow.js','trial.js','neck.js','guard.js',
+              'tone65.js','tone65_v2.js','contract74.js','seeds62.json','curves.json','look.js','player69.js'):
+    STATIC['/'+_name] = _WARDROBE/_name
+for _name in ('three.module.js','three.core.js','vendor/GLTFLoader.js','utils/BufferGeometryUtils.js'):
+    STATIC['/'+_name] = APP_ROOT/'cafe/performances/racing/vendor'/Path(_name).name
+for _name in ('fitting.html','fitting.js','fitting-data.js','fitting-parts.js','fitting-neck.js',
+              'fitting-runtime.js','fitting-height.js'):
+    STATIC['/expanded/'+_name] = HERE/'expanded'/_name
 for filename in ("fitting-runtime.js", "fitting.html", "fitting.js", "fitting-data.js", "fitting-parts.js", "fitting-neck.js", "fitting-height.js", "fitting.css"):
     STATIC["/" + filename] = HERE / filename
 STATIC["/studio/ex/"] = EX_SAMPLE / "index.html"
@@ -541,7 +551,7 @@ def read_only_roles44():
     index=JP42["registry"]["base_index"](root)
     if root.resolve()!=root or index.resolve()!=index or not index.is_file(): return (), ()
     raw=index.read_bytes()
-    if hashlib.sha256(raw).hexdigest()!="50b5a48344e25c8675e9ed040063bdfcc88b896c89d54157a7495e978fb205e2":
+    if hashlib.sha256(raw).hexdigest()!="d9ca264d351a87da125ad740e81f58618b17fb2971d7bc570d08fa02fa3b7ce2":
         return (), ()
     rows=[]
     for row in json.loads(raw)["entries"]:
@@ -899,6 +909,20 @@ class Library:
 
 
 class Handler(R09_HANDLER):
+    # R27.74 74-C：本机资源改用 HTTP/1.1 持久连接，减少 6 页并发重载时按请求新建连接造成的端口/排队压力。
+    protocol_version = "HTTP/1.1"
+    timeout = 65
+
+    def end_headers(self):
+        # A rejected write may still have an unread body. Reuse only bodyless reads.
+        headers = getattr(self, "headers", {}) or {}
+        if (self.command not in ("GET", "HEAD") or headers.get("Transfer-Encoding")
+                or headers.get("Content-Length", "0") != "0"):
+            if not self.close_connection:
+                self.send_header("Connection", "close")
+            self.close_connection = True
+        super().end_headers()
+
     def do_POST(self):
         route = urlsplit(self.path).path
         prefix = "/api/ex-control/"
@@ -1014,11 +1038,17 @@ class Handler(R09_HANDLER):
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        expanded = route.startswith(('/expanded/fitting-source/','/expanded/api/fitting-samples'))
+        if expanded:
+            route = route.removeprefix('/expanded')
+        wardrobe = route.startswith('/wardrobe-source/')
+        if wardrobe:
+            route = '/fitting-source/' + route.removeprefix('/wardrobe-source/')
         if route == "/api/fitting-samples" or route.startswith("/fitting-source/"):
             try:
                 sources = read_json(HERE / "fitting-sources.json")
                 root = JP42["LIB"]
-                def locate(src):
+                def locate(src, verify=True):
                     kind = src["origin"]
                     if kind == "increment":
                         return None
@@ -1033,39 +1063,59 @@ class Handler(R09_HANDLER):
                         path = ASSET_LIBRARY["safe_file"](base, relative, ".glb")
                         if not path or path.resolve() != path or path.stat().st_size > 64 * 1024**2:
                             continue
-                        if kind == "derived" and hashlib.sha256(path.read_bytes()).hexdigest() != src["sha256"]:
+                        if verify and kind == "derived" and hashlib.sha256(path.read_bytes()).hexdigest() != src["sha256"]:
                             continue
                         return path
                     return None
 
-                selected = [m for m in read_json(HERE / "fitting-data.json")
-                            if m["id"] in sources and sources[m["id"]].get("sha256") == m["sha256"]]
+                rows = read_json(_WARDROBE/'catalog.json') if wardrobe else read_json(HERE / "fitting-data.json")
+                if expanded and os.environ.get("BA_STUDIO_QA_ADDITIONS"):
+                    rows += [dict(row,experimental71=True) for row in read_json(Path(os.environ["BA_STUDIO_QA_ADDITIONS"]))]
+                # R27.74 74-B：目录条目只要在来源登记表里就保留；SHA 不一致不再 404/409，而是由下方 /fitting-source/
+                # 返回 200 + X-Fitting-Degraded 头，客户端自动降级原套并给出友好提示。
+                selected = [m for m in rows if m["id"] in sources]
                 if route == "/api/fitting-samples":
                     def available(m):
                         try:
                             src=sources[m["id"]]
                             if src["origin"] == "increment":
                                 return m["id"] in JP42["entries"]
-                            return locate(src) is not None
+                            return locate(src, False) is not None
                         except (OSError, RuntimeError, ValueError):
                             return False
                     return self.cafe_json(200, [m for m in selected if available(m)])
                 ident = route.removeprefix("/fitting-source/")
-                if not any(m["id"] == ident for m in selected):
+                row = next((m for m in selected if m["id"] == ident), None)
+                if row is None:
                     return self.send_error(404)
                 src = sources[ident]
+                degraded = bool(row.get("sha256")) and row.get("sha256") != src.get("sha256")
                 if src.get("origin") == "increment":
                     data = JP42["model"](ident)
                 else:
-                    path = locate(src)
+                    path = locate(src) or locate(src, False)
                     if not path:
-                        return self.send_error(409)
+                        return self.send_error(404)
                     data = path.read_bytes()
-                if hashlib.sha256(data).hexdigest() != src["sha256"]:
-                    return self.send_error(409)
+                actual_sha = hashlib.sha256(data).hexdigest()
+                degraded = degraded or actual_sha != src.get("sha256")
+                if degraded:
+                    self.send_response(200)
+                    self.send_header("Content-Type", MIME[".glb"])
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Fitting-Degraded", "sha-mismatch")
+                    self.send_header("X-Fitting-Expected-Sha", str(src.get("sha256") or ""))
+                    self.send_header("X-Fitting-Actual-Sha", actual_sha)
+                    self.end_headers()
+                    try:
+                        self.wfile.write(data)
+                    except (ConnectionResetError, BrokenPipeError):
+                        pass
+                    return
                 return self.reply(data, MIME[".glb"])
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-                return self.send_error(409)
+                return self.send_error(404)
         if JP42["handle"](self,route):
             return
         if route.startswith("/voice-pack/") and hasattr(self.server, "serve_workbench_voice"):
@@ -1241,9 +1291,7 @@ class Handler(R09_HANDLER):
             stat = os.fstat(stream.fileno())
             tag = f'W/"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
             matched = tag in self.headers.get("If-None-Match", "").split(", ")
-            self.protocol_version = "HTTP/1.1"
             self.send_response(304 if matched else 200)
-            self.send_header("Connection", "close")
             self.send_header("ETag", tag)
             self.send_header("Cache-Control", "no-cache")
             if not matched:

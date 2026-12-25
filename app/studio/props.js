@@ -397,7 +397,7 @@ export function createPropController({target,donor,mode,clip,pairs=[],headPair,r
   let alternateOutfit=false;
   const shellGeometry=[], gearGeometry=[];
   const wrist=wristTransfer(actors,clip,theirs?.items,pairs,mine.items,stage);
-  let actorHidden=false;
+  let actorHidden=false,held65=false;
   if(theirs)for(const {m,prop,halo} of theirs.items){
     const shell=cue?.shells.get(m);
     if(!prop&&!halo&&!shell)continue;
@@ -468,7 +468,10 @@ export function createPropController({target,donor,mode,clip,pairs=[],headPair,r
     return {available:propList.length>0,hidden:n>0&&n===propList.length,hiddenCount:n,
       meshes:propList.map(g=>g.name),groups:propList.map(g=>({...g}))};
   }
-  return {get actorHidden(){return actorHidden;},borrowedPropMeshes:()=>[...new Set(clones.filter(c=>!c.shell).map(c=>c.m))],
+  return {hold65(v){
+    held65=!!v
+    if(held65)for(const {copy,shell} of clones)if(!shell)copy.visible=false
+  },get held65(){return held65},get actorHidden(){return actorHidden;},borrowedPropMeshes:()=>[...new Set(clones.filter(c=>!c.shell).map(c=>c.m))],
   setAlternateOutfit(value){
     if(!outfit || alternateOutfit===Boolean(value))return false;
     alternateOutfit=Boolean(value);
@@ -497,7 +500,7 @@ export function createPropController({target,donor,mode,clip,pairs=[],headPair,r
     }
     donor.target.updateWorldMatrix(true,false);scratch.copy(donor.target.matrixWorld).invert();
     wrist?.sample(scratch);
-    for(const {m,copy,shell,grip,branch} of clones){copy.visible=(shell||!groups.get(m)?.hidden)&&ancestryVisible(m)&&(!shell||cue.body.every(r=>r.collapsed));copy.matrix.copy(scratch).multiply(m.matrixWorld);
+    for(const {m,copy,shell,grip,branch} of clones){copy.visible=(shell||(!held65&&!groups.get(m)?.hidden))&&ancestryVisible(m)&&(!shell||cue.body.every(r=>r.collapsed));copy.matrix.copy(scratch).multiply(m.matrixWorld);
       if (copy.visible && grip) grip.apply(copy.matrix,scratch);
       if (copy.visible && branch) branch.apply(copy.matrix,scratch);
       copy.matrixWorldNeedsUpdate=true;copy.updateMatrixWorld(true);}

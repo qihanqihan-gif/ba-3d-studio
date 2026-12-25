@@ -49,7 +49,7 @@ if not base and not args.library and not os.environ.get("BA_ASSET_ROOT"):
     except (OSError,RuntimeError,ValueError,TypeError):
         pass
 os.environ["ANI002_READ44"]="1" if base else "0"
-print("BA 3D Studio 0.4.0  |  正在核对素材和动作…",flush=True)
+print("BA 3D Studio 0.4.1-rc.1  |  正在核对素材和动作…",flush=True)
 if args.lan_host and (args.stage != "cafe" or not any(
         args.lan_host in IPv4Network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))):
     parser.error("--lan-host 仅适用于工作台入口，需填写这台电脑的私有 Wi-Fi IPv4 地址")

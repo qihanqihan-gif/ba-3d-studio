@@ -56,11 +56,12 @@ async function load(id){
  const m=samples.find(row=>row.id===id)
  check(m,'尚未核对这个造型，保留原装。')
  const response=await fetch('/fitting-source/'+encodeURIComponent(m.id),{cache:'no-store'})
- check(response.status!==409,m.label+'的模型版本不同，暂不试穿。')
+ if(response.headers.get('x-fitting-degraded'))throw Error(m.label+'的模型版本与记录不一致（旧 SHA），本次未应用；请刷新造型清单后重试。')
+ check(response.status!==409,m.label+'的模型版本不同，已保留原套。')
  check(response.ok,'找不到'+m.label+'，请检查角色基础包。')
  const data=await response.arrayBuffer()
  const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('')
- check(sha===m.sha256,m.label+'的模型版本不同，暂不试穿。')
+ check(sha===m.sha256,m.label+'的模型版本已更新（旧 SHA），本次未应用；请刷新造型清单后重试。')
  const source=await new GLTFLoader().parseAsync(data,'')
  try{
   const info=await bindHead(source,m)
@@ -205,10 +206,10 @@ function sample(seconds){
  viewport.dataset.joined=String(seam.joined)
  if(Number.isFinite(seam.after))viewport.dataset.gap=String(seam.after)
  else delete viewport.dataset.gap
- const warn=!!fit.reason||!seam.joined||(live.frozen&&!live.links)
+ const warn=!!fit.reason||!!fit.uncertain||!seam.joined||(live.frozen&&!live.links)
  const gap=Number.isFinite(seam.after)?'领口约差 '+seam.after.toFixed(1)+' mm':'领口未贴合'
- const state=live.frozen&&!live.links?'静态参考 · 场内姿势未核对':!seam.joined?gap+(seam.after>10?' · 微调上限 ±10 mm，建议换动作或身体':' · 可微调 ±10 mm 或换动作'):
-  fit.reason?'当前已贴合 · 建议高度不确定，请检查侧面':a===b&&dy===0?'原套 · 已对齐':'当前已贴合 · 可转到侧面检查'
+ const state=live.frozen&&!live.links?'静态参考 · 场内姿势未核对':!seam.joined?gap+(fit.uncertain?' · 建议高度不确定（已按 0 mm 试装，请检查侧面后手动微调）':seam.after>10?' · 微调上限 ±10 mm，建议换动作或身体':' · 可微调 ±10 mm 或换动作'):
+  (fit.reason||fit.uncertain)?'当前已贴合 · 建议高度不确定，已按 0 mm 试装，请检查侧面后手动微调':a===b&&dy===0?'原套 · 已对齐':'当前已贴合 · 可转到侧面检查'
  sizing()
  report(seam,dy)
  if($('state').textContent!==state)$('state').textContent=state
@@ -355,12 +356,14 @@ async function select(){
   const usable=[...$('pose').options].filter(o=>!o.disabled)
   $('pose').disabled=!usable.length
   if($('pose').selectedOptions[0].disabled)$('pose').value=usable.length?usable[0].value:'Cafe_Idle'
-  $('offset').value=token===1&&params.has('dy')?Number(params.get('dy')):fit.offset
+  $('offset').value=fit.uncertain?'0':(token===1&&params.has('dy')?Number(params.get('dy')):fit.offset)
   $('empty').hidden=true; lock(false)
   $('pose').disabled=!usable.length
   $('play').disabled=$('time').disabled=!usable.length
-  $('auto').disabled=!!fit.reason
-  $('auto').title=fit.reason||'采用建议高度'
+  $('auto').disabled=!!fit.reason||!!fit.uncertain
+  $('auto').title=fit.reason||(fit.uncertain?fit.uncertain+'；建议高度已重置为 0 mm，请检查侧面后手动微调':'采用建议高度')
+  $('auto').textContent=fit.uncertain?'建议值待核对':'用建议值'
+  $('auto').setAttribute('aria-disabled',String(!!fit.reason||!!fit.uncertain))
   pose();viewport.dataset.status='ready'
   $('apply-note').textContent=''
   $('apply-row').hidden=!canApply
@@ -380,6 +383,9 @@ function change(){
  viewport.dataset.status='loading'
  select().catch(err=>warning(err.message))
 }
+window.__fitting74=()=>({status:viewport.dataset.status,joined:viewport.dataset.joined,gap:viewport.dataset.gap,
+ fit:live?.fit?{offset:live.fit.offset,reason:live.fit.reason||null,uncertain:live.fit.uncertain||null}:null,
+ offset:$('offset').value,height:$('height').value,autoDisabled:$('auto').disabled,autoTitle:$('auto').title,autoText:$('auto').textContent,stateText:$('state').textContent})
 function start(){
  $('head').onchange=$('body').onchange=change
  $('swap').onclick=()=>{const h=$('head').value;$('head').value=$('body').value;$('body').value=h;change()}

@@ -1,6 +1,6 @@
 # BA 3D 动作与咖啡厅工作台（BA 3D Studio）
 
-## Windows 源码版 v0.4.0
+## Windows 源码版 v0.4.1-rc.1
 
 安装 Python 3.13，解压到可写目录，在与 `app/` 同层的位置双击 `start-studio.cmd`，保留启动窗口。双击 `open-assets.cmd` 可打开素材目录。本版没有随附 Python 运行时。
 

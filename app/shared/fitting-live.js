@@ -18,12 +18,17 @@ function release(roots){
  })
  for(const o of objects){if(o?.isTexture)o.image?.close?.();o?.dispose?.()}
 }
-async function fetchUnit(m,needRig,owned,signal){
+async function readUnit(m,signal){
  const res=await fetch('/fitting-source/'+encodeURIComponent(m.id),{cache:'no-store',signal})
+ check(!res.headers.get('x-fitting-degraded'),m.label+'的模型版本与记录不一致（旧 SHA），本次未应用；请刷新后重试。')
  check(res.ok,m.label+'的文件缺失或版本不一致')
  const data=await res.arrayBuffer()
  const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('')
- check(sha===m.sha256,m.label+'的版本已变化')
+ check(sha===m.sha256,m.label+'的模型版本已更新（旧 SHA），本次未应用；请刷新后重试。')
+ return data
+}
+async function fetchUnit(m,needRig,owned,signal,read){
+ const data=await read(m,signal)
  signal.throwIfAborted()
  const gltf=await (await loader()).parseAsync(data,'')
  owned.push(gltf.scene)
@@ -35,11 +40,11 @@ async function fetchUnit(m,needRig,owned,signal){
  owned.push(rig.top,rig.base)
  return {gltf,rig}
 }
-export async function buildAppearance(actor,pick,catalog,signal){
+export async function buildAppearance(actor,pick,catalog,signal,read=readUnit){
  const owned=[]
  try{
   const ids=[...new Set([actor.id,pick.head,pick.body])]
-  const loaded=await Promise.allSettled(ids.map(id=>fetchUnit(catalog.get(id),id===pick.head||id===pick.body,owned,signal)))
+  const loaded=await Promise.allSettled(ids.map(id=>fetchUnit(catalog.get(id),id===pick.head||id===pick.body,owned,signal,read)))
   for(const item of loaded)if(item.status==='rejected')throw item.reason
   const [original,head,body]=[actor.id,pick.head,pick.body].map(id=>loaded[ids.indexOf(id)].value)
   signal.throwIfAborted()
@@ -58,8 +63,11 @@ export async function buildAppearance(actor,pick,catalog,signal){
   const masks=new Map()
   let mounted=false,disposed=false,first=true,last=null
   const cache=new Float64Array(links.length*10)
-  function pose(){
-   let index=0,changed=first
+  let partial=false
+  function pose(probe=null){
+   // A partial pose cannot satisfy a later full update, even at the same time.
+   let index=0,changed=first||partial||!!probe
+   partial=!!probe
    for(const {from} of links){
     for(const p of [from.position,from.quaternion,from.scale]){
      if(!changed&&(cache[index]!==p.x||cache[index+1]!==p.y||cache[index+2]!==p.z||(p.isQuaternion&&cache[index+3]!==p.w)))changed=true
@@ -71,17 +79,18 @@ export async function buildAppearance(actor,pick,catalog,signal){
    if(!changed)return last
    first=false
    drive(links)
-   if(head===body)head.rig.update()
+   if(head===body)head.rig.update(undefined,probe)
    else{
-    head.rig.update('head')
-    body.rig.update('body')
+    head.rig.update('head',probe)
+    body.rig.update('body',probe)
    }
+   if(probe)return null
    const seam=placeSeam(combo,head.rig,body.rig,pick.dy)
    check(Number.isFinite(seam.after),'领口采样无效')
    last=seam
    return seam
   }
-  return {root:actor.root,pick,pose,
+  return {root:actor.root,pick,pose,observe58:{combo,head,body},
    // Compare the actual two pivots in actor-local space on inspection only.
    alignment(){
     if(!hip)return null

@@ -108,6 +108,7 @@ FILES = {
     "/motion-effects.js": (str(SHARED / "motion-effects.js"), "text/javascript; charset=utf-8"),
     "/room-victory.js": ("room-victory.js", "text/javascript; charset=utf-8"),
     "/room-scene-control.js": ("room-scene-control.js", "text/javascript; charset=utf-8"),
+    "/room-actor-state.js": ("room-actor-state.js", "text/javascript; charset=utf-8"),
     "/material-fixes.js": ("material-fixes.js", "text/javascript; charset=utf-8"),
     "/material-fixes.json": ("material-fixes.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -1789,6 +1790,15 @@ class Handler(BASE["Handler"]):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if route == "/api/trial71" and os.environ.get("BA_TRIAL_REVISION"):
+            return self.cafe_json(200, {"name":"R27.71","revision":os.environ.get("BA_TRIAL_REVISION","")})
+        if route == "/trial-fitting":
+            port = ensure_r11_server(self.server)
+            self.send_response(302)
+            self.send_header("Location", f"http://{self.server.server_address[0]}:{port}/expanded/fitting.html?head=o0AsvYBowqxND1DX&body=XNj7MCkXQiYDqN1q")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if route == "/open-studio":
             port = ensure_r11_server(self.server)
             query = parse_qs(request.query)
@@ -1798,6 +1808,7 @@ class Handler(BASE["Handler"]):
                 return self.cafe_json(200, {"url": url})
             self.send_response(302)
             self.send_header("Location", url)
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if route in ("/interaction/tea", "/interaction/tea/"):
@@ -1806,6 +1817,7 @@ class Handler(BASE["Handler"]):
             port = ensure_r11_server(self.server)
             self.send_response(302)
             self.send_header("Location", f"http://{self.server.server_address[0]}:{port}/interaction/tea")
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if route == "/interaction/source-furniture/":
@@ -1835,6 +1847,7 @@ class Handler(BASE["Handler"]):
                 return self.reply((HERE / "performances/racing/index.html").read_bytes(), "text/html; charset=utf-8")
             self.send_response(302)
             self.send_header("Location", "/interaction/racing/" + ("?" + request.query if request.query else ""))
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if route in ("/interaction/furniture-group/", "/interaction/furniture-group/scene.json"):
@@ -1976,9 +1989,7 @@ class Handler(BASE["Handler"]):
             if name == "index.json":
                 tag = voice_index_tag(index)
                 matched = tag in self.headers.get("If-None-Match", "").split(", ")
-                self.protocol_version = "HTTP/1.1"
                 self.send_response(304 if matched else 200)
-                self.send_header("Connection", "close")
                 self.send_header("ETag", tag)
                 self.send_header("Cache-Control", "no-cache")
                 if not matched:
@@ -2047,9 +2058,7 @@ class Handler(BASE["Handler"]):
 
     def glb_headers(self, status, tag, cache, size=None):
         # Chromium uses ETag-only validators on HTTP/1.1 responses.
-        self.protocol_version = "HTTP/1.1"
         self.send_response(status)
-        self.send_header("Connection", "close")
         self.send_header("ETag", "W/" + tag)
         self.send_header("Cache-Control", cache)
         if size is not None:
@@ -2114,10 +2123,12 @@ if __name__ == "__main__":
     if CANDIDATE_CONTENT.is_file():
         dependencies.append(CANDIDATE_CONTENT)
     mode="workbench" if args.workbench else "cafe"
+    if os.environ.get('BA_TRIAL_REVISION'):
+        mode+='-trial71-'+os.environ['BA_TRIAL_REVISION']
     dependencies.append(APP / "shared/increment42.py")
     dependencies.append(APP / "shared/module66.py")
 
-    mode+="-0.4.0-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
+    mode+="-0.4.1-rc.1-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
                                     os.environ.get("ANI002_LIBRARY66",""),BASE["JP42"]["status66"]())
     start="stages#studio"
     if args.lan_host:
