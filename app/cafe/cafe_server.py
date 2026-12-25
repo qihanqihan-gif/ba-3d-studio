@@ -2128,7 +2128,7 @@ if __name__ == "__main__":
     dependencies.append(APP / "shared/increment42.py")
     dependencies.append(APP / "shared/module66.py")
 
-    mode+="-0.4.1-rc.1-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
+    mode+="-0.4.1-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
                                     os.environ.get("ANI002_LIBRARY66",""),BASE["JP42"]["status66"]())
     start="stages#studio"
     if args.lan_host:
