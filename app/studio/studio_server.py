@@ -18,6 +18,7 @@ import webbrowser
 
 HERE = Path(__file__).resolve().parent
 APP_ROOT = HERE.parent
+import gateway95 as gateway91
 JP42 = runpy.run_path(str(APP_ROOT / "shared/increment42.py"))
 PROJECT = APP_ROOT
 
@@ -29,6 +30,26 @@ _asset_category = _PATHS["asset_category"]
 ASSET_LIBRARY_PATH = APP_ROOT / "asset_library.py"
 ASSET_PREVIEW_PATH = APP_ROOT / "asset_preview.py"
 ASSET_LIBRARY = runpy.run_path(str(ASSET_LIBRARY_PATH))
+SAVED65 = runpy.run_path(str(APP_ROOT / "shelf63.py"))["Shelf"](_PATHS["user_root"]())
+
+
+def preview96(key):
+    if not re.fullmatch('[a-f0-9]{64}',key):
+        raise ValueError('无效预览')
+    item = gateway91.recover(key)
+    path = gateway91.asset(key)
+    if not item or not path:
+        raise ValueError('请重新预览。')
+    blob = path.read_bytes()
+    if len(blob) != item['bytes'] or hashlib.sha256(blob).hexdigest() != key:
+        raise ValueError('预览内容已变化')
+    return item, path, blob
+
+def saved65_identity(item):
+    return dict(id="saved-"+item["sha256"], label=item["name"], sourceName=item["name"],
+                sourceKind="assembled", primaryClass="assembled", sourceLabel="我的人物",
+                aliases=["我的人物"], userOwned=True, archived=False, contentSha256=item["sha256"], assemblyH91=item["head"], assemblyB91=item["body"])
+
 ASSET_PREVIEWS = runpy.run_path(str(ASSET_PREVIEW_PATH))["AssetPreview"](
     ASSET_LIBRARY, _PATHS["user_root"]() / "thumbnails", bundled=HERE / "samples")
 JP42["bind_previews"](ASSET_PREVIEWS)
@@ -45,7 +66,24 @@ def catalog_dependencies(directories=(), *, use_assets=True):
     trees = [*directories, APP_ROOT / "cafe/performances", APP_ROOT / "cafe/victory",
              *PERFORMANCES.seat_roots(_asset_category("furniture"))]
     if use_assets:
-        for root in ASSET_LIBRARY["roots"]():
+        # Queue invalidation for additions and for files that disappear or change
+        # in place. The shelf enumerates only its own validated metadata.
+        files.append(SAVED65.root)
+        try:
+            for directory in SAVED65.checked(SAVED65.root).iterdir():
+                if re.fullmatch("[a-f0-9]{64}", directory.name) and directory.resolve()==directory:
+                    files.extend((directory/"actor.json", directory/"actor.glb"))
+        except (OSError, ValueError, RuntimeError):
+            pass
+        # Record the folder for new/deleted entries and only the direct
+        # files for in-place updates. Do not walk saves, assembled or caches.
+        files.append(user)
+        for path in ASSET_LIBRARY["direct_files"]():
+            files.extend((path, path.with_suffix(".png"), path.with_suffix(".webp")))
+        for root in ASSET_LIBRARY["roots"](include_imports=True):
+            if root == ASSET_LIBRARY["USER_IMPORT_ROOT"]:
+                trees.extend(root / name for name in ("角色", "家具", "场景"))
+                continue
             files.append(root)
             # 只跟踪会影响模型目录的模块，语音库 6233 个文件不进时间戳树。
             trees.extend(root / name for name in (
@@ -62,7 +100,7 @@ def catalog_dependencies(directories=(), *, use_assets=True):
                     trees.append(path)
     return files, trees
 
-SHARED_UI = ("field-walk.js", "fitting-stage.js", "fitting-live.js", "fitting-drive.js", "fitting-face.js", "face58.js", "local-binding.js", "asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js", "load-progress.js", "motion-events.js", "preview43.js")
+SHARED_UI = ("field-walk.js", "fitting-stage.js", "fitting-live.js", "fitting-drive.js", "fitting-face.js", "tone-adapter.js", "face58.js", "local-binding.js", "asset-picker.js", "camera-input.js", "stage-transform.js", "motion-labels.js", "halo-material.js", "studio-version.js", "load-progress.js", "motion-events.js", "preview43.js")
 
 ARCHIVE = APP_ROOT / "archive"
 MOTION_PACK_FILE = HERE / "motion_pack" / "motion_pack.py"
@@ -78,6 +116,7 @@ VENDOR_VIEWER = APP_ROOT / "vendor" / "model-viewer.min.js"
 STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" / "vehicle.html",
           "/studio-export.js": HERE / "studio-export.js",
           "/studio-export-extras.js": HERE / "studio-export-extras.js",
+          "/skirt-reference77.js": HERE / "skirt-reference77.js",
           "/studio-voices.js": HERE / "studio-voices.js",
           "/camera-joystick.js": HERE / "camera-joystick.js",
           "/voice-cues.js": APP_ROOT / "shared" / "voice-cues.js",
@@ -98,9 +137,10 @@ STATIC = {"/interaction/vehicle": APP_ROOT / "cafe" / "performances" / "racing" 
           "/vehicle-view.js": HERE / "vehicle-view.js",
           "/vehicle.js": APP_ROOT / "cafe" / "performances" / "racing" / "vehicle.js",
           "/": HERE / "index.html", "/ui.js": HERE / "ui.js", "/style.css": HERE / "style.css",
-          "/attachments.js": HERE / "attachments.js", "/props.js": HERE / "props.js", "/wrist61.js": HERE / "wrist61.js",
+          "/carry104.js": HERE / "carry104.js", "/attachments.js": HERE / "attachments.js", "/props.js": HERE / "props.js", "/wrist61.js": HERE / "wrist61.js",
           "/face.js": HERE / "face.js", "/toon.js": HERE / "toon.js", "/toon-presets.js": HERE / "toon-presets.js",
           "/gallery.js": HERE / "gallery.js", "/gallery.css": HERE / "gallery.css",
+          "/studio-gallery.js": HERE / "studio-gallery.js",
           **{f"/{name}.js": HERE / f"{name}.js" for name in
              ("interactions", "desk-stage", "tea-stage", "seat-actor", "seat-face", "seat-library", "seat-surface", "seat-cloth", "seat-timeline", "seat-particles", "seat-furniture", "seat-grounding", "seat-exit-contact", "actor-cues", "grip-surfaces", "grip-contact", "wheel-surface", "wheel-contact")},
           "/seat-hand-runtime.js": HERE / "seat-hand-runtime.js",
@@ -118,18 +158,24 @@ STATIC["/motion-effects.js"] = APP_ROOT / "shared/motion-effects.js"
 STATIC["/interaction/victory/groups.json"] = VICTORY_ASSETS / "groups.json"
 EX_SAMPLE = REHEARSAL_ASSETS / "performances" / "ex"
 EX_BROKER_LOCK = threading.Lock()
+SHARED_UI += ("scene-gallery.js","look-capabilities69.js","pair91.js")
+STATIC["/shared/pair91.js"] = APP_ROOT / "shared/pair91.js"
+STATIC["/shared/look-capabilities69.js"] = APP_ROOT / "shared/look-capabilities69.js"
+_CAPABILITY69 = runpy.run_path(str(APP_ROOT / 'capabilities69.py'))['capabilities']
+STATIC["/shared/scene-gallery.js"] = APP_ROOT / "shared/scene-gallery.js"
 STATIC["/fitting-stage.css"] = APP_ROOT / "shared/fitting-stage.css"
 _WARDROBE = HERE / 'wardrobe'
 STATIC['/catalog'] = _WARDROBE/'catalog.json'
+STATIC['/wardrobe/local-motion70.mjs'] = _WARDROBE/'local-motion70.mjs'
 for _name in ('studio62.js','studio62.css','drive.js','flow.js','trial.js','neck.js','guard.js',
-              'tone65.js','tone65_v2.js','contract74.js','seeds62.json','curves.json','look.js','player69.js'):
+              'tone65.js','tone65_v2.js','tone103.js','contract74.js','seeds62.json','curves.json','look.js','player69.js'):
     STATIC['/'+_name] = _WARDROBE/_name
 for _name in ('three.module.js','three.core.js','vendor/GLTFLoader.js','utils/BufferGeometryUtils.js'):
     STATIC['/'+_name] = APP_ROOT/'cafe/performances/racing/vendor'/Path(_name).name
 for _name in ('fitting.html','fitting.js','fitting-data.js','fitting-parts.js','fitting-neck.js',
               'fitting-runtime.js','fitting-height.js'):
     STATIC['/expanded/'+_name] = HERE/'expanded'/_name
-for filename in ("fitting-runtime.js", "fitting.html", "fitting.js", "fitting-data.js", "fitting-parts.js", "fitting-neck.js", "fitting-height.js", "fitting.css"):
+for filename in ("fitting-runtime.js", "fitting.html", "fitting.js", "fitting-data.js", "fitting-parts.js", "fitting-neck.js", "fitting-ring-axis.js", "fitting-height.js", "fitting.css"):
     STATIC["/" + filename] = HERE / filename
 STATIC["/studio/ex/"] = EX_SAMPLE / "index.html"
 STATIC.update({"/studio/ex/" + name: EX_SAMPLE / name for name in
@@ -159,7 +205,8 @@ def capped_model_viewer(content):
     # Optional bridge for the exact bundled viewer. Expose the existing
     # constructors, never install a second renderer or Three in this window.
     # On a vendor upgrade only live fitting should become unavailable.
-    if hashlib.sha256(content).hexdigest() == '6f08d20710be9ac79d316e4208c407a27ee693490a56cbde69c5292fd65713ed':
+    # Git archives use LF and a Windows checkout may use CRLF. Pin the same source in both.
+    if hashlib.sha256(content.replace(b'\r\n',b'\n')).hexdigest() == '140233fbf767b3e2d0269813c8013ada4e59803d5ccbdc07ce399ab50264f1be':
         content = content.replace(b'e.ModelViewerElement=XE,',
             b'e.Fitting=Object.freeze({Vector3:wi,Group:qr,Matrix3:ei,Matrix4:nn,BufferGeometry:fr,'
             b'BufferAttribute:ar,MeshBasicMaterial:Zn,MeshStandardMaterial:sa,Mesh:Tr,DoubleSide:2,'
@@ -676,7 +723,13 @@ class Library:
                 if authoritative:
                     metadata["id"] = authoritative
                 self.model_labels[metadata_key] = metadata
-                ident = self.known.get(key) or authoritative or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
+                # A personal filename must never claim an archive ID or shadow a legacy loose GLB.
+                # NUL cannot be part of a legacy filename. The personal ID survives a folder move.
+                if metadata.get("userOwned"):
+                    prefix = b"user:drop-role\0" if path.parent == ASSET_LIBRARY["USER_DIR"] else b"user:role\0"
+                    ident = "local-" + hashlib.sha256(prefix + key.encode()).hexdigest()[:24]
+                else:
+                    ident = self.known.get(key) or authoritative or "local-" + hashlib.sha256(key.encode()).hexdigest()[:24]
                 # A registered version supplies its stable ID in place of legacy discovery.
                 previous = path_ids.get(path)
                 if previous is not None and previous != ident:
@@ -715,6 +768,14 @@ class Library:
         return {**actor, "label": label, "aliases": list(dict.fromkeys(aliases))}
 
     def identity(self, ident, paths):
+        if ident.startswith("preview-"):
+            row,_,_=preview96(ident[8:])
+            return dict(saved65_identity(row),id=ident,clips=[],preview96=True,sourceLabel="本次预览",aliases=[],primaryClass="temporary",userOwned=False)
+        if ident.startswith("saved-"):
+            item = SAVED65.metadata(ident[6:])
+            if not item:
+                raise ValueError("找不到这份个人底模。")
+            return dict(saved65_identity(item), clips=[])
         if ident in self.archived:
             actor = dict(self.archived[ident])
             if paths:
@@ -735,6 +796,8 @@ class Library:
         # particular, never use local-* IDs here: those IDs are also assigned
         # to unregistered files that already live in the shipped library.
         source_kind = meta.get("sourceKind")
+        if meta.get("userOwned"):
+            actor["userOwned"] = True
         if source_kind in {"persistent", "library"}:
             actor["sourceKind"] = source_kind
             if source_kind == "persistent":
@@ -856,7 +919,7 @@ class Library:
                 paths = self.studio_paths.get(ident, [])
                 actor = self.identity(ident, paths)
                 row = {key: actor[key] for key in ("id", "label", "sourceName", "archived")}
-                for key in ("sourceKind", "sourceLabel"):
+                for key in ("sourceKind", "sourceLabel", "userOwned", "temporaryComposite", "contentSha256"):
                     if actor.get(key):
                         row[key] = actor[key]
                 if actor.get("motionPolicy") == "native-only":
@@ -868,10 +931,29 @@ class Library:
                 if row["available"]:
                     self.add_sidecar_icon(row, paths[0], self.icons)
                 rows.append(row)
+            if self.use_asset_library:
+                try:
+                    rows.extend(dict(saved65_identity(item), available=True) for item in SAVED65.listing()["items"])
+                except (OSError, ValueError, RuntimeError):
+                    pass  # A broken personal folder must not prevent loading the main library.
             return sorted(rows, key=lambda row: (not row["available"], row["sourceName"].casefold()))
 
     def studio_actor(self, ident):
         with self.lock:
+            if self.use_asset_library and re.fullmatch("preview-[a-f0-9]{64}",ident):
+                try:
+                    _,path,_=preview96(ident[8:])
+                    return self.prepare_actor(ident,[path],{},{},{})
+                except (KeyError,TypeError,OSError,ValueError,RuntimeError):
+                    return {"id":ident,"ready":False,"error":"预览已过期，请重新预览。"}
+            if self.use_asset_library and re.fullmatch("saved-[a-f0-9]{64}", ident):
+                entry, path = SAVED65.retrieve(ident[6:])
+                if not entry:
+                    return {"id": ident, "ready": False, "error": "个人底模已移动或内容变化，请检查我的人物。"}
+                try:
+                    return self.prepare_actor(ident, [path], {}, {}, {})
+                except (OSError, ValueError, RuntimeError):
+                    return {"id": ident, "ready": False, "error": "读取个人底模失败，请刷新角色库。"}
             if self.studio_paths is None:
                 self.studio_paths = self.discover()
             paths = self.studio_paths.get(ident)
@@ -1038,12 +1120,16 @@ class Handler(R09_HANDLER):
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        if route == '/api/assembly60':
+            return self.cafe_json(200,gateway91.live())
         expanded = route.startswith(('/expanded/fitting-source/','/expanded/api/fitting-samples'))
         if expanded:
             route = route.removeprefix('/expanded')
         wardrobe = route.startswith('/wardrobe-source/')
         if wardrobe:
             route = '/fitting-source/' + route.removeprefix('/wardrobe-source/')
+        capability = route == "/api/look-capabilities69"
+        if capability: route = "/api/fitting-samples"
         if route == "/api/fitting-samples" or route.startswith("/fitting-source/"):
             try:
                 sources = read_json(HERE / "fitting-sources.json")
@@ -1069,8 +1155,6 @@ class Handler(R09_HANDLER):
                     return None
 
                 rows = read_json(_WARDROBE/'catalog.json') if wardrobe else read_json(HERE / "fitting-data.json")
-                if expanded and os.environ.get("BA_STUDIO_QA_ADDITIONS"):
-                    rows += [dict(row,experimental71=True) for row in read_json(Path(os.environ["BA_STUDIO_QA_ADDITIONS"]))]
                 # R27.74 74-B：目录条目只要在来源登记表里就保留；SHA 不一致不再 404/409，而是由下方 /fitting-source/
                 # 返回 200 + X-Fitting-Degraded 头，客户端自动降级原套并给出友好提示。
                 selected = [m for m in rows if m["id"] in sources]
@@ -1083,7 +1167,11 @@ class Handler(R09_HANDLER):
                             return locate(src, False) is not None
                         except (OSError, RuntimeError, ValueError):
                             return False
-                    return self.cafe_json(200, [m for m in selected if available(m)])
+                    preview = [m for m in selected if available(m)]
+                    if capability:
+                        return self.cafe_json(200, _CAPABILITY69(preview, sources,
+                            read_json(_WARDROBE/'catalog.json'), gateway91.live()))
+                    return self.cafe_json(200, preview)
                 ident = route.removeprefix("/fitting-source/")
                 row = next((m for m in selected if m["id"] == ident), None)
                 if row is None:
@@ -1263,7 +1351,30 @@ class Handler(R09_HANDLER):
                     selected = (gallery / name).resolve()
                     if selected.parent == gallery.resolve():
                         path = selected
+            if self.server.library.use_asset_library and re.fullmatch("/models/preview-[a-f0-9]{64}",route):
+                try:
+                    _,_,blob=preview96(route[-64:])
+                except (KeyError,TypeError,OSError,ValueError,RuntimeError):
+                    return self.send_error(404)
+                self.headers_for(MIME[".glb"],len(blob))
+                self.wfile.write(blob)
+                return
             if route.startswith("/models/"):
+                if self.server.library.use_asset_library and re.fullmatch("/models/saved-[a-f0-9]{64}", route):
+                    key = route[-64:]
+                    try:
+                        item = SAVED65.metadata(key)
+                        if item:
+                            file = SAVED65.checked(SAVED65.root / key / "actor.glb")
+                            with file.open("rb") as stream:
+                                blob = stream.read(item["bytes"]+1)
+                            if len(blob)==item["bytes"] and hashlib.sha256(blob).hexdigest()==key:
+                                self.headers_for(MIME[".glb"], len(blob))
+                                self.wfile.write(blob)
+                                return
+                    except (ValueError, OSError, RuntimeError):
+                        pass
+                    return self.send_error(409, "Saved model changed")
                 with self.server.library.lock:
                     ident = route[8:].split("?", 1)[0]
                     path = self.server.library.files.get(ident)

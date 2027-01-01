@@ -129,3 +129,161 @@
 .switch62 .secondary62 small{color:#5a737a;font-size:11px}
 .switch62 .secondary62 .grid62 label{color:#4a6873;font-size:11px}
 @media(max-width:760px){.switch62 .scope62{font-size:11px;line-height:1.4}}
+
+/* R27.044: keep the body, tone and apply controls together near the top. */
+#studio-controls #outfit69>.sh62{order:-30}
+#studio-controls #outfit69>#now67{order:-29}
+#studio-controls #outfit69:has(#manual62[open])>#feedback69{order:-28}
+#studio-controls #outfit69>#limit69{order:-27}
+#studio-controls #outfit69>#scope62{order:-26}
+#studio-controls #outfit69>#short69{order:-25}
+#studio-controls #outfit69>#manual62{order:-24;border-top:1px solid #b9d9d5;padding-top:7px;gap:6px}
+#studio-controls #manual62 .primary62{grid-template-columns:minmax(0,1fr);margin-top:0}
+#studio-controls #manual62 .secondary62 .grid62{grid-template-columns:minmax(0,1fr)}
+#studio-controls #manual62 .secondary62{gap:5px;padding-top:6px}
+#studio-controls #manual62 #apply62{margin:2px 0 4px}
+#studio-controls #outfit69>label:has(#tone65){order:-23}
+#studio-controls #outfit69>label:has(#tone65v2){order:-22}
+#studio-controls #outfit69>#compare65{order:-21}
+#studio-controls #outfit69>#hint65{order:-20}
+#studio-controls #outfit69>.row62:has(#near65){order:-19}
+#studio-controls #outfit69>#endChoice69{order:-18}
+#studio-controls #outfit69>.memory67{order:-17}
+#motionGate45{display:grid;gap:6px;background:#eff8f6;border:1px solid #c3dfdb;border-radius:8px;padding:9px 10px;margin:5px 0;line-height:1.45;color:#164d4c}
+#motionGate45 strong{font-size:13px}
+#studio-controls #motionGate45 button{color:white;background:#006e6b;border-color:#006e6b;min-height:36px;height:auto;white-space:normal}
+#studio-controls #motionGate45 small{color:#345f63;line-height:1.45}
+#studio-controls #now67{overflow-wrap:anywhere}
+/* Keep the real model in view while the compact appearance controls scroll. */
+@media(max-width:760px) and (min-height:475px){
+ html:not([data-studio-watch]) .workspace:has(#manual62[open]:not([hidden])){
+   display:block;height:auto;--pinned58:clamp(188px,39dvh,402px)
+ }
+ html:not([data-studio-watch]) .workspace:has(#manual62[open]:not([hidden]))>.preview{
+   position:sticky;top:0;z-index:8;align-self:start;background:#fff;
+   height:var(--pinned58);display:flex;flex-direction:column;min-height:0;
+   box-shadow:0 4px 14px #0a343928
+ }
+ html:not([data-studio-watch]) .workspace:has(#manual62[open]:not([hidden]))>.preview>.scene{
+   min-height:0!important;flex:1;height:auto!important
+ }
+ .workspace:has(#manual62[open]:not([hidden])) .preview :is(.studio-stage-toolbar,.transport-foot,.now,.preview-resize){display:none}
+ .workspace:has(#manual62[open]:not([hidden])) .preview .transport{padding:4px 8px;gap:2px}
+ .workspace:has(#manual62[open]:not([hidden]))>.preview .scrub{margin:0}
+ .workspace:has(#manual62[open]) #studio-controls{overflow:visible;margin-top:8px}
+ .workspace:has(#manual62[open]) #studio-controls :is(button,summary,select,details,input){scroll-margin-block:calc(var(--pinned58,0px) + 10px) 14px}
+ #studio-controls #outfit69:not([data-mode=simple]):has(#manual62[open]) #manual62{order:-31}
+ #studio-controls #manual62[open] #apply62,#studio-controls #manual62[open] #motionGate45{position:sticky;bottom:5px;z-index:4;box-shadow:0 -3px 12px #163d4015}
+ #studio-controls #manual62[open] .grid62{margin:0;gap:4px}
+ #studio-controls #manual62[open] :is(#follow62,.secondary62>small){display:none}
+ #studio-controls #manual62[open] .secondary62{padding:0;border:0}
+ #studio-controls #manual62[open] .grid62 label{display:flex;gap:12px;align-items:center;justify-content:space-between;font-size:13px}
+ #studio-controls #manual62[open] .grid62 select{width:78%;min-height:36px}
+}
+/* 061 · Keep the live motion first. One pair of fields edits the selected actor. */
+#studio-controls #outfit69[data-mode=simple]{gap:9px;background:#fff;border:0;border-block:1px solid #dce7e6;border-radius:0;padding:14px 16px;flex-shrink:0}
+#outfit69[data-mode=simple] :is(#follow62,.secondary62>small,#support45){display:none}
+#outfit69[data-mode=simple] #limit69{line-height:1.48}
+#studio-controls #outfit69[data-mode=simple] #manual62{order:-24;border:0;padding:0}
+#studio-controls #outfit69[data-mode=simple] #recall61{order:-28;min-height:40px}
+#studio-controls #outfit69[data-mode=simple] #note61{order:-28}
+#studio-controls #outfit69[data-mode=simple] #scope62{order:-22}
+#studio-controls #outfit69[data-mode=simple] .secondary62 .grid62{margin-bottom:7px}
+#studio-controls #outfit69[data-mode=simple] #limit69:has(+ #scope62 + #manual62[open]){display:none}
+#studio-controls #outfit69[data-mode=simple] #manual62 .who69:not(:has(#dirty69:not([hidden]))){display:none}
+#studio-controls #outfit69[data-mode=simple] .secondary62{padding:0;border:0;margin:0}
+#studio-controls #outfit69[data-mode=simple] .grid62 label{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:center;gap:6px;font-size:13px}
+#studio-controls #outfit69[data-mode=simple] .grid62 select{width:100%;height:36px}
+#studio-controls #outfit69[data-mode=simple] #apply62{width:100%;margin:10px 0 0}
+#studio-controls #outfit69[data-mode=simple] #now67{background:#edf7f5;color:#174841;font-size:12px}
+#studio-controls #outfit69[data-mode=simple] #manual62 summary,#tools61 summary{font-size:13px;font-weight:650;cursor:pointer}
+#studio-controls #tools61[open]{display:grid;gap:8px}
+#tools61 summary{padding:6px 0;color:#245968}
+#tools61 #compare65{width:100%}
+#studio-controls .motions{padding:14px 16px;border:0}
+#studio-controls .motions .performance-heading{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#studio-controls #source61{margin-left:auto;color:#006b60;background:#f0f9f7;border:1px solid #c3e4de;border-radius:7px;max-width:100%;overflow-wrap:anywhere;padding:6px 9px;font-size:12px;cursor:pointer}
+#studio-controls #recall61{color:#075f53;background:#e7f6f1;border-color:#a7dacf}
+#note61{color:#964112}
+#studio-controls .selection{padding:12px 16px;flex-shrink:0}
+#studio-controls .selection-summary{display:flex;cursor:pointer;font-size:13px}
+#studio-controls .selection-summary small{display:block;font-weight:400;color:#53716e}
+#studio-controls .selection .section-heading h2{display:none}
+#studio-controls .selection .section-heading{display:flex;margin:6px 0}
+#clips [data-outfit61=original] small{color:#94511d}
+#clips [data-outfit61=try] small{color:#006b60}
+#original61{box-sizing:border-box;padding:22px;width:min(390px,calc(100% - 26px));border:1px solid #cadfdd;border-radius:17px;box-shadow:0 16px 65px #092e4736;background:#fff;color:#142d41}
+#original61::backdrop{background:rgba(12,37,51,.43)}
+#original61 small{font-weight:650;color:#006f63}
+#original61 h2{font-size:19px;line-height:1.4;margin:6px 0}
+#original61 p{font-size:14px;color:#3a5264;line-height:1.7;overflow-wrap:anywhere;margin:8px 0 18px}
+#original61 form>div{display:flex;gap:9px;flex-wrap:wrap}
+#original61 button{flex:auto;font:inherit;font-size:14px;font-weight:600;min-height:42px;border-radius:9px;cursor:pointer;padding:7px 12px;border:1px solid #b7cfd6;background:white;color:#24475a}
+#original61 #originalStay61{color:white;background:#006d62;border-color:#006d62}
+#original61 button:focus-visible{outline:2px solid #008c74;outline-offset:2px}
+/* Solo character controls share one gallery. The stage title reflects committed
+   state while green outlines mark uncommitted selections. */
+#studio-controls #outfit69[data-mode=simple]{border-top:0;gap:10px;padding:15px 16px 12px}
+#studio-controls #outfit69 #identity-target{color:#00695e;background:#eff8f6;border:1px solid #c3ded9;padding:5px 10px;min-height:32px}
+#studio-controls #outfit69[data-ready=false] #identity-target{background:#006f66;color:white;min-height:40px;padding-inline:18px}
+#studio-controls #outfit69 .sh62 h2,#studio-controls .motions h2{font-size:16px}
+#studio-controls #outfit69[data-mode=simple] #manual62>summary,#studio-controls #outfit69[data-mode=simple] .who69{display:none}
+#studio-controls #manual62[open]>.parts64{display:grid;gap:6px;min-width:0}
+#studio-controls #manual62 .parts64 button,#studio-controls button#motion-source-open{
+ box-sizing:border-box;display:grid;grid-template-columns:34px 32px minmax(0,1fr) 9px;align-items:center;gap:8px;
+ padding:6px 13px 6px 10px;text-align:left;color:#142f42;background:#f8fbfa;border:1px solid #cfdfda;
+ width:100%;max-width:100%;margin:0;min-height:46px;border-radius:9px;cursor:pointer;font:inherit}
+#studio-controls #manual62 .parts64 button:after,#studio-controls #motion-source-open:after{
+ content:'';height:6px;width:6px;display:block;border:solid #357569;border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+#studio-controls :is(.parts64 button,#motion-source-open)>span:first-child{font-size:13px;font-weight:500;color:#42635e}
+#studio-controls :is(.parts64 button,#motion-source-open) strong{font-size:13px;font-weight:650;overflow-wrap:anywhere;white-space:normal;text-align:left}
+#studio-controls :is(.parts64 button,#motion-source-open) .photo64{display:grid}
+#studio-controls :is(.parts64 button,#motion-source-open) .gallery-portrait{width:32px;height:32px;border-radius:8px;overflow:hidden}
+#studio-controls #manual62 .parts64 button:not(:disabled):hover,#studio-controls #motion-source-open:not(:disabled):hover{background:#eff8f6;border-color:#57a99a}
+#studio-controls #manual62 .parts64 button[data-changed=true]{background:#eaf8f3;border-color:#44a28f;box-shadow:inset 3px 0 #008175}
+#studio-controls #manual62 .change64:has(button:not([hidden])){display:flex;align-items:stretch;gap:8px;margin-top:8px}
+#studio-controls #outfit69[data-mode=simple] #manual62 .change64 button{min-height:38px;margin:0;position:static;box-shadow:none}
+#studio-controls #manual62 .change64 #apply62{flex:1}
+#studio-controls .change64 #reset64:only-child{flex:auto}
+#studio-controls #origin64{order:-18;display:flex;align-items:center;justify-content:space-between;gap:5px;color:#526d68;font-size:12px}
+#studio-controls #origin64 #restore62{flex:none;color:#006b5d;font-weight:600;cursor:pointer}
+#studio-controls #origin64 #build65{min-height:38px;background:#00736a;border:1px solid #00736a;color:white;padding:7px 13px;flex:1}
+#studio-controls #origin64 #build65:hover{background:#005c55}
+#studio-controls #origin64 #build65:focus-visible{outline:2px solid #087160;outline-offset:3px}
+#studio-controls #origin64 #restore62{min-height:38px;padding-inline:10px}
+#studio-controls #origin64[hidden]{display:none}
+#studio-controls #outfit69 #whole64{order:-29;overflow-wrap:anywhere}
+#studio-controls #outfit69 #tools61{padding:7px 0 0}
+#studio-controls .motions{padding:13px 16px;flex-shrink:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#studio-controls .motions #open-motion-picker{margin:0;min-height:40px;background:#fff}
+#studio-controls #outfit69 #tone65{color:#204539;border-color:#cfdfda;height:35px}
+#studio-controls .selection .selection-summary{justify-content:flex-start;align-items:center;gap:7px;font-weight:600;color:#264454}
+#studio-controls .selection .selection-summary:before{content:'▸';color:#007366}
+#studio-controls .selection[open] .selection-summary:before{content:'▾'}
+#studio-controls #identity-voice{font-size:12px;color:#007462;margin-left:6px}
+#studio-controls :is(#manual62 button,#motion-source-open,#identity-target):focus-visible{outline:2px solid #008c74;outline-offset:2px}
+html:not([data-studio-watch]) body #compact69{display:none!important}
+@media(max-width:760px){
+ #studio-controls #outfit69[data-mode=simple]{padding:10px 12px;gap:7px}
+ #studio-controls #manual62 .parts64 button,#studio-controls button#motion-source-open{min-height:44px;padding-block:5px}
+ #studio-controls .motions{padding:10px 12px}
+ #studio-controls #outfit69 #identity-target{min-height:38px}
+}
+/* One block for the two draft slots, visually separate from casting and motion. */
+#studio-controls .entry66,#studio-controls .parts-caption66{display:none}
+#studio-controls #outfit69[data-mode=simple][data-ready=false] .entry66{
+ display:block;font-size:12px;line-height:1.55;color:#506c68;order:-29}
+#studio-controls #outfit69[data-mode=simple] #manual62[open]>.parts64{
+ border:1px solid #c8ddd8;border-radius:12px;padding:0 9px 3px;background:#f6faf8;gap:0}
+#studio-controls #outfit69[data-mode=simple] .parts-caption66{
+ display:flex;align-items:baseline;justify-content:space-between;gap:4px;
+ color:#244841;font-size:13px;padding:9px 2px 5px}
+#studio-controls button#motion-source-open{grid-template-columns:56px 32px minmax(0,1fr) 9px}
+#studio-controls .parts-caption66 span{font-size:11px;color:#57716a}
+#studio-controls #outfit69[data-mode=simple] #manual62 .parts64 button{
+ border:1px solid transparent;border-radius:7px;background:transparent;padding:6px 6px 6px 3px;margin:2px 0}
+#studio-controls #outfit69[data-mode=simple] #manual62 .parts64 #body64:not([data-changed=true]){
+ box-shadow:0 -1px #dbe8e3}
+#studio-controls #outfit69[data-mode=simple] #manual62 .parts64 button[data-changed=true]{
+ background:#e0f5ed;border-color:#75b8ae;box-shadow:inset 3px 0 #008175}
+#studio-controls #outfit69[data-mode=simple] #manual62 .parts64 button:enabled:hover{background:white;border-color:#80bbae}

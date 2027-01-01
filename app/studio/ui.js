@@ -1,3 +1,7 @@
+import {installTone103} from '/tone103.js';
+let tone103;
+import {setup91} from "/shared/pair91.js";
+let picker91=null;
 import {previewText} from '/shared/preview43.js';
 import {slowLoadMs} from '/shared/load-progress.js';
 import {frameVehicle} from "./vehicle-view.js";
@@ -5,7 +9,8 @@ import {MotionPlayer} from "./engine.js";
 import {createFittingPanel} from '/shared/fitting-stage.js';
 let studioFitting;
 import {clipDisplayLabel, motionLabel, motionClipSourceName, motionClipIndex, loadExSkillLabels, exSkillLabel} from "./motion-labels.js";
-import {setupGallery,describeForm} from "./gallery.js";
+import {setupGallery,describeForm,take94,name94} from "./gallery.js";
+import {studioContext} from "./studio-gallery.js";
 import {renderPickerCategories, wirePickerDialog} from "/shared/asset-picker.js";
 import {setupInteractions} from "./interactions.js";
 import {motionBorrowOptions,jointOrderModeLabel} from "/global-settings.js";
@@ -33,10 +38,12 @@ const loadNumber = modelLoading.querySelector("span");
 const targetMenu = byId("target");
 const donorMenu = byId("donor");
 const range = byId("time");
-const gallery = setupGallery(targetMenu,donorMenu,id=>studioFitting?.suffix(id,id)||"");
 const kinds = {cafe:"家具动作", jointVictory:"联合胜利"};
 const studioParams = new URLSearchParams(location.search);
 const emptyStudio = studioParams.get("empty") === "1"; let flow62=null;
+const gallery = setupGallery(targetMenu,donorMenu,emptyStudio ? purpose=>studioContext({
+  purpose, target:targetMenu, donor:donorMenu, head:byId('head62'), body:byId('body62'), wardrobe:flow62
+}) : null);
 const studioDemo = new Map([
   ["ensemble",{actor:"g85SWqBPjk8NzICm",donor:"g85SWqBPjk8NzICm",group:"1"}],
   ["export",{actor:"Aj5e1umXFG0vrkh1",donor:"nnQ2BY2S7F1TDCu3"}],
@@ -44,9 +51,20 @@ const studioDemo = new Map([
 const hubAttempt = studioParams.get("hubAttempt");
 const randomActor = byId("randomActor"), retryActor = byId("retryActor");
 let player, actors = [], donor, target, clip, epoch = 0, active = false;
+let automaticMotionSource96=null, manualMotionSource96=false;
 let jp42InitialConsumed = false;
+let comboInitialConsumed = false;
 let ensemble;
 const exportModelButton = byId("exportModel");
+byId("motionTitle").style.whiteSpace="normal";
+byId("motionTitle").style.overflowWrap="anywhere";
+const savedActorStyle95=document.createElement("style");
+savedActorStyle95.textContent=`
+#studio-controls #composer91 #make91.saved95-secondary{background:#f3f7f5;border-color:#d2dfdb;color:#526b6d;box-shadow:none;font-weight:550}
+#studio-controls #composer91 #make91.saved95-secondary:hover:enabled{background:#eaf2ef}
+`;
+document.head.append(savedActorStyle95);
+
 const ownMotionButton = byId("studio-own-motion");
 ownMotionButton.addEventListener("click", restoreOwnMotion);
 let victoryGroups = [];
@@ -138,25 +156,68 @@ const scenes = setupInteractions(() => target, () => {
 });
 
 function title(actor) {
-  const label=actor?.label || actor?.sourceName || "—";
+  const label=name94(actor?.id,actor?.label || actor?.sourceName || "—");
   return actor?.jp42?.source58 ? label.replace(" · 关卡原件"," · 关卡") : label;
 }
+function actorIdentity95(actor){
+  if(actor?.sourceKind==="assembled"){
+    const head=actors.find(row=>row.id===actor.assemblyH91);
+    const body=actors.find(row=>row.id===actor.assemblyB91);
+    if(head&&body)return title(head)+"头 × "+title(body)+"身";
+  }
+  const base=title(actor);
+  const fitting=actor?.id===target?.id?studioFitting?.suffix(actor.id,actor.id)||"":"";
+  return base+fitting;
+}
+function motionIdentity95(appearance,source,take){
+  if(!appearance?.id)return "选择角色";
+  const actor=actorIdentity95(appearance);
+  if(!take)return actor+" · 静态模型";
+  const action=clipTitle(take);
+  return source?.id&&source.id!==appearance.id
+    ? actor+" · 借用 "+actorIdentity95(source)+" / "+action
+    : actor+" · 自带动作 / "+action;
+}
 function renderIdentities() {
-  const actorButton = byId("identity-target"), donorButton = byId("identity-donor");
-  const appearance = target ? studioFitting?.suffix(target.id,target.id)||"" : "";
-  actorButton.toggleAttribute("data-dressed",!!appearance);
-  actorButton.querySelector("strong").textContent = target ? title(target)+appearance : "选择角色";
-  actorButton.title=actorButton.querySelector("strong").textContent;
-  donorButton.querySelector("strong").textContent = donor ? title(donor) : "本人";
-  byId("identity-voice").textContent = title(target);
+  const actorButton = byId("identity-target"), source = byId("motion-source-open");
+  const flow=byId('outfit69').dataset.flow91;
+  actorButton.textContent=target?'换整套':flow==='assemble'?'选择出镜角色':'选择角色';
+  actorButton.title = target ? "更换出镜角色和语音，保留可用的动作来源" : "从图鉴选一个角色";
+  actorButton.disabled = targetMenu.disabled;
+  source.disabled = donorMenu.disabled;
+  gallery.display(donorMenu,source,"选择来源");
+  const one96=byId('pick96');
+  one96.disabled=targetMenu.disabled;
+  const native96=byId('native96'),origin96=byId('borrow-note97');
+  const hasNative96=Boolean(target?.clips?.some(c=>c.ready));
+  byId('carry-export104').hidden=!target?.assemblyB91;
+  native96.hidden=!(target&&donor&&target.id!==donor.id&&hasNative96);
+  native96.textContent='换回自带动作';
+  native96.title=target?'切回「'+actorIdentity95(target)+'」自己的动作':'';
+  const auto96=!!(target&&donor&&automaticMotionSource96&&automaticMotionSource96.targetId===target.id&&automaticMotionSource96.donorId===donor.id);
+  origin96.hidden=!(target&&donor&&target.id!==donor.id&&!hasNative96);
+  origin96.textContent=auto96
+    ? '此组合没有自带动作，已自动借用「'+actorIdentity95(donor)+'」的动作。可在「动作来源」里更换。'
+    : target&&donor&&target.id!==donor.id&&!hasNative96
+      ? actorIdentity95(target)+'没有自带动作，当前动作来自'+actorIdentity95(donor)+'。'
+      : '';
+  if(hasNative96&&donor?.id===target?.id&&target?.assemblyB91){
+    const from=actors.find(item=>item.id===target.assemblyB91);
+    if(from){
+      origin96.hidden=false;
+      origin96.textContent='自带动作沿用「'+title(from)+'」的动作和可用道具。';
+    }
+  }
+  one96.querySelector('.photo64').hidden=!target;
+  gallery.display(targetMenu,one96,"从图鉴选择");
+  byId('soloHint96').textContent=target?.preview96?'当前为临时预览，回到「换头换身」可保存。':target?'下方可借用其他角色的动作。':'先选角色，再在下方选动作。';
+  byId("identity-voice").textContent = target?.sourceKind==='assembled'?'暂无专属语音':title(target);
   const badge = byId("actorAppearance");
-  const head = studioFitting?.headSource(target?.id);
-  badge.textContent = head && head!==target.id ? appearance.replace(/^\s*·\s*/, "") : "";
+  const appearance = target ? studioFitting?.suffix(target.id,target.id)||"" : "";
+  badge.textContent = appearance.replace(/^\s*·\s*/, "");
+  if(target?.preview96)badge.textContent="临时预览 · 未入库";
   badge.hidden = !badge.textContent;
   badge.title = badge.textContent;
-  actorButton.disabled = targetMenu.disabled;
-  donorButton.disabled = donorMenu.disabled;
-  byId("identity-swap").disabled = !target?.ready || !donor?.ready || target.id === donor.id;
   refreshExport();
 }
 const exportDialog=byId("glb-export-dialog");
@@ -169,9 +230,19 @@ function refreshExport() {
   exportModelButton.disabled=exporting || !canExport;
   const fitted=studioFitting?.hasChanges();
   byId('fit-export-note').hidden=!fitted;
-  exportModelButton.textContent=fitted?'恢复原套后可导出（不含换身）':'导出模型＋动作';
-  exportModelButton.title=fitted?'试穿仅限本场。请先恢复原套再导出模型。':'保存出镜角色与当前动作，可在 Blender 中打开';
+  const assembled=Boolean(target?.assemblyB91);
+  exportModelButton.textContent=fitted?'请先保存并使用独立人物':assembled?'导出原色模型＋动作':'导出模型＋动作';
+  exportModelButton.title=fitted?'在人物区保存并使用独立人物，即可导出该人物与动作。':assembled?'导出原色模型和当前动作，不含播放时补挂的道具。':'保存出镜角色与当前动作，可在 Blender 中打开';
 }
+const exportNote100=byId('export-location100');
+function showExportDestination100(){
+  let seen=false;
+  try{seen=localStorage.getItem('ba100:glb-help')==='seen'}catch{}
+  exportNote100.hidden=seen||exportModelButton.disabled;
+}
+byId('studio-exports').addEventListener('beforetoggle',e=>{
+  if(e.newState==='open')showExportDestination100();
+});
 exportModelButton.addEventListener("click",async()=>{
   if(exportModelButton.disabled) return;
   const session=player.session, serial=epoch, startTime=session.time, auxiliaryTime=session.auxiliaryTime;
@@ -196,6 +267,7 @@ exportModelButton.addEventListener("click",async()=>{
     link.href=blobUrl;
     link.download=(recipe.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g,"_").slice(0,155) || "角色动作")+".glb";
     document.body.append(link);link.click();link.remove();
+    try{localStorage.setItem('ba100:glb-help','seen')}catch{}
     setTimeout(()=>URL.revokeObjectURL(blobUrl),60000);
     status.textContent=result.warnings.length?"已导出身体与动作。"+result.warnings.join("；"):"已导出模型和当前动作";
   } catch(error) {
@@ -211,20 +283,7 @@ exportModelButton.addEventListener("click",async()=>{
 });
 exportDialog.querySelector("button").onclick=()=>exportDialog.close();
 byId("identity-target").onclick = event => gallery.open(targetMenu, event.currentTarget);
-byId("identity-donor").onclick = event => gallery.open(donorMenu, event.currentTarget);
-byId("identity-swap").onclick = () => {
-  if (!target?.ready || !donor?.ready || target.id === donor.id) return;
-  stopStudioVoice();
-  const preference = {playing:playbackState().playing, time:0};
-  const nextTarget = donor.id, nextDonor = target.id;
-  byId("query").value = "";
-  saveResume({target:nextTarget, donor:nextDonor, clip:null, ...preference});
-  if (emptyStudio) return selectStudio(nextTarget, nextDonor, preference);
-  fillSelectors(nextTarget, nextDonor);
-  clip = selectPreferred(donor.clips, null);
-  drawClips();
-  perform(preference);
-};
+byId("motion-source-open").onclick = event => gallery.open(donorMenu, event.currentTarget);
 function keyOf(item) {
   if(item.jp42Id) return JSON.stringify(["jp42",item.jp42Id]);
   if (item.kind === "supplemental") return JSON.stringify([item.kind, item.sourceKey, item.sourceIndex, item.name]);
@@ -261,6 +320,10 @@ function message(text, loading = false) {
 }
 function selectPreferred(clips, previous) {
   const same = previous && clips.find(c => keyOf(c) === keyOf(previous));
+  const paired94={"jp42_gacha_arona":"Arona_Original_AroPla_Cacha_02_Idle","jp42_gacha_plana":"Plana_Original_AroPla_Cacha_02_Idle"};
+  const preferred94=donor?.id && donor.id===target?.id && Object.hasOwn(paired94,donor.id)
+    ? clips.find(c=>c.ready&&c.jp42Id&&c.name===paired94[donor.id]) : null;
+  if(preferred94)return same || preferred94;
   const native=clips.filter(c=>c.jp42Id);
   const added=native.filter(c=>c.fieldExtra);
   if(added.length && donor?.jp42?.batch52) return same || added.find(c=>c.name.endsWith('_Pondering')) || added.find(c=>c.name.endsWith('_Move_Ing')) || added[0];
@@ -295,16 +358,25 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
   const total=demos.querySelectorAll('button:not([hidden])').length;
   demos.hidden=studioParams.get('examples')!=='1' || !total;
   byId('example-count').textContent='（'+total+'）';
-  const list = byId("allActors").checked ? actors : available;
+  const list = [...(byId("allActors").checked ? actors : available)];
+  if(target?.preview96&&target.id===keepTarget)list.push(target);
   for (const menu of [targetMenu, donorMenu]) {
     const menuList = list;
+    // The donor picker is an action-source control. Put regular students
+    // first so a new user does not land on drones, furniture or enemies.
+    const orderedList = menu === donorMenu ? [...menuList].sort((a,b) => {
+      const rank = actor => actor.primaryClass === 'student' ? 0 :
+        actor.primaryClass === 'npc' ? 1 : actor.primaryClass === 'local' ? 2 :
+        actor.primaryClass === 'temporary' ? 3 : actor.primaryClass === 'enemy' ? 5 : 4;
+      return rank(a)-rank(b) || title(a).localeCompare(title(b),'zh-CN');
+    }) : menuList;
     menu.replaceChildren();
     if (emptyStudio) {
       const placeholder = new Option(menu === targetMenu ? "选择出镜角色" : "与出镜角色相同", "");
       placeholder.disabled = true;
       menu.add(placeholder);
     }
-    for (const actor of menuList) {
+    for (const actor of orderedList) {
       const display = title(actor);
       const option = new Option(display + (actor.ready ? "" : " · 未就绪"), actor.id);
       describeForm(option,actor);
@@ -314,6 +386,7 @@ function fillSelectors(keepTarget, keepDonor, {keepLoaded = false} = {}) {
       option.dataset.ready = String(actor.ready);
       option.dataset.aliases = (actor.aliases || []).join(" ");
       if (actor.icon) option.dataset.icon = actor.icon;
+      if(actor.sourceKind==='assembled'&&actor.assemblyH91)option.dataset.portrait96=actor.assemblyH91;
       menu.add(option);
     }
     const current = menu === targetMenu ? target : donor;
@@ -599,7 +672,10 @@ function createClipRow({option, victory, binding, scene, label, original, index,
     : scene.sourceWindow ? "打开游戏时间轴" : "打开互动")
     : option.ready ? Number(option.duration).toFixed(2) + " s"
     : (binding?.note || kinds[option.kind] || (donor?.ready ? "缺片段" : "未入库"));
-  const caption = [index, status].filter(Boolean).join(" · ");
+  const outfitHint = option.ready&&!victory&&!scene&&flow62?.visible()
+    ? (flow62.canCarry(target,donor,option) ? "可试穿" : "仅原套") : "";
+  const caption = [outfitHint,index, status].filter(Boolean).join(" · ");
+  if(outfitHint)row.dataset.outfit61=outfitHint==='仅原套'?'original':'try';
   detail.textContent = option === clip ? "已选 · " + caption : caption;
   clipRows.set(option, {row, detail, caption});
   if (option === clip) markedClipRow = clipRows.get(option);
@@ -763,13 +839,14 @@ function restoreOwnMotion() {
   return perform(preference,false,{keepCamera:true});
 }
 function experimentalStatus(state) {
-  if(state.articulated)return "试借 · 仅身体 19 点，表情与道具未同步";
   const mapped=Number(state.mapped)||0;
-  const trial=state.jointOrderMapped
-    ? " · 强制借播 · "+jointOrderModeLabel(state.jointOrderBorrowMode)+" · "+state.jointOrderMapped+" 对"
-    : state.jointOrderReason ? " · "+state.jointOrderReason : "";
-  return (emptyStudio?"就绪 · ":"")+"实验性重定向 · "+mapped+" 处骨骼匹配"+trial+
-    (!mapped && !state.jointOrderMapped?"，模型保持静姿":"");
+  const joint=Number(state.jointOrderMapped)||0;
+  const detail=[mapped+" 处骨骼匹配",joint?joint+" 对强制借播关节":null,
+    state.jointOrderReason||null].filter(Boolean).join(" · ");
+  byId("binding").title=detail;
+  if(state.articulated)return "实验性试借 · 仅身体联动，表情与道具未同步";
+  const route=joint?"强制借播":mapped?"动作已连接":"未匹配，模型保持静姿";
+  return (emptyStudio?"就绪 · ":"")+"实验性重定向 · "+route;
 }
 
 function isExperimentalPair(appearance, source) {
@@ -795,7 +872,7 @@ async function restorePlayable(error) {
 }
 async function perform(preference, allowRestore = true, {keepCamera = false, inheritedMotion = false} = {}) {
   if (active && lastPlayable) lastPlayable.playback = playbackState();
-  const mayRestore = isExperimentalPair(target,donor) || (borrowOptions.extremeBorrow && target?.id !== donor?.id);
+  const mayRestore = target?.sourceKind==='assembled' || isExperimentalPair(target,donor) || (borrowOptions.extremeBorrow && target?.id !== donor?.id);
   nextPlayback = preference;
   retryActor.hidden = true;
   byId("studioActions").hidden = !emptyStudio;
@@ -823,14 +900,16 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     bagToggle.disabled = true;
     bagToggle.parentElement.hidden = true;
   }
+  tone103?.clear();
   player.pause();
   transport();
   if (!ensemble?.hasGroups() && !flow62?.visible()) stage.style.visibility = "hidden";
   byId("actorTitle").textContent = title(target);
   const motionName = clip && [...new Set([clipTitle(clip), motionClipSourceName(clip), motionClipIndex(clip)])]
     .filter(Boolean).join(" · ");
-  setInfo("motionTitle",clip ? title(donor)+" / "+clipTitle(clip) : "静态模型",
-    clip ? clipTitle(clip) : "静态模型",clip ? title(donor)+" / "+motionName : "");
+  const identityLine95=motionIdentity95(target,donor,clip);
+  const preparingLine95="准备出镜 · "+identityLine95;
+  setInfo("motionTitle",preparingLine95,preparingLine95,clip?[identityLine95,motionName].filter(Boolean).join(" · "):identityLine95);
   byId("binding").textContent = emptyStudio ? "正在加载模型" : "等待素材";
   const missing = !target ? "将模型放入角色库，然后刷新。"
     : !target.ready ? (target.error || "出镜模型未就绪，请加入对应的 GLB 后刷新。")
@@ -839,6 +918,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
   if (missing) {
     player.dispose();
     if (emptyStudio) byId("binding").textContent = "加载失败";
+    setInfo("motionTitle","未能出镜 · "+identityLine95,"未能出镜 · "+identityLine95,missing);
     message(missing);
     return;
   }
@@ -882,6 +962,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     if (borrowOptions.extremeBorrow) player.setJointOrderBorrowOptions(borrowOptions.jointOrderBorrowMode,borrowOptions.jointOrderBorrowStrength);
     const state = player.inspect();
     if (!state.ready) throw Error("播放器未能建立骨架");
+    tone103.attach(actor,player.session?.destination?.scene);
     const modelChanged=framedModel!==state.loadedModel.uuid;
     const geometry=player.trialFrame();
     const hadLarge=largeProp;
@@ -917,6 +998,11 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
       if(flight62.play&&player.session?.duration)player.play()
     }
     active = true;
+    document.documentElement.removeAttribute('data-no-actor94');
+    picker91?.actor(target);
+    const shown95=motionIdentity95(target,donor,clip);
+    setInfo("motionTitle",shown95,shown95,[shown95,motionName].filter(Boolean).join(" · "));
+
     studioFitting?.refresh();
     if (target?.jp42 && window.parent!==window && document.referrer) {
       window.parent.postMessage({type:"ani002-42-pair",group:target.jp42.group}, new URL(document.referrer).origin);
@@ -968,11 +1054,11 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     message("");
     const status = byId("binding");
     if (!clip) status.textContent = "静态模型";
-    else if (target.id === donor.id) status.textContent = "原生动作";
+    else if (target.id === donor.id) status.textContent = target.assemblyB91 ? (state.carried104?.length ? "自带动作 · 持物随身体" : "自带动作") : "原生动作";
     else if (state.mode === "retarget" && state.experimental) {
       status.textContent = experimentalStatus(state);
     } else {
-      status.textContent = "身体重定向 · " + (Number.isFinite(Number(state.mapped)) ? Number(state.mapped) : 0) + " 处骨骼匹配";
+      status.textContent = "借用动作";
     }
     if (emptyStudio && !state.experimental) status.textContent = "就绪 · " + status.textContent;
     const wrist=state.props?.wristFollow;
@@ -981,10 +1067,13 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     const borrowed = state.props?.cloned || [];
     if (wrist?.enabled) status.textContent += " · 持物适配";
     else if (borrowed.length) status.textContent += placement?.contact.length ? " · 含握持适配" : " · 道具随来源动作";
-    const short=!clip?'静态模型':target.id===donor.id?'原生动作':
-      state.experimental?(state.jointOrderMapped?'强制借播':state.mapped?'试借 · '+state.mapped+' 骨':'未匹配 · 静姿'):
-      '重定向 · '+(Number(state.mapped)||0)+' 骨';
-    setInfo("binding",status.textContent,short,[status.textContent,...borrowed].join(" · "));
+    const short=!clip?'静态模型':target.id===donor.id?(target.assemblyB91?'自带动作':'原生动作'):
+      state.experimental?(state.jointOrderMapped?'实验性强制借播':state.mapped?'实验性重定向':'未匹配 · 静姿'):
+      '身体重定向';
+    const engineeringHint=clip&&target.id!==donor.id
+      ? (Number(state.mapped)||0)+" 处骨骼匹配"+(state.jointOrderMapped?" · "+state.jointOrderMapped+" 对强制借播关节":"")
+      : "";
+    setInfo("binding",status.textContent,short,[status.textContent,...borrowed,engineeringHint].filter(Boolean).join(" · "));
     byId('studio-examples').open=false;
     transport();
     saveResume({target:target.id, donor:donor?.id, clip:clip ? keyOf(clip) : null, playing:Boolean(state.playing), time:Number(state.time)||0});
@@ -993,6 +1082,7 @@ async function perform(preference, allowRestore = true, {keepCamera = false, inh
     if (!state.experimental) emitStudioVoiceIfReady(state);
   } catch (error) {
     if (request !== epoch) return;
+    setInfo("motionTitle","未能出镜 · "+identityLine95,"未能出镜 · "+identityLine95,error.message);
     flow62?.failed(error);
     // Only undo an incompatible inherited donor on target change. Never weaken the rig check.
     if (allowRestore && error.code==='RIG_INCOMPATIBLE') {
@@ -1030,14 +1120,25 @@ function showStudioRetry(retry) {
   };
 }
 
+function hint94(){
+  if(byId("outfit69").dataset.flow91==='solo')return '点击「出镜角色」选人，再选动作。';
+  return byId("outfit69").dataset.flow91==='preview'
+    ? '先选一名出镜角色，再临时换头或换身。试穿不会保存。'
+    : '选好头部和身体，点「预览上场」试动作。';
+}
+window.addEventListener('ba-flow94',()=>{
+  renderIdentities();
+  if(document.documentElement.hasAttribute('data-no-actor94')&&actors.some(a=>a.ready)&&!checkingStudioActor&&!active&&!ensemble?.hasGroups())message(hint94());
+});
 function waitingForActor() {
+  document.documentElement.toggleAttribute('data-no-actor94',!ensemble?.hasGroups());
   if (!ensemble?.hasGroups()) {
     stage.style.visibility = "hidden";
     byId("camera").disabled = true;
   }
   byId("motionTitle").textContent = "选择出镜角色";
   byId("binding").textContent = "空场就绪";
-  message(actors.some(a=>a.ready) ? "请从顶部「出镜角色」选择一位演员。"
+  message(actors.some(a=>a.ready) ? hint94()
     : "角色库暂无可选模型。加入 GLB 后刷新角色库。");
   drawClips();
 }
@@ -1098,6 +1199,12 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
       if (request !== epoch) return;
       if (!source.ready) throw Error(source.error || "这个动作供体尚未入库。");
     }
+    if(appearance.sourceKind==='assembled' && source.id===appearance.id && !source.clips.some(c=>c.ready)){
+      source=await studioActor('8Dgs2rZJcLv9qKlF');
+      if(request!==epoch)return;
+      if(!source?.ready || !source.clips.some(c=>c.ready&&c.name==='Cafe_Walk'))throw Error('没有自带片段，请选择动作来源。');
+      previousClip={name:'Cafe_Walk',take62:true};
+    }
     for (const detail of new Set([appearance, source])) {
       const index = actors.findIndex(a => a.id === detail.id);
       if (index >= 0) actors[index] = detail;
@@ -1120,7 +1227,7 @@ async function selectStudio(targetId, donorId, preference, {previousClip = null,
     checkingStudioActor = false;
     const requestedTarget = actors.find(actor => actor.id === targetId);
     const requestedDonor = actors.find(actor => actor.id === donorId);
-    if ((isExperimentalPair(requestedTarget,requestedDonor) || (borrowOptions.extremeBorrow && targetId !== donorId)) && await restorePlayable(error)) return;
+    if ((requestedTarget?.sourceKind==='assembled' || isExperimentalPair(requestedTarget,requestedDonor) || (borrowOptions.extremeBorrow && targetId !== donorId)) && await restorePlayable(error)) return;
     fillSelectors(target?.id,donor?.id);
     byId("binding").textContent = "加载失败";
     message(error.message || String(error));
@@ -1137,7 +1244,7 @@ function showSmallLibraryHint(count) {
   const hint = byId("small-library-hint");
   hint.hidden = count > 2;
   if (!hint.hidden) hint.textContent = parent === window
-    ? "想导入更多角色？把 GLB 放进「素材库/角色」，再刷新角色库。"
+    ? "想导入更多角色？把人物 GLB 放进 user，再刷新角色库。"
     : "想导入更多角色？点顶部「素材库」，下载或选择本地目录。";
 }
 
@@ -1163,6 +1270,8 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
     actors = data.actors.map(a => {
       return {...a, ready:a.available};
     });
+    gallery.pull94(actors);
+    picker91?.refresh();
     victoryGroups = data.victoryGroups || [];
     rejectedStudioActors.clear();
     registerStudioScenes(data);
@@ -1174,9 +1283,18 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
     if (!count && !catalogOnly) byId("allActors").checked = true;
     if (catalogOnly) {
       fillSelectors(targetMenu.value || target?.id,donorMenu.value || donor?.id,{keepLoaded:true});
-      return;
+      return true;
     }
     if (selectionBeforeRefresh !== epoch) return;
+    const comboRequested = !comboInitialConsumed && studioParams.get("combo") === "natsu-wakamo";
+    const comboActor = comboRequested ? actors.find(a => a.ready && a.id.startsWith("combo046-")) : null;
+    comboInitialConsumed = comboInitialConsumed || comboRequested;
+    if (comboRequested && !comboActor) {
+      if (initial) reportStudioStartup("failed");
+      byId("binding").textContent = "组合候选未就绪";
+      message("没有找到指定的 R27.046 组合模型，请检查模型文件后再重开此链接。", false);
+      return;
+    }
     const requestedGroup = !jp42InitialConsumed && studioParams.get("jp42");
     const requested = requestedGroup && actors.find(a=>a.ready && a.jp42?.group===requestedGroup);
     jp42InitialConsumed = jp42InitialConsumed || Boolean(requestedGroup);
@@ -1186,8 +1304,14 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
       return !a || !record || ["group","key","revision"].some(k=>record[k]!==a[k]);
     };
     const unavailable = missing(saved.target,saved.jp42)||missing(saved.donor,saved.jp42Source);
-    const effectiveTarget = hadTarget || requested?.id;
-    const effectiveDonor = hadDonor || requested?.id;
+    const combos = new Map([
+      ['azusa',['8Dgs2rZJcLv9qKlF','Cafe_Walk']],
+      ['aris',['nnQ2BY2S7F1TDCu3','Formation_Pickup']],
+      ['mika',['gJF9iWrGv571hLWp','Formation_Pickup']]
+    ]);
+    const sample = comboActor && combos.get(studioParams.get('motion46'));
+    const effectiveTarget = comboActor?.id || hadTarget || requested?.id;
+    const effectiveDonor = sample?.[0] || comboActor?.id || hadDonor || requested?.id;
     fillSelectors(effectiveTarget,effectiveDonor,{keepLoaded:unavailable});
     if (unavailable || (requestedGroup && !requested && !hadTarget)) {
       if (initial) reportStudioStartup("ready");
@@ -1202,7 +1326,9 @@ async function refreshStudio({initial = false, catalogOnly = false, force = fals
       const chosenDonor = from && (borrowOptions.extremeBorrow || !isExperimentalPair(into,from)) ? from.id : targetMenu.value;
       const samePair = targetMenu.value === effectiveTarget && chosenDonor === (effectiveDonor || effectiveTarget);
       await selectStudio(targetMenu.value, chosenDonor, samePair ? preference : {playing: false, time: 0},
-        {previousClip: samePair ? previousClip : null});
+        {previousClip: samePair && sample ? {name:sample[1],take62:true} : (samePair ? previousClip : null)});
+      if (sample && (donor?.id !== sample[0] || clip?.name !== sample[1]))
+        message("指定的借演样例未就绪，请核实当前动作来源和动作名称。", false);
     } else waitingForActor();
   } catch (error) {
     if (catalogOnly) {
@@ -1257,10 +1383,18 @@ targetMenu.addEventListener("change", () => {
   const preference = playbackState();
   if (emptyStudio) {
     const id = targetMenu.value;
+    if (id && active && id === target?.id) {
+      // Explicitly choosing the current head as a complete character also
+      // discards an uncommitted parts draft, including when already original.
+      flow62?.whole();
+      return;
+    }
     if (id && (!active || id !== target?.id)) {
       const selected = actors.find(actor => actor.id === id);
-      if(selected?.jp42) return selectForm(selected);
       const source = actors.find(actor => actor.id === donorMenu.value);
+      // Extra field clips also exist on ordinary students. Picking a whole
+      // character must not silently switch a compatible ongoing motion.
+      if(selected?.jp42 && !(active && source?.ready && !isExperimentalPair(selected,source))) return selectForm(selected);
       const donorId = source && (borrowOptions.extremeBorrow || !isExperimentalPair(selected,source)) ? source.id : id;
       saveResume({target:id,donor:donorId});
       selectStudio(id,donorId,preference,{previousClip:clip,inheritedMotion:donorId!==id});
@@ -1276,8 +1410,74 @@ targetMenu.addEventListener("change", () => {
   saveResume({target:target?.id});
   perform(preference);
 });
+// Inspect a request before mutating the selected clip, live actor, wardrobe or resume state.
+let inlineOriginal61 = null;
+function clearInlineOriginal61() {
+  inlineOriginal61 = null;
+  const panel=byId('original-inline61');
+  if(panel) panel.hidden=true;
+}
+function askOriginal61(kind,description,accept) {
+  const dialog=byId("original61");
+  if(dialog.open)return;
+  const token=epoch, owner=target, source=donor, take=clip, session=player.session;
+  const look=flow62.inspectOutfit();
+  if(!look.applied||look.compatibility.reason==='busy'){
+    byId('note61').hidden=false;
+    byId('note61').textContent='当前搭配正在准备，请完成或取消后重试。';
+    if(motionPicker.open)motionPicker.close();
+    return;
+  }
+  byId("note61").hidden=true;
+  byId("originalTitle61").textContent=kind==='source'?'用原套更换动作来源？':'用原套播放这段动作？';
+  byId("originalCopy61").textContent=description+' 暂不支持当前试穿。继续会换回'+title(owner)+'的原套，之后可一键穿回上套并重播原动作。';
+  byId("originalGo61").textContent=kind==='source'?'用原套换来源':'用原套播放';
+  // A failed clip selection stays in the picker. The inline bar avoids a
+  // second modal layer and keeps the search text and current look untouched.
+  if(kind==='clip' && motionPicker?.open){
+    inlineOriginal61={accept,token,owner,source,take,session,look};
+    byId('original-inline-title61').textContent='当前试穿暂不支持这段动作';
+    byId('original-inline-copy61').textContent=description+'。可继续找动作，或换回「'+title(owner)+'」的原套播放，之后可穿回。';
+    byId('original-inline61').hidden=false;
+    byId('original-inline-stay61').focus({preventScroll:true});
+    return;
+  }
+  dialog.returnValue='keep';
+  dialog.onclose=()=>{
+    dialog.onclose=null;
+    if(dialog.returnValue!=='original')return;
+    const current=flow62.inspectOutfit();
+    if(token!==epoch||target!==owner||donor!==source||clip!==take||session!==player.session||
+       JSON.stringify(current.applied)!==JSON.stringify(look.applied)||!flow62.parkLook()){
+      byId('note61').hidden=false;
+      byId('note61').textContent='演出已变化，请重新选动作。';
+      if(motionPicker.open)motionPicker.close();
+      return;
+    }
+    accept();
+  };
+  dialog.showModal();
+  byId('originalStay61').focus({preventScroll:true});
+}
+function keepOriginalChoice63(){
+  clearInlineOriginal61();
+  byId('query').focus({preventScroll:true});
+}
+byId('original-inline-stay61').onclick=keepOriginalChoice63;
+byId('original-inline-go61').onclick=()=>{
+  const pending=inlineOriginal61;
+  clearInlineOriginal61();
+  if(!pending)return;
+  const current=flow62.inspectOutfit();
+  if(pending.token!==epoch||target!==pending.owner||donor!==pending.source||clip!==pending.take||pending.session!==player.session||
+     JSON.stringify(current.applied)!==JSON.stringify(pending.look.applied)||!flow62.parkLook()){
+    byId('note61').hidden=false;
+    byId('note61').textContent='演出已变化，请重新选动作。';
+    return;
+  }
+  pending.accept();
+};
 donorMenu.addEventListener("change", () => {
-  stopStudioVoice();
   const playing = active ? player.inspect().playing : true;
   if (emptyStudio) {
     const id = donorMenu.value;
@@ -1287,37 +1487,73 @@ donorMenu.addEventListener("change", () => {
       if(active && flow62?.visible() && targetMenu.value===target?.id){
         donorMenu.value=donor.id;
         if(flow62.tryDonor(target,id,playing)){
+          stopStudioVoice();
           gallery.refresh();
           renderIdentities();
           return;
         }
-        donorMenu.value=id;
+        gallery.refresh();
+        renderIdentities();
+        const name=title(actors.find(a=>a.id===id));
+        askOriginal61('source','「'+name+'」的动作来源',()=>{
+          stopStudioVoice();
+          donorMenu.value=id;
+          selectStudio(targetMenu.value,id,{playing,time:0});
+        });
+        return;
       }
+      stopStudioVoice();
       selectStudio(targetMenu.value,id,{playing,time:0});
     }
     return;
   }
-  donor = actors.find(a => a.id === donorMenu.value);
-  saveResume({donor:donor?.id, clip:null, playing:true, time:0});
-  clip = selectPreferred(donor.clips, null);
-  byId("query").value = "";
-  drawClips();
-  perform({playing, time:0});
+  const next=actors.find(a=>a.id===donorMenu.value);
+  if(!next||next.id===donor?.id)return;
+  const changeSource=()=>{
+    stopStudioVoice();
+    donor=next;donorMenu.value=next.id;
+    saveResume({donor:donor.id, clip:null, playing:true, time:0});
+    clip=selectPreferred(donor.clips,null);
+    byId("query").value="";
+    drawClips();
+    perform({playing,time:0});
+  };
+  if(active&&flow62?.visible()){
+    donorMenu.value=donor.id;
+    gallery.refresh();renderIdentities();
+    askOriginal61('source','切换到「'+title(next)+'」',changeSource);
+    return;
+  }
+  changeSource();
 });
 byId("clips").addEventListener("click", event => {
   if (checkingStudioActor) return;
   const button = event.target.closest("button[data-key]");
   if (!button) return;
   const selected = donor?.clips.find(c => keyOf(c) === button.dataset.key);
-  if (!selected || victoryFor(selected)) return;
+  chooseStudioClip(selected);
+});
+function chooseStudioClip(selected) {
+  if (checkingStudioActor || !selected || !donor?.clips.includes(selected) || victoryFor(selected)) return;
   const scene = scenes.forClip(donor?.id, selected)?.scene;
   if (scene) { scenes.open(scene); return; }
   if (!selected.ready) return;
+  if(flow62?.visible()&&!flow62.canCarry(target,donor,selected)){
+    askOriginal61('clip','「'+clipTitle(selected)+'」',()=>chooseStudioClip(selected));
+    return;
+  }
   ensemble?.controlSolo();
   if(flow62?.tryClip(target, donor, selected)){
     if(motionPicker.open)motionPicker.close()
     return
   }
+  if(flow62?.visible()){
+    if(motionPicker.open)motionPicker.close();
+    byId('note61').hidden=false;
+    byId('note61').textContent='请等当前试穿完成后再选动作。';
+    return;
+  }
+  byId('note61').hidden=true;
   clip = selected;
   if (motionPicker.open) motionPicker.close();
   const filterChanged = Boolean(byId("query").value);
@@ -1330,7 +1566,7 @@ byId("clips").addEventListener("click", event => {
   if (filterChanged) drawClips();
   else updateClipSelection();
   perform({playing:true, time:0});
-});
+}
 byId("allActors").addEventListener("change", () => {
   stopStudioVoice();
   const preference = playbackState(), oldTarget = target, oldDonor = donor;
@@ -1343,6 +1579,18 @@ byId("allActors").addEventListener("change", () => {
   perform(preference);
 });
 const motionPicker = byId("motion-picker"), motionTrigger = byId("open-motion-picker");
+motionPicker.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.isComposing||!inlineOriginal61)return;
+  e.preventDefault();e.stopImmediatePropagation();keepOriginalChoice63();
+},true);
+motionPicker.addEventListener('cancel',e=>{
+  if(inlineOriginal61){e.preventDefault();keepOriginalChoice63()}
+});
+motionPicker.addEventListener('close',clearInlineOriginal61);
+motionPicker.addEventListener('click',e=>{
+  if(inlineOriginal61&&!e.target.closest('#original-inline61'))clearInlineOriginal61();
+},true);
+byId('query').addEventListener('input',clearInlineOriginal61);
 const motionDialog = wirePickerDialog({dialog:motionPicker, heading:byId("motion-picker-title"),
   search:byId("query"), results:byId("clips")});
 for (const trigger of [motionTrigger, byId("transport-motion")]) trigger.addEventListener("click", () => {
@@ -1467,7 +1715,141 @@ function enableStudioLight() {
 toonStyle.addEventListener("change",enableStudioLight);
 compareLight.addEventListener("click",()=>{toonEnabled=!toonEnabled;applyStudioLight();});
 for(const input of toneInputs)input.addEventListener("input",enableStudioLight);
-byId("refresh").addEventListener("click", emptyStudio ? () => refreshStudio({force:true}) : refresh);
+byId("refresh").addEventListener("click", emptyStudio ? () => refreshStudio({force:true,catalogOnly:!!(active||checkingStudioActor)}) : refresh);
+
+// A mounted workshop is the only writer. The iframe requests a build of
+// the committed pair and can switch to the verified model only on user action.
+let assembly65=null;
+byId('build65').onclick=()=>{
+  const o=flow62?.inspectOutfit();
+  if(!o?.capabilities.canRequestAssembly||o.state!=='fitted'||!o.applied||parent===window||!document.referrer)return;
+  const {head,body}=o.applied;
+  if(o.draft?.head!==head.id||o.draft?.body!==body.id)return;
+  assembly65={nonce:crypto.randomUUID(),head:head.id,body:body.id,epoch};
+  parent.postMessage({type:'ba-assemble65',nonce:assembly65.nonce,head:head.id,body:body.id},new URL(document.referrer).origin);
+};
+let staged96=null;
+window.addEventListener('ba-gallery-choice97',event=>{
+  if(event.detail?.selectId==='donor'){manualMotionSource96=true;automaticMotionSource96=null}
+});
+donorMenu.addEventListener('change',event=>{
+  if(event.isTrusted){manualMotionSource96=true;automaticMotionSource96=null}
+},true);
+byId('native96').onclick=()=>{
+  if(target?.clips?.some(c=>c.ready)&&!checkingStudioActor&&donor?.id!==target.id){
+    manualMotionSource96=false;automaticMotionSource96=null;
+    donorMenu.value=target.id;
+    if(donorMenu.value===target.id)donorMenu.dispatchEvent(new Event('change'));
+  }
+};
+window.addEventListener('choose-saved96',e=>{
+  if(!actors.some(a=>a.ready&&a.id===e.detail&&a.sourceKind==='assembled'))return;
+  targetMenu.value=e.detail;
+  if(targetMenu.value===e.detail)targetMenu.dispatchEvent(new Event('change'));
+});
+byId("pick96").onclick=e=>gallery.open(targetMenu,e.currentTarget);
+function showDraft96(head,body,signal,onMount) {
+  return new Promise((resolve,reject)=>{
+    if(staged96||assembly65||!hubVisible||!document.referrer)return reject(Error('请等待当前操作完成。'));
+    const nonce=crypto.randomUUID(),origin=new URL(document.referrer).origin;
+    const timer=setTimeout(()=>{
+      if(staged96?.nonce!==nonce)return;
+      staged96=null;reject(Error('预览等待超时，可重新尝试。'));
+    },78000);
+    staged96={nonce,head,body,epoch,resolve,reject,timer,onMount};
+    signal.addEventListener('abort',()=>{
+      if(staged96?.nonce!==nonce)return;
+      clearTimeout(timer);staged96=null;
+      parent.postMessage({type:'ba-cancel-preview100',nonce},origin);
+      reject(new DOMException('已取消上一次预览','AbortError'));
+    },{once:true});
+    parent.postMessage({type:'ba-assemble65',nonce,head,body,stage96:true},origin);
+  });
+}
+async function acceptDraft96(data) {
+  const job=staged96;
+  if(!job||job.nonce!==data.nonce||job.working)return;
+  job.working=true;
+  function current(){
+    if(job!==staged96||job.epoch!==epoch||!hubVisible||ensemble?.hasGroups()||
+       byId('outfit69').dataset.flow91!=='assemble'||byId('head91').value!==job.head||byId('body91').value!==job.body)
+      throw Error('选择已变化，已取消上一次预览。');
+  }
+  try {
+    current();
+    if(data.error)throw Error(data.error);
+    if(!/^[a-f0-9]{64}$/.test(data.sha256))throw Error('预览数据不完整。');
+    const id='preview-'+data.sha256, detail=await studioActor(id);
+    if(!detail?.ready||!detail.preview96||detail.contentSha256!==data.sha256||
+     detail.assemblyH91!==job.head||detail.assemblyB91!==job.body) throw Error(detail?.error||'预览搭配未通过核对。');
+    current();
+    const own=detail.clips?.some(c=>c.ready);
+    const reuse=manualMotionSource96&&donor?.id!==target?.id&&!!donor?.ready&&!donor.preview96&&clip?.ready&&!flow62?.visible()&&donor.motionPolicy!=='native-only';
+    const automaticBorrow=!own&&!reuse;
+    job.onMount();
+    const from=reuse?donor.id:own?id:'8Dgs2rZJcLv9qKlF';
+    clearTimeout(job.timer);
+    stopStudioVoice();
+    await selectStudio(id,from,{playing:true,time:0},{previousClip:reuse?clip:{name:'Cafe_Walk',take62:true},inheritedMotion:false});
+    if(!active||target?.id!==id)throw Error('未能播放这套搭配，未写入个人库。');
+    automaticMotionSource96=automaticBorrow?{targetId:id,donorId:from}:null;
+    if(automaticBorrow)manualMotionSource96=false;
+    renderIdentities();
+    job.resolve();
+  } catch(e){job.reject(e)}
+  finally{clearTimeout(job.timer);if(staged96===job)staged96=null}
+}
+
+async function onSaved65(data){
+  const request=assembly65;
+  if(!request||request.nonce!==data.nonce)return;
+  assembly65=null;
+  if(request.direct)request.done();
+  if(!/^[a-f0-9]{64}$/.test(data.sha256))return;
+  const id='saved-'+data.sha256;
+  const fresh=await refreshStudio({catalogOnly:true,force:true});
+  if(!data.use||request.epoch!==epoch||!hubVisible)return;
+  if(request.direct){
+    const chosen=actors.find(a=>a.ready&&a.id===id&&a.sourceKind==='assembled'&&a.contentSha256===data.sha256);
+    if(!fresh||!chosen)throw Error('没有核到新人物');
+    const detail=await studioActor(id);
+    if(!detail?.ready||detail.contentSha256!==data.sha256)throw Error('人物文件不匹配');
+    if(!hubVisible||epoch!==request.epoch)return;
+    const own=detail.clips?.some(c=>c.ready);
+    const canReuse=manualMotionSource96&&donor?.id!==target?.id&&!!donor&&!donor.preview96&&donor.ready&&clip?.ready&&!flow62?.visible()&&donor.motionPolicy!=='native-only';
+    const automaticBorrow=!own&&!canReuse;
+    const from=canReuse?donor.id:own?id:'8Dgs2rZJcLv9qKlF';
+    const want=canReuse?clip:{name:'Cafe_Walk',take62:true};
+    stopStudioVoice();
+    await selectStudio(id,from,{playing:true,time:0},{previousClip:want,inheritedMotion:false});
+    if(active&&target?.id===id){
+      automaticMotionSource96=automaticBorrow?{targetId:id,donorId:from}:null;
+      if(automaticBorrow)manualMotionSource96=false;
+      renderIdentities();
+      byId('copy91').textContent='可从咖啡厅、舞台的「我的人物」入场';
+      const version=epoch;
+      void take94(stage,id,()=>epoch===version&&active&&target?.id===id&&hubVisible&&
+        !flow62?.visible()&&!ensemble?.hasGroups()&&target.contentSha256===data.sha256);
+    }
+    return;
+  }
+  const o=flow62?.inspectOutfit();
+  if(o?.state!=='fitted'||o.applied.head.id!==request.head||o.applied.body.id!==request.body||
+     o.draft?.head!==request.head||o.draft?.body!==request.body||!o.capabilities.canRequestAssembly)return;
+  const saved=actors.find(a=>a.ready&&a.id===id&&a.sourceKind==='assembled'&&a.contentSha256===data.sha256);
+  if(!fresh||!saved){message('已保存。请刷新角色库后，在「换整套 → 我的人物」里打开。',false);return}
+  const before=epoch,source=donor?.id;
+  const carriedAutomatic=!!(target&&source&&automaticMotionSource96&&automaticMotionSource96.targetId===target.id&&automaticMotionSource96.donorId===source);
+  const detail=await studioActor(id);
+  if(!detail?.ready||detail.contentSha256!==data.sha256)throw Error('个人底模校验失败，仍保留试穿。');
+  if(before!==epoch||!active||!hubVisible||!flow62?.inspectOutfit()?.capabilities.canRequestAssembly)return;
+  stopStudioVoice();
+  await selectStudio(id,source||id,playbackState(),{previousClip:clip,inheritedMotion:true});
+  if(active&&target?.id===id&&carriedAutomatic){
+    automaticMotionSource96={targetId:id,donorId:source};
+    renderIdentities();
+  }
+}
 randomActor?.addEventListener("click", () => {
   byId("query").value = "";
   selectStudio(null,null,{playing:true,time:0},{random:true});
@@ -1493,6 +1875,11 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) stopS
 let hubVisible = true, hubResume = false;
 window.addEventListener("message", event => {
   if (event.source !== parent || !document.referrer || event.origin !== new URL(document.referrer).origin) return;
+  if(event.data?.type==='ba-preview96'){acceptDraft96(event.data);return}
+  if(event.data?.type==='ba-saved65'){
+    void onSaved65(event.data).catch(()=>message('保存结果无法打开，请在「换整套 → 我的人物」中重新选择。',false));
+    return;
+  }
   if (event.data?.type === "ba-asset-catalog-changed") {
     const revision=event.data.revision;
     if (Number.isSafeInteger(revision) && revision > catalogRevision) {
@@ -1613,6 +2000,7 @@ byId("camera").addEventListener("click",()=>{
 
 await customElements.whenDefined("model-viewer");
 player = new MotionPlayer(stage);
+tone103=installTone103();
 studioFitting=createFittingPanel({
   host:byId('fitting-host'),mobileAnchor:byId('compact-fitting'),scene:'动作室',
   current:()=>{
@@ -1656,6 +2044,7 @@ lightPanel.addEventListener("click",event=>{
 lighting.subscribe(applyStudioLight);
 applyStudioLight();
 window.baMotion = {
+  inspectOutfit:()=>flow62?.inspectOutfit()??null,
   setMotionEvents(events) {
     if (!active || !modelLoading.hidden || checkingStudioActor) throw Error("请等待动作加载完成");
     return player.setMotionEvents(events);
@@ -1706,9 +2095,41 @@ if (emptyStudio) {
 setInterval(transport, 125);
 const {setup}=await import('/studio62.js')
 flow62=setup({
- player,stage,panel:studioFitting,transport,renderIdentities,detail:studioActor,
+ player,stage,panel:studioFitting,transport,renderIdentities,detail:studioActor,clipTitle,chooseStudioClip,
+ stopVoice:stopStudioVoice,
  state:()=>({active,donor,target,clip,epoch,actors,busy:checkingStudioActor||exporting||ensemble?.controlled()||ensemble?.hasGroups()}),
  select:(a,d,name,play=true)=>selectStudio(a,d,{playing:play,time:0},{previousClip:{name,take62:true}}),
  replay:()=>perform({playing:player.session?.playing??true,time:0})
 })
+gallery.refresh()
 await flow62.start()
+
+if(emptyStudio && parent!==window && document.referrer){
+  picker91=setup91({actors:()=>actors,ready:()=>!checkingStudioActor&&!exporting&&!assembly65&&!ensemble?.controlled()&&!ensemble?.hasGroups()&&hubVisible,
+    preview96:showDraft96,
+    try102:async (actorId,item,stillCurrent)=>{
+      // Use the existing donor-selection epoch. No draft mutation or persistence.
+      const valid=()=>active&&emptyStudio&&target?.id===actorId&&target.sourceKind==='assembled'
+        &&!checkingStudioActor&&!exporting&&!assembly65&&!ensemble?.controlled()&&!ensemble?.hasGroups()
+        &&!flow62?.visible()&&hubVisible&&stillCurrent();
+      if(!valid())return false;
+      const generation=epoch;
+      const row=actors.find(a=>a.id===item.id&&a.ready);
+      if(!row||!Array.from(donorMenu.options).some(o=>o.value===row.id&&!o.disabled))return false;
+      const s=await studioActor(row.id);
+      const ref=s?.clips?.find(c=>c.ready&&c.name===item.name&&c.index===item.index&&c.kind===item.kind);
+      if(!ref||Math.abs(ref.duration-item.duration)>.05||!valid()||epoch!==generation)return false;
+      stopStudioVoice();
+      byId("query").value="";
+      manualMotionSource96=true;automaticMotionSource96=null;
+      await selectStudio(actorId,item.id,{playing:true,time:0},{previousClip:ref});
+      return target?.id===actorId&&donor?.id===item.id&&clip&&keyOf(clip)===keyOf(ref)&&active;
+    },
+
+    request:(head,body,done)=>{
+      if(assembly65)throw Error('请先完成上一套组装。');
+      const origin=new URL(document.referrer).origin;
+      assembly65={head,body,done,nonce:crypto.randomUUID(),epoch,direct:true};
+      parent.postMessage({type:'ba-assemble65',nonce:assembly65.nonce,head,body,direct91:true},origin);
+    }});
+}

@@ -8,20 +8,187 @@
 <link rel="stylesheet" href="/gallery.css">
 <link rel="stylesheet" href="/studio62.css"><script type="importmap">{"imports":{"three":"/three.module.js"}}</script><script type="module" src="/vendor/model-viewer.js"></script>
 <title>角色动作室 · BA 3D Studio</title>
-</head>
+<style>
+/* R27.091 · independent assembly occupies the original character inspector. */
+#studio-controls #outfit69[data-flow91=assemble] > :not(.sh62):not(#composer91){display:none!important}
+#studio-controls #outfit69[data-flow91=assemble]{border-top:none;padding:13px 16px;display:flex;flex-direction:column;gap:9px;min-width:0}
+#studio-controls #outfit69 > .sh62{order:-100}
+#studio-controls #composer91{order:-95;min-width:0;text-align:left;color:#24464b;font-size:13px;line-height:1.5;font-weight:400}
+#studio-controls #composer91 [hidden],#studio-controls #composer91[hidden]{display:none!important}
+#studio-controls #composer91 button{min-width:0;min-height:32px;border:1px solid #c5d9d5;background:#fff;box-shadow:none;font:inherit;font-weight:550;line-height:1.4;padding:5px 9px;margin:0;cursor:pointer;border-radius:7px;color:#0b645c}
+#studio-controls #composer91 button:disabled{opacity:.52;cursor:default}
+#studio-controls #composer91 button:focus-visible{outline:2px solid #007568;outline-offset:2px}
+#studio-controls #composer91 :is(.options91,.parts91) button:enabled:hover,#studio-controls #composer91 #examples91 button:enabled:hover{background:#eaf5f2}
+#studio-controls #composer91 .mode91{display:grid;grid-template-columns:1fr 1fr;background:#edf3f2;gap:3px;border-radius:9px;padding:3px}
+#studio-controls #composer91 .mode91 button{border:none;background:transparent;font-size:13px;color:#4c696e}
+#studio-controls #composer91 .mode91 button[aria-pressed=true]{background:#fff;color:#006c5e;box-shadow:0 1px 5px #08383419;font-weight:670}
+#studio-controls #composer91 #form91{display:flex;flex-direction:column;gap:8px;margin-top:7px}
+#studio-controls #composer91 .options91{display:flex;align-items:center;gap:5px;justify-content:space-between;font-size:12px;color:#526d75;min-height:25px}
+#studio-controls #composer91 .options91 button{border:0;min-height:26px;background:transparent;padding:2px 3px;font-weight:610}
+#studio-controls #composer91 .parts91{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 11px}
+#studio-controls #composer91 .parts91 label{font-size:13px;color:#26454f;margin:0;display:block;font-weight:550}
+#studio-controls #composer91 .parts91 button{text-align:left;display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:38px;color:#163942;overflow-wrap:anywhere}
+#studio-controls #composer91 .parts91 button:after{content:"图鉴 ›";color:#007568;font-size:12px;flex-shrink:0}
+#studio-controls #composer91 .facts91{border-radius:8px;padding:5px 9px 7px;background:#eff5f7;overflow-wrap:anywhere;color:#425f67;font-size:12px}
+#studio-controls #composer91 .facts91 strong{color:#315868;font-size:13px}
+#studio-controls #composer91 [data-state=ok] .facts91{background:#e8f6f0;color:#335e53}
+#studio-controls #composer91 [data-state=ok] .facts91 strong{color:#006953}
+#studio-controls #composer91 [data-state=failed] .facts91{background:#fff3e3;color:#835319}
+#studio-controls #composer91 [data-state=failed] .facts91 strong{color:#914118}
+#studio-controls #composer91 #make91{background:#006d62;border-color:#006d62;color:white;font-weight:650;min-height:38px;font-size:14px}
+#studio-controls #composer91 #make91:hover:enabled{background:#005b52}
+#studio-controls #composer91 #copy91{font-size:11.5px;color:#526a71;text-align:center;margin-top:-4px}
+#studio-controls #composer91 #examples91 summary{font-size:12px;font-weight:500;color:#456767;cursor:pointer;padding:4px 1px}
+#studio-controls #composer91 #examples91 button{flex:auto;font-size:12px;padding:3px 6px;min-height:30px;background:#fff;border-color:#d1e1de;color:#35575f}
+#studio-controls #composer91 #examples91,#studio-controls #composer91 #evidence91{display:block;margin:0;border:0;padding:0;min-width:0}
+#studio-controls #composer91 #examples91>summary,#studio-controls #composer91 #evidence91>summary{cursor:pointer;color:#456767;font-size:12px;font-weight:560;padding:3px 1px}
+#studio-controls #composer91 #examples-list91{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;max-height:112px;overflow:auto;margin-top:4px}
+#studio-controls #composer91 #evidence-body91{margin:3px 0 0;max-height:84px;overflow:auto;line-height:1.55;color:#526d75;font-size:11.5px}
+#studio-controls #composer91 #restore91{min-height:30px;background:#f5faf8;color:#245b62;border-color:#c4d9d5;font-size:12px}
+#studio-controls #composer91 #restore91[hidden]{display:none!important}
+@media(max-width:680px){#studio-controls #outfit69[data-flow91=assemble]{padding:10px 12px}#studio-controls #composer91 #examples-list91{grid-template-columns:repeat(2,minmax(0,1fr));max-height:96px}#studio-controls #composer91 #evidence-body91{max-height:68px}}
+@media(max-width:680px){#studio-controls #outfit69[data-flow91=assemble]{padding:10px 12px}}
+
+</style><style>
+/* Main stage, one identity per row. Keep menu targets usable with mouse or touch. */
+html:not([data-no-actor94]) body:has(#outfit69[data-flow91="assemble"] #restore91:not([hidden])) .scene-title>span::after {
+ content:"草稿未上场"; display:inline-block; margin-left:8px; padding:3px 8px; font-size:12px; line-height:1.25;
+ border-radius:6px; background:#fff2ce; color:#714509; text-shadow:none; letter-spacing:0; font-weight:650;
+}
+#studio-controls #composer91 .parts91 {gap:6px 9px}
+#studio-controls #composer91 .parts91 button {min-height:46px;border-radius:9px;padding:4px 9px 4px 5px;gap:9px;min-width:0;line-height:1.3}
+#studio-controls #composer91 .parts91 .name94 {flex:1;color:#143745;font-size:13px;font-weight:600}
+#studio-controls #composer91 .parts91 button .gallery-portrait,
+#studio-controls :is(#head64,#body64,#motion-source-open) .photo64 .gallery-portrait,
+.picked94 .gallery-portrait {display:grid;position:relative;align-items:center;justify-items:center;flex:0 0 36px;width:36px;height:36px;border-radius:7px;background:#e7f1ef;overflow:hidden}
+#studio-controls #composer91 .parts91 button .gallery-portrait img,
+#studio-controls :is(#head64,#body64,#motion-source-open) .photo64 img,
+.picked94 .gallery-portrait img {position:absolute;display:block;inset:0;width:100%;height:100%;object-fit:contain}
+#studio-controls :is(#head64,#body64,#motion-source-open) .photo64{width:36px;height:36px}
+#studio-controls :is(#choose-head91,#head64,#motion-source-open) .gallery-portrait img {transform:scale(1.7);transform-origin:50% 28%}
+#studio-controls :is(#choose-body91,#body64) .gallery-portrait img {transform:scale(1.48);transform-origin:50% 68%}
+#studio-controls #motion-source-open {display:grid;grid-template-columns:auto 36px minmax(0,1fr) auto;text-align:left;column-gap:9px;padding:5px 9px;min-height:48px;align-items:center;white-space:normal}
+#studio-controls #motion-source-open strong {line-height:1.35;font-size:13px;color:#143745;overflow-wrap:anywhere}
+#studio-controls #motion-source-open:disabled .photo64{display:none}
+#studio-controls #motion-source-open:disabled {grid-template-columns:auto 1fr auto}
+#studio-controls #composer91 .facts91 .options91 {flex-wrap:wrap;gap:2px}
+#studio-controls #composer91 #copy91 {font-size:12px;color:#466565;line-height:1.45}
+#studio-controls #composer91 #make91:disabled {color:#29645b;border-color:#d2e7df;background-color:#eaf4f0;opacity:1}
+#studio-controls #composer91 #hint91[data-care102=true]{color:#854701}
+#studio-controls #composer91 #try102[hidden]{display:none!important}
+#studio-controls #composer91 #try102{margin:3px 0 0;padding:3px 8px;min-height:26px;height:auto;border-radius:6px;color:#075e59;border:1px solid #b5d5c7;background:#fff;font-size:12px;line-height:1.4;font-weight:550}
+#studio-controls #composer91 #try102:hover{background:#f7fffa;border-color:#007167}
+#studio-controls #composer91 #evidence-body91{max-height:none;overflow:visible}
+#studio-controls #composer91 #hint91:empty {display:none}
+html[data-no-actor94] #studio-camera-stick,html[data-no-actor94] #studio-camera-toggle {display:none!important}
+html[data-no-actor94] #notice {top:47%;bottom:auto;transform:translate(-50%,-50%);max-width:min(80%,440px);text-align:center;line-height:1.6}
+#independent-picker91 .dock94 {margin-left:auto;background:#eef8f6;color:#04665c;font-size:13px;font-weight:600}
+#independent-picker91 .gallery-heading h2 {font-size:18px}
+#independent-picker91 .gallery-heading button {white-space:nowrap;padding:6px 9px}
+#independent-picker91 .picked94:not([hidden]){display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:6px;border:1px solid #b1d8cc;border-radius:10px;background:#ecf8f4}
+#independent-picker91 .picked94 strong{flex:1;color:#153c40;font-size:13px}
+#independent-picker91 .picked94 .gallery-portrait{width:48px;height:48px;flex-basis:48px}
+#independent-picker91 .done94{font-size:12px;background:#006d62;color:white;padding:7px 12px}
+#independent-picker91 [hidden]{display:none!important}
+@media(min-width:1220px) and (min-height:600px) {
+ #independent-picker91.aside94[open]{position:fixed;inset:10px auto 10px 10px;margin:0;width:396px;max-height:calc(100dvh - 20px);height:calc(100dvh - 20px);padding:14px;box-shadow:0 8px 22px #182e341f;border-radius:14px}
+ #independent-picker91.aside94::backdrop{background:#16312a08}
+ #independent-picker91.aside94 .ba-gallery-grid:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:none;min-height:110px;flex:1;align-content:start;overflow:auto;scroll-padding:3px}
+ #independent-picker91.aside94 .gallery-heading h2{font-size:15px}
+ #independent-picker91.aside94 .gallery-pack{width:100%}
+ #independent-picker91.aside94 .gallery-status{gap:4px}
+ #independent-picker91.aside94 .gallery-guidance{font-size:12px}
+ #independent-picker91.aside94 .gallery-filter-line .picker-categories button{padding:4px 7px;font-size:12px}
+ #independent-picker91.aside94 .gallery-pick-mark{font-size:10px}
+ #independent-picker91.aside94 .ba-gallery-item{padding:5px}
+ body:has(#independent-picker91.aside94[open]) .workspace {margin-left:max(0px,calc(418px - (100vw - 100%)/2))}
+}
+@media(max-width:600px){#independent-picker91 .gallery-heading h2{font-size:16px}
+ #studio-controls #composer91 .parts91 button{min-height:48px}
+ html[data-no-actor94] #notice {font-size:13px;min-width:210px}
+}
+</style><style>
+#independent-picker91 .picked94 .done94{border:1px solid #afc9c3;background:#fff;color:#12534e;line-height:1.4;font-size:12px;white-space:nowrap;padding:7px 9px}
+#independent-picker91 .picked94 .done94:hover{background:#f2f7f5}
+#independent-picker91 .gallery-status{align-items:center}
+#independent-picker91 .gallery-range68{font-size:12px}
+#independent-picker91{overscroll-behavior:contain}
+#independent-picker91 .ba-gallery-grid{overflow-anchor:none;overscroll-behavior:contain}
+#studio-controls #motion-source-open .photo64.tall95 img{object-fit:contain;transform:scale(1.35);transform-origin:50% 13%}
+@media(max-width:620px){
+ html:has(#independent-picker91[open]){overflow:hidden;overscroll-behavior:none}
+ #independent-picker91.ba-gallery-dialog[open]{height:calc(100dvh - 20px);max-height:calc(100dvh - 20px);padding:10px;overflow:auto}
+ #independent-picker91 .gallery-heading{min-height:32px}
+ #independent-picker91 .gallery-close{padding:5px 10px}
+ #independent-picker91 .gallery-guidance{line-height:1.4;margin-top:4px}
+ #independent-picker91 .gallery-toolbar{margin:7px 0}
+ #independent-picker91 .gallery-filter-line{display:block;margin-bottom:3px}
+ #independent-picker91 .picker-categories{scrollbar-width:thin}
+ #independent-picker91 .picker-categories button{font-size:12px;padding:4px 7px;flex:none}
+ #independent-picker91 .gallery-status{display:flex;flex-wrap:wrap;gap:6px;min-height:32px;padding:0}
+ #independent-picker91 .gallery-status .gallery-fitting{font-size:12px;gap:3px}
+ #independent-picker91 .gallery-status .gallery-count,#independent-picker91 .gallery-status .gallery-count strong{font-size:12px;line-height:1.35}
+ #independent-picker91 .more95{padding:5px 8px;min-height:30px;font-size:12px;white-space:nowrap}
+ #independent-picker91 .more95[aria-expanded="true"]{background:#e0f1ec;border-color:#007569}
+ #independent-picker91 .refine95:not([hidden]){display:flex;gap:8px;margin:1px 0 9px}
+ #independent-picker91 .refine95 select{flex:1;min-width:0;width:0;font-size:12px}
+ #independent-picker91 .ba-gallery-grid:not([hidden]){flex:1;min-height:130px;max-height:none;gap:6px;align-content:start;scrollbar-width:thin}
+ #independent-picker91 .ba-gallery-item{padding:4px;gap:3px;min-width:0}
+ #independent-picker91 .gallery-portrait{aspect-ratio:1.26}
+ #independent-picker91 .gallery-name{font-size:12px;line-height:1.25;overflow-wrap:anywhere}
+ #independent-picker91 .gallery-use{font-size:11px;line-height:1.3}
+}
+
+</style><style>#studio-controls #outfit69[data-flow91=solo] > :not(.sh62):not(#composer91),#studio-controls #outfit69[data-flow91=solo] #identity-target{display:none!important}
+#studio-controls #outfit69[data-flow91=solo]{border-top:none;padding:13px 16px;display:flex;flex-direction:column;gap:9px;min-width:0}
+#studio-controls #composer91{display:flex;flex-direction:column}
+#studio-controls #composer91 #single96{margin-top:10px}
+#studio-controls #composer91 #pick96{display:flex;align-items:center;gap:8px;text-align:left;background:#f8fbfa;min-height:50px;width:100%;font-size:13px;padding:5px 9px;color:#476366}
+#studio-controls #composer91 #pick96 strong{flex:1;overflow-wrap:anywhere;line-height:1.35;color:#183c47}
+#studio-controls #composer91 #pick96:after{content:"›";font-size:19px;color:#007568}
+#pick96 .photo64,#pick96 .photo64 img{display:block;width:36px;height:36px;border-radius:7px;object-fit:contain;background:#ebf4f2;overflow:hidden}
+#pick96 .photo64:empty{display:none}
+#studio-controls #native96[hidden]{display:none!important}
+#studio-controls #native96:not([hidden]){min-height:26px;padding:3px 7px;color:#006d62;border:none;background:transparent;text-align:left;font-size:12px}
+#studio-controls #composer91 #pick96 .photo64 img{display:block;object-fit:contain;width:36px;height:36px}
+#studio-controls #composer91 #pick96 .gallery-portrait{display:flex;align-items:center;justify-content:center;width:36px;height:36px}
+#soloHint96{display:block;margin-top:6px;font-size:12px;line-height:1.45;color:#526e73}
+#studio-controls #composer91 #stage96{min-height:38px;background:#006d62;color:white;font-size:14px;border:1px solid #006d62;font-weight:650}
+#studio-controls #composer91 #stage96:hover:enabled,#studio-controls #composer91 #pick96:hover:enabled{box-shadow:0 0 0 2px #097b6926}
+#studio-controls #composer91 #stage96:disabled,#studio-controls #composer91 #make91:not(.save96){background:#eef7f4;border-color:#cadeD8;color:#245c53;opacity:1}
+#studio-controls #composer91 #stage96:disabled{min-height:26px;background:transparent;border:none;font-size:12px;padding:0;color:#456e67}
+#studio-controls #composer91 #sub96{order:10;margin-top:6px;border-top:1px solid #dfebe8}
+#studio-controls #composer91 #preview91{background:transparent;font-size:12px;font-weight:500;color:#336d69;min-height:24px;border:none;padding:5px 0 0}
+#studio-controls #composer91 #preview91:after{content:" ›"}
+@media(max-width:680px){#studio-controls #outfit69[data-flow91=solo]{padding:10px 12px}}
+</style><style>
+html body #studio-controls #outfit69[data-flow91="assemble"] .sh62 #identity-target{
+ background:#fff!important;color:#0b625c!important;border:1px solid #b4cfc7!important;padding:5px 9px;min-height:32px;
+}
+html body #studio-controls #outfit69[data-flow91="assemble"] .sh62 #identity-target:hover{background:#e8f4f0!important}
+#studio-controls #outfit69 #composer91 #evidence91[hidden]{display:none!important}
+</style><style>
+#tone103[hidden]{display:none!important}
+#tone103{padding:10px 0 7px;border-top:1px solid #dae7e3;font-size:12px;color:#47655e}
+#tone103 .tone-line103{display:flex;justify-content:space-between;align-items:center}
+#tone103 strong{color:#183f3c;font-size:13px}
+#tone103 .tone-options103{display:grid;grid-template-columns:.7fr 1fr 1fr;gap:3px;padding:3px;background:#eaf2f0;border-radius:10px;margin:6px 0}
+#studio-controls #composer91 #tone103 .tone-options103 button{font-size:12px;min-height:32px;padding:4px 2px;border:1px solid transparent;background:transparent;color:#315353;min-width:0}
+#studio-controls #composer91 #tone103 .tone-options103 button[aria-pressed=true]{background:#d2efe5;color:#005d52;font-weight:700;border-color:#69b19e;box-shadow:0 1px 3px #002e2911}
+#tone103 #remember104[hidden]{display:none!important}
+#tone103 #remember104{font-size:12px;min-height:30px;margin:6px 0;width:100%}
+#tone103 small{display:block;margin-top:3px;font-size:11.5px;line-height:1.5;color:#516461}
+#tone-note103[data-warning]{padding:6px 8px;border-radius:6px;color:#774209;background:#fff4de;line-height:1.5}
+</style></head>
 <body>
 <main>
   <header class="page-header">
-    <div class="title"><span class="mark" aria-hidden="true"></span><h1>角色动作室</h1><span class="lab62-version" hidden>试玩 71</span></div>
+    <div class="title"><span class="mark" aria-hidden="true"></span><h1>角色动作室</h1><span class="lab62-version" hidden>0.4.2</span></div>
     <div class="library"><span id="inventory">正在读取角色库</span><button id="refresh" type="button">刷新角色库</button></div>
   </header>
   <p id="small-library-hint" class="small-library-hint" hidden></p>
-  <div class="studio-identities" role="group" aria-label="当前演出身份">
-    <button type="button" id="identity-target" aria-haspopup="dialog" disabled><span>出镜角色</span><strong>选择角色</strong></button>
-    <button type="button" id="identity-swap" aria-label="互换出镜角色与动作来源" title="互换出镜角色与动作来源" disabled>⇄</button>
-    <button type="button" id="identity-donor" aria-haspopup="dialog" disabled><span>动作来源</span><strong>本人</strong></button>
-    <span class="identity-voice" title="启用角色语音时，使用出镜造型匹配的台词">发声：<strong id="identity-voice">—</strong></span>
-  </div>
+  <select aria-label="整套角色" id="target" hidden disabled></select>
+  <select aria-label="动作来源" id="donor" hidden disabled></select>
   <div id="compact-fitting"></div>
   <nav id="compact69" aria-label="当前试穿"><button type="button" id="jump69" aria-controls="manual62">换身</button><span id="mini69"></span><button id="back69" type="button">恢复原套</button></nav>
   <div class="workspace">
@@ -62,7 +229,9 @@
           <button type="button" id="studio-export-open" popovertarget="studio-exports">导出 <span aria-hidden="true">▾</span></button>
         </div>
         <div id="studio-exports" popover tabindex="-1" aria-label="录制与导出">
-          <p id="fit-export-note" hidden>保存 PNG 或录制短片可保留换身画面。导出动画 GLB 需先恢复原套。</p>
+          <p id="fit-export-note" hidden>保存 PNG 或录制短片可保留试穿画面。要导出动画 GLB，请先在人物区保存并使用独立人物，或恢复原套。</p>
+          <p id="export-location100" hidden style="max-width:260px;margin:4px 4px 10px;line-height:1.6;font-size:13px;color:#385860">GLB 由浏览器下载，可在下载记录中找到。导出不会把人物加入素材库。</p>
+          <p id="carry-export104" hidden style="max-width:260px;margin:4px 4px 10px;line-height:1.6;font-size:13px;color:#385860">组合 GLB 使用原色，不含播放时补挂的道具。要保留当前外观，请用截图或录制。</p>
           <div id="stage-export-toolbar" class="stage-export-toolbar" aria-label="导出工具">
             <button id="exportModel" type="button" disabled title="保存出镜角色与当前动作，可在 Blender 中打开">导出模型＋动作</button>
           </div>
@@ -70,10 +239,57 @@
       </div>
     </section>
     <aside id="studio-controls" aria-label="选角与动作">
-      <section class="switch62" id="outfit69" aria-label="换身">
- <div class="sh62"><h2>换身</h2><button id="restore62">恢复原套</button></div>
+      <section class="switch62" id="outfit69" aria-label="人物">
+ <div class="sh62"><h2>人物</h2><button type="button" id="identity-target" aria-haspopup="dialog" disabled>选择角色</button></div>
+<div id="composer91" hidden>
+  <div class="mode91" role="group" aria-label="选择人物方式">
+    <button type="button" id="solo96" aria-pressed="true">单人动作</button>
+    <button type="button" id="assemble91" aria-pressed="false">换头换身</button>
+  </div>
+  <div id="single96"><button type="button" id="pick96" aria-haspopup="dialog"><span>出镜角色</span><span class="photo64"></span><strong>从图鉴选择</strong></button>
+  <small id="soloHint96">先选角色，再在下方选动作。</small></div>
+  <div id="form91">
+    <div class="options91"><span id="scope91">正在核对目录…</span><button type="button" id="swap91" disabled>⇅ 对调头身</button></div>
+    <div class="parts91">
+      <label for="choose-head91">头部</label><button type="button" id="choose-head91" aria-haspopup="dialog" disabled>选择头部</button><select id="head91" hidden aria-label="组装头部"></select>
+      <label for="choose-body91">身体</label><button type="button" id="choose-body91" aria-haspopup="dialog" disabled>选择身体</button><select id="body91" hidden aria-label="组装身体"></select>
+    </div>
+    <div class="facts91" role="status">
+      <div class="options91"><strong id="state91">待选择</strong><button type="button" id="match91" disabled>双向搭配</button></div>
+      <div id="hint91"></div>
+      <button type="button" id="try102" hidden>试播动作</button>
+    </div>
+    <button type="button" id="stage96" disabled>预览上场</button>
+    <button type="button" id="make91" aria-haspopup="dialog" disabled>保存到我的人物</button>
+    <div id="copy91"></div>
+    <button type="button" id="restore91" hidden>恢复当前出镜搭配</button>
+  </div>
+  <section id="tone103" hidden aria-label="出镜人物肤色">
+    <div class="tone-line103"><strong>出镜肤色</strong><span id="tone-state104">随人物保存</span></div>
+    <div class="tone-options103" role="group" aria-label="肤色匹配">
+      <button type="button" data-mode="off">原色</button>
+      <button type="button" data-mode="head">身体随脸</button>
+      <button type="button" data-mode="body">脸随身体</button>
+    </div>
+    <div id="tone-note103" role="status"></div><button id="remember104" type="button" hidden>记住肤色</button><small>同一浏览器内，咖啡厅和自由舞台可沿用肤色。已在场的人物需重新入场。GLB 保留原色，不含补挂道具。</small>
+  </section>
+  <details id="evidence91" class="evidence91">
+    <summary>搭配与动作状态</summary>
+    <p id="evidence-body91"></p>
+    <p>这里整段更换头部和身体。单件衣服、配饰和光环暂不能在这里单独调整。</p>
+    <div id="sub96" hidden>
+      <small class="appearance96-note">在当前人物上临时试衣，不拼装头身，退出即还原。</small>
+      <button type="button" id="preview91" aria-pressed="false">仅试穿外观</button>
+    </div>
+  </details>
+</div>
+
+ <small class="entry66">选带「可换头身」标记的角色，即可分别搭配。</small>
+ <div id="whole64" hidden></div>
+ <button id="recall61" type="button" hidden>穿回上套</button>
+ <small id="note61" role="status" hidden></small>
  <div id="now67" aria-live="polite">正在准备角色…</div>
- <small class="limit69" id="limit69">给当前角色换身体、调肤色（实验）· 头部与借演动作默认跟随当前出镜/动作来源</small>
+ <small class="limit69" id="limit69"></small>
  <small class="scope62" id="scope62">本场支持：换身 · 实验肤色 · 看脸和领口（仅本场生效，不写入存档或 GLB）</small>
  <div class="row62" id="short69"><button id="choose69" aria-haspopup="dialog" aria-controls="motion-picker">只换动作</button><button id="edit69" aria-controls="manual62">自选搭配</button></div>
  <div id="lab69" hidden>
@@ -87,7 +303,7 @@
  <label class="line62"><span>肤色（实验）</span><select id="tone65" aria-label="换身后的肤色" disabled>
    <option value="off">保留原色</option><option value="head">身体跟头部</option><option value="body">头部跟身体</option>
  </select></label>
- <label class="line62"><span>肤色 v2.1（实验 r27.74）</span><input id="tone65v2" type="checkbox" aria-label="启用肤色 v2 原型"></label>
+ <label class="line62"><span>精细调整肤色（实验）</span><input id="tone65v2" type="checkbox" aria-label="精细调整肤色"></label>
  <button id="compare65" type="button" disabled aria-pressed="false">按住看原色</button>
  <small id="hint65">先试穿，再选择肤色。仅本次生效。</small>
  <div class="row62"><button id="near65">看脸和领口</button><button id="wide65">看全身</button></div>
@@ -96,34 +312,40 @@
   <div class="row62"><button type="button" id="pin67" disabled>暂记这套（本页）</button><button type="button" id="wear67" disabled>换回这套</button></div>
   <small id="look67" role="status">换回时沿用当前动作，从头播放。刷新后清空。</small>
  </div>
- <details id="manual62" hidden><summary>更多：自选头身与借演动作（可选）</summary>
- <div class="who69"><strong id="actor69">当前演员</strong><span id="dirty69" hidden>未应用</span></div>
- <small class="follow62" id="follow62">头部与借演动作默认跟随当前出镜角色 / 动作来源，通常只需选「身体」。</small>
- <div class="grid62 primary62">
-  <label>身体<select id="body62"></select></label><label>动作<select id="clip62"></select></label>
+ <details id="manual62" hidden open><summary>自选头身</summary>
+ <div class="who69"><strong id="actor69"></strong><span id="dirty69" hidden>未预览</span></div>
+ <small class="follow62" id="follow62"></small>
+ <div class="parts64" role="group" aria-label="更换头部和身体">
+  <div class="parts-caption66"><b>头身搭配</b><span>出镜和语音跟随头部</span></div>
+  <select id="head62" hidden aria-label="试穿头部"></select>
+  <button type="button" id="head64" aria-haspopup="dialog"><span>头部</span><span class="photo64"></span><strong></strong></button>
+  <select id="body62" hidden aria-label="试穿身体"></select>
+  <button type="button" id="body64" aria-haspopup="dialog"><span>身体</span><span class="photo64"></span><strong></strong></button>
  </div>
- <div class="secondary62">
-  <small>次级切换：改头部或改借演动作（默认跟随当前出镜 / 动作来源）</small>
-  <div class="grid62">
-   <label>头部<select id="head62"></select></label><label>借用谁的动作<select id="donor62"></select></label>
-  </div>
+ <div class="change64"><button type="button" id="reset64" hidden>撤销选择</button><button type="button" id="apply62" hidden>预览搭配</button></div>
+ <div id="motionGate45" hidden>
+   <strong id="reason45" role="status"></strong>
+   <button id="switchClip45" type="button" hidden></button>
+   <small id="switchHint45"></small>
  </div>
- <button id="apply62">应用到当前演员</button>
- <small>支持待机、走路、互动、编队待机和提起。首次试穿失败或切到其他动作可能恢复原套。</small>
+
+ <small id="support45">可试穿待机、走路、互动、编队待机和提起。其他单人动作切换前会先询问。</small>
  </details>
+ <div id="origin64" hidden><button id="build65" type="button" aria-haspopup="dialog">保存为独立人物</button><button id="restore62" type="button">恢复原套</button></div>
  <details id="checks69" hidden><summary>接缝检查与侧面镜头</summary>
  <p id="read62"></p>
  <div class="row62"><button id="neck62">看领口</button><button id="full62">看全身</button></div>
  <div id="log62" aria-live="off"></div></details>
 </section>
 <section class="motions" aria-labelledby="motion-heading">
-        <div class="performance-heading"><h2 id="motion-heading">当前动作</h2>
-          <a id="ex-entry" class="cafe-entry" href="/studio/ex/" target="_blank" rel="noopener">EX 演出 ↗</a>
+        <div class="performance-heading"><h2 id="motion-heading">动作</h2>
+          <div class="motion-heading-actions"><a id="ex-entry" class="cafe-entry" href="/studio/ex/" target="_blank" rel="noopener">EX 演出 ↗</a></div>
         </div>
+        <button type="button" id="motion-source-open" aria-haspopup="dialog" disabled><span>动作来源</span><span class="photo64"></span><strong>本人</strong></button>
         <button id="open-motion-picker" type="button" aria-haspopup="dialog" aria-controls="motion-picker" aria-expanded="false" disabled>
           <strong id="motionSummary">先选择角色</strong><span>换动作 ▾</span>
         </button>
-        <small id="motion-origin" hidden></small>
+        <button type="button" id="native96" hidden>换回预览人物自带动作</button><small id="motion-origin" hidden></small><small id="borrow-note97" hidden></small>
         <button id="studio-own-motion" type="button" hidden>本人动作</button>
         <details id="motionExtras" hidden><summary>此动作来源的其他演出</summary><div id="groupPreviews" hidden></div></details>
       </section>
@@ -133,11 +355,9 @@
           <!--workbench-cafe-->
         </div>
       </section>
-      <details class="selection" open>
-        <summary class="selection-summary"><span><strong>选角</strong><small>出镜角色与动作来源</small></span></summary>
-        <div class="section-heading"><h2>选角</h2><label class="scope"><input id="allActors" type="checkbox">含未入库造型</label></div>
-        <label class="selector" for="target">出镜角色<select id="target" disabled></select></label>
-        <label class="selector" for="donor">动作来自<select id="donor" disabled></select></label>
+      <details class="selection">
+        <summary class="selection-summary">光环、道具与选角设置</summary>
+        <div class="section-heading"><label class="scope"><input id="allActors" type="checkbox">图鉴包含未入库造型</label></div>
         <div id="fitting-host"></div>
         <label class="scope"><input id="donorHalo" type="checkbox" disabled aria-describedby="halo-note">使用动作角色的光环</label>
         <small id="halo-note" hidden></small>
@@ -156,7 +376,7 @@
         <div id="jp42-tools" class="jp42-tools" hidden>
           <div class="form-picks" id="form-picks" role="group" aria-label="同款造型"></div>
           <div style="grid-column:1/-1" id="tower43-option" hidden><label style="font-size:13px;cursor:pointer"><input type="checkbox" id="tower43" checked> 模拟地面遮挡</label></div>
-          <small id="jp42-note">候选动作包仅在本轮隔离副本中使用。</small>
+          <small id="jp42-note">可用动作随已安装的素材包变化。</small>
         </div>
         <div class="studio-actions" id="studioActions" hidden>
           <button id="randomActor" type="button" disabled hidden>随机选一人</button>
@@ -225,7 +445,7 @@
         </details>
       </details>
       <details id="studio-voices" class="interactions" hidden>
-        <summary>出镜角色语音</summary>
+        <summary>角色语音 <strong id="identity-voice">—</strong></summary>
         <p role="status"></p>
         <div hidden>
           <label class="selector">语种<select data-lang></select></label>
@@ -236,8 +456,16 @@
       </details>
     </aside>
   </div>
-  <footer><span id="catalogStats"></span><span id="importHint">将自包含 GLB 放入「角色库」，然后刷新。</span></footer>
+  <footer><span id="catalogStats"></span><span id="importHint">个人角色 GLB 放入 user 后，点「刷新角色库」。</span></footer>
 </main>
+<dialog id="original61" aria-labelledby="originalTitle61" aria-describedby="originalCopy61">
+  <form method="dialog">
+    <small>试穿搭配</small>
+    <h2 id="originalTitle61">用原套播放？</h2>
+    <p id="originalCopy61"></p>
+    <div><button value="keep" id="originalStay61">保留当前搭配</button><button id="originalGo61" value="original">用原套播放</button></div>
+  </form>
+</dialog>
 <dialog id="motion-picker" aria-labelledby="motion-picker-title">
   <header><div><h2 id="motion-picker-title" tabindex="-1">选择动作</h2><small id="clipCount" class="count"></small></div>
     <form method="dialog"><button>关闭</button></form>
@@ -247,6 +475,11 @@
   </div>
   <div id="motionCategory" class="picker-categories" role="group" aria-label="动作类别" hidden></div>
   <div id="clips" class="clip-list" tabindex="0" role="region" aria-label="供体动作列表"></div>
+  <section id="original-inline61" class="original-inline61" hidden aria-live="polite">
+    <strong id="original-inline-title61">当前试穿暂不支持</strong>
+    <p id="original-inline-copy61"></p>
+    <div><button type="button" id="original-inline-stay61">保留当前搭配</button><button type="button" id="original-inline-go61">用原套播放</button></div>
+  </section>
 </dialog>
 <dialog id="otherScenes" class="performance-library" aria-labelledby="performance-title">
   <header><h2 id="performance-title">家具与演出</h2><form method="dialog"><button>关闭</button></form></header>

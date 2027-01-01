@@ -1,6 +1,6 @@
 // R27.69 · Keep the lab separate from the player's current outfit.
 import {controls} from '/player69.js'
-import {captureLook,restoreLook,eligibleMotion} from '/look.js'
+import {captureLook,restoreLook,eligibleMotion,motionCapability,nativeTake} from '/look.js'
 import {makeTone} from '/tone65.js'
 import {makeToneV2} from '/tone65_v2.js'
 import {fittingKey,RULE_VERSION,FITTING_VERSION,CONTRACT_VERSION} from '/contract74.js'
@@ -66,7 +66,7 @@ export function setup(api){
  // The visible clock, assembly and prop controller belong to the old session
  // until the private replacement and its checked bridge are both available.
  let preparing=null,submitted=null,toneMode='off',toneResult=null,zoom=false,toneV2=false
- let pinned=null
+ let pinned=null,returnLook=null
  const lab=new URLSearchParams(location.search).get('lab')==='1'
  const shortcuts=[['爱丽丝',P],['未花',P]]
  const presetIds=recipes.map(row=>row.slice(0,3).map(byName))
@@ -83,26 +83,171 @@ export function setup(api){
   summary()
  }
  const ui=controls({lab,catalog,label,short,pair,byName,summary})
+ const outfitOptions=$('manual62')
+ const recallButton=$('recall61')
+ function canCarry(a,d,c){
+  return !!(recipe&&visible()&&a?.id===recipe.actor&&catalog.has(d?.id)&&nativeTake(clips,c)&&
+   d.clips.filter(q=>nativeTake(clips,q)&&q.name===c.name).length===1)
+ }
+ function parkLook(){
+  if(!recipe||!visible()||preparing||flight||intent||submitted||queue||state().busy||skin.session!==player.session)return false
+  const l=skin.take.l
+  returnLook={look:captureLook(catalog,l.ids,toneMode),source:l.ids[3],clip:player.session.clip,
+    name:l.names[1]+'头 × '+l.names[2]+'身'}
+  const draft=ui.values()
+  restore()
+  // The parked outfit already lives on the recall button. Only an actual
+  // uncommitted edit should make the parts differ from the visible original.
+  if(draft.some((id,i)=>id!==l.ids[i+1]))ui.keepDraft(returnLook.look.actor.id,draft)
+  return true
+ }
+ recallButton.onclick=async()=>{
+  const back=returnLook
+  if(!back||state().target?.id!==back.look.actor.id||visible()||recallButton.disabled)return
+  try{
+   const previous=restoreLook(catalog,back.look)
+   stop()
+   await request(previous,back.source,back.clip,true,back.look)
+  }catch(error){describe(error.message,true)}
+  finally{summary()}
+ }
+ const toneRow=$('tone65').closest('label')
+ const card=outfitOptions.parentElement
+ if(!lab){
+  // One person editor, followed by the independent motion source and clip.
+  const tools=document.createElement('details')
+  tools.id='tools61'
+  tools.innerHTML='<summary>试穿工具与暂记</summary>'
+  for(const el of [$('tone65v2').closest('label'),$('compare65'),$('hint65'),$('near65').parentElement,$('endChoice69'),$('pin67').closest('.memory67')])tools.append(el)
+  card.insertBefore(tools,$('checks69'))
+  $('head64').title='更换头部和角色语音，保留已选身体'
+  $('body64').title='只换身体，保留头部、语音和动作来源'
+  $('motion-source-open').setAttribute('aria-haspopup','dialog')
+  card.dataset.mode='simple'
+  $('edit69').hidden=true
+  $('short69').hidden=true
+  $('scope62').after(outfitOptions)
+ }
+ if(toneRow)card.insertBefore(toneRow,outfitOptions.nextElementSibling)
+ $('limit69').textContent=''
+ $('scope62').textContent='仅本页预览，不写入存档或 GLB。'
+ $('follow62').textContent='默认跟随当前出镜角色。'
+
  const pin=$('pin67'),wear=$('wear67'),hint=$('look67')
  const tones={head:'身体跟头部',body:'头部跟身体',off:'原色'}
+ const canWear=id=>catalog.has(id)&&!catalog.get(id).donorOnly
+ function compatibility(a,s){
+  if(!canWear(a.target?.id))return {eligible:false,reason:'actor',message:a.target?'当前角色暂不支持换身。':'请先选出镜角色。'}
+  if(!a.active||a.busy||flight||intent||preparing||submitted||s?.target?.id!==a.target.id)
+    return {eligible:false,reason:'busy',message:'当前操作完成后可试穿。'}
+  return motionCapability(catalog,clips,s,a.clip,a.donor)
+ }
+ function alternative(a,reason){
+  if(!['field','clip','empty','ambiguous'].includes(reason)||!catalog.has(a.donor?.id))return null
+  const choices=(a.donor.clips||[]).filter(c=>nativeTake(clips,c))
+  for(const name of [W,I,R,F,P]){
+   const matches=choices.filter(c=>c.name===name)
+   if(matches.length===1&&matches[0]!==a.clip)return matches[0]
+  }
+  return null
+ }
+ function updateGate(a,s,busy){
+  const scope=a.target?.temporaryComposite?'此处导出当前演出。用顶部「组合」在咖啡厅和舞台添加同款底模。':'仅本页预览，不写入存档或 GLB。'
+  if($('scope62').textContent!==scope)$('scope62').textContent=scope
+  const cap=compatibility(a,s),alt=alternative(a,cap.reason)
+  // Matching parts go through ordinary casting, not the mixed-outfit preview.
+  const [head,body]=ui.values()
+  const wholeDraft=!lab&&!busy&&!!head&&head===body
+  const blocked=!busy&&!wholeDraft&&!cap.eligible&&cap.reason!=='actor'
+  const lead=!a.target?'':a.target.temporaryComposite?'独立人物可借用动作，暂不支持再次搭配。':
+   a.target?.preview96?'预览人物 · 可借用动作，未保存。':a.target?.sourceKind==='assembled'?'我的人物 · 已组装，可借用动作和导出。':
+   a.target?.userOwned?'个人文件 · 可尝试借动作，不支持拆分头身。':cap.reason==='actor'?'这套角色暂不支持分开选头身。':''
+  $('limit69').hidden=!lead
+  if($('limit69').textContent!==lead)$('limit69').textContent=lead
+  const btn=$('switchClip45')
+  const parked=!!returnLook&&returnLook.look.actor.id===a.target?.id&&!visible()
+  const dirty=card.dataset.dirty==='true' && !busy
+  $('motionGate45').hidden=!blocked||(!dirty&&(!lab||parked))
+  $('apply62').hidden=blocked||(!lab&&!dirty)
+  if(!lab){
+    $('scope62').hidden=true
+    toneRow.hidden=!visible()
+    $('tools61').hidden=!visible() && !pinned
+  }
+  $('support45').hidden=blocked
+  if(!cap.eligible&&!wholeDraft)$('apply62').disabled=true
+  if(!blocked)return
+  const write=(node,v)=>{if(node.textContent!==v)node.textContent=v}
+  write($('reason45'),cap.message)
+  btn.hidden=!alt
+  if(alt)write(btn,'切到'+(alt.name===W?'咖啡厅走路':api.clipTitle(alt)))
+  write($('switchHint45'),alt?'只切动作，保留已选头身。切换后再应用。':
+   cap.reason==='donor'?'请在当前动作旁更换来源。':'点「换动作」另选标准片段。')
+ }
+ $('switchClip45').onclick=()=>{
+  const a=state(),alt=alternative(a,compatibility(a,player.session).reason)
+  if(!alt||a.busy||!a.active)return
+  api.chooseStudioClip(alt)
+ }
+ // Read-only DTO. Never return a live model, a mutable plan or gallery state as the applied look.
+ function inspectOutfit(){
+  const a=state(),s=player.session
+  const current=a.active&&!!s&&s.target?.id===a.target?.id&&s.donor?.id===a.donor?.id&&s.clip===a.clip?.name
+  const take=current&&visible()&&skin.session===s?skin.take:null
+  const actor=current?s.target.id:null
+  const live=current?panel.appearance({key:actor,id:actor,label:s.target.label,root:s.destination.scene.model}):null
+  const ids=take?.l.ids
+  const consistent=live&&(!take||(live.state==='fitted'&&live.head.id===ids[1]&&live.body.id===ids[2]))
+  const cap=compatibility(a,s)
+  const ref=id=>id?{id,sha256:catalog.get(id)?.sha256??null}:null
+  const [head,body]=ui.values()
+  const tone=take?toneMode:live?.tone||'off'
+  return {version:1,scope:'studio-solo',state:consistent?live.state:'unresolved',
+   actor:ref(actor),applied:consistent?{head:ref(live.head.id),body:ref(live.body.id),tone,
+    toneRule:tone==='off'?null:(take?toneResult?.ruleVersion:live.toneRule)||'v1',
+    accessoryRules:(take?.l.accessoryRules||[]).map(r=>({...r}))}:null,
+   draft:current&&canWear(actor)?{head,body}:null,
+   motion:current?{donor:s.donor.id,name:s.clip,index:a.clip?.index??null,source:a.clip?.fieldExtra?'field':a.clip?.kind??null}:null,
+   compatibility:cap,alternative:alternative(a,cap.reason)?.name??null,
+   capabilities:{saveFittedLook:false,exportFittedRig:false,canRequestAssembly:!!(take&&!lab&&!$('build65').disabled&&!$('build65').hidden)}}
+ }
  function describe(text,error=false){
   hint.dataset.error=String(error);hint.textContent=text
  }
  function summary(){
   const s=player.session,a=state(),l=visible()&&skin.session===s?skin.take.l:null
   const busy=!!(preparing||flight||submitted||intent||a.busy||!a.active)
+  const sourceControl=$('motion-source-open')
+  if(sourceControl){
+   sourceControl.disabled=$('donor').disabled||busy
+   sourceControl.title='更换动作来源，当前出镜演员不变'
+   const key=a.target?.id
+   if(a.active&&!busy&&key&&key!==card.dataset.actor){
+    card.dataset.actor=key
+    outfitOptions.open=canWear(key)
+   }
+  }
+  if(returnLook&&!busy&&(l||returnLook.look.actor.id!==a.target?.id))returnLook=null
+  recallButton.hidden=!returnLook||!!l
+  recallButton.disabled=busy
+  if(returnLook){
+   const caption='穿回上套 · '+returnLook.name+' · 重播'+short(returnLook.clip)
+   if(recallButton.textContent!==caption)recallButton.textContent=caption
+   recallButton.title=returnLook.name+' · '+label(returnLook.source)+' · '+short(returnLook.clip)+'，从头播放'
+  }
   pin.disabled=busy||!l
   wear.disabled=busy||!pinned||!s
   const actorId=l?null:(s?.target?.id||a.target?.id)
   const supported=!!actorId&&catalog.has(actorId)&&!catalog.get(actorId).donorOnly
   const unsupported=!!actorId&&a.active&&!!s&&!supported
-  const who=l?'出镜　'+l.names[0]+'　·　'+l.names[1]+'头 × '+l.names[2]+'身':
+  const who=a.target?.temporaryComposite?'出镜　'+a.target.label:l?'出镜　'+l.names[0]+'　·　'+l.names[1]+'头 × '+l.names[2]+'身':
    unsupported?'出镜　'+(s?.target?.label||(catalog.has(actorId)?label(actorId):actorId))+' · 原套':
    a.active&&s?'出镜　'+s.target.label+' · 原套':a.target?'正在准备角色…':
-   '尚未选择出镜角色。\n请从顶部「出镜角色」或下方「选角」选择一位；日服新角色可搜 CH0358 / CH0359，家具在「家具与演出」或咖啡厅家具库。'
-  const note=unsupported?'\n当前角色暂不支持换身':''
+   '点「选择角色」开始。'
+  const note=a.target?.temporaryComposite?'\n泳装若藻头 × 夏身 · 独立骨架':unsupported?'\n当前角色暂不支持换身':''
   const source=l?l.names[3]:s?.donor?.label
-  const line=who+note+(source&&a.active&&!unsupported?'\n动作　'+source+' · '+(short(s.clip)||s.clip):'')
+  const motionTitle=a.clip&&s?.clip===a.clip.name?api.clipTitle(a.clip):short(s?.clip)||s?.clip||'尚未选择'
+  const line=who+note+(lab&&source&&a.active&&(!unsupported||a.target?.temporaryComposite)?'\n动作　'+source+' · '+motionTitle:'')
   const next=queue?queue.steps[(queue.i+1)%queue.steps.length]:null
   const cue=preparing?'准备借'+preparing.who+' · '+short(preparing.name):
    queue?'第 '+(queue.i+1)+' / '+queue.steps.length+' 段　接着借'+next[0]+' · '+short(next[1]):l?'保留当前搭配':'先试穿一套搭配'
@@ -116,6 +261,9 @@ export function setup(api){
   }
   if($('now67').textContent!==line)$('now67').textContent=line
   ui.update({a,s,l,pinned,busy,job:preparing,tone:toneMode,committing:flight||submitted||intent})
+  $('build65').hidden=lab||parent===window||!document.referrer||!l||card.dataset.dirty==='true'
+  $('build65').disabled=busy||!l
+  updateGate(a,s,busy)
  }
  function pinnedText(){
   return '已记住　'+label(pinned.actor.id)+' 演 · '+label(pinned.head.id)+'头 × '+label(pinned.body.id)+'身 · '+tones[pinned.tone]+'\n换回时沿用当前动作，从头播放。仅本页有效。'
@@ -131,7 +279,7 @@ export function setup(api){
   summary();if(wear.disabled)return
   try{
    const look=pinned,r=restoreLook(catalog,look)
-   const motion=eligibleMotion(catalog,clips,player.session,state().clip)
+   const motion=eligibleMotion(catalog,clips,player.session,state().clip,state().donor)
    stop()
    describe(pinnedText())
    await request(r,motion.id,motion.name,true,look)
@@ -162,6 +310,7 @@ export function setup(api){
   previewBase(false);for(const btn of compareButtons)btn.disabled=true
   const hint=$('hint65')
   chooser.disabled=!visible()
+  if(chooser.disabled)stageCompare.hidden=true
   if(chooser.disabled){chooser.value='off';toneMode='off';toneResult=null;hint.textContent='换身后可选择肤色，仅本场有效。';hint.dataset.warn='false';return}
   try{
    if(toneMode==='off'&&!skin.take.color65)toneResult={ok:true,message:'保留头和身体的原色。'}
@@ -255,11 +404,15 @@ if(toneV2Box)toneV2Box.onchange=()=>{
    cancelStaging(false);intent=null
   }
  }
- function tryDonor(a,id,play){
+ function canTryDonor(a,id){
   const s=player.session
-  if(!recipe||!visible()||state().busy||a?.id!==recipe.actor||!catalog.has(id)||s!==skin.session||
-      !Object.hasOwn(clips,s.clip)||s.experimental||s.rootPosition==='source')return false
-  stop();void request(recipe,id,s.clip,play);return true
+  return !!(recipe&&visible()&&!state().busy&&a?.id===recipe.actor&&catalog.has(id)&&s===skin.session&&
+      Object.hasOwn(clips,s.clip)&&!s.experimental&&s.rootPosition!=='source')
+ }
+ function tryDonor(a,id,play){
+  if(!canTryDonor(a,id))return false
+  const clip=player.session.clip
+  stop();void request(recipe,id,clip,play);return true
  }
  function tryClip(a,d,c){
   if(!recipe||!visible()||state().busy||a?.id!==recipe.actor||!catalog.has(d?.id)||
@@ -489,6 +642,18 @@ if(toneV2Box)toneV2Box.onchange=()=>{
   if(!recipe||recipe.actor!==actor.id){
    recipe=null
    const swap=catalog.has(actor.id)&&!catalog.get(actor.id).donorOnly
+   if(actor.sourceKind==='assembled'){
+    if(visible())remove()
+    actor.preview96?status('预览中','可更换动作 · 不自动保存'):status('我的人物','独立底模 · 可更换动作')
+    clearProgress();syncPreset()
+    return null
+   }
+   if(actor.temporaryComposite){
+    if(visible())remove()
+    status('组合模型','若藻（泳装）头 × 夏身 · 可换动作')
+    clearProgress();syncPreset()
+    return null
+   }
    if(visible()){remove();status('原套',swap?'出镜角色已改变，换身默认跟随当前角色。':'当前角色暂不支持换身。')}
    else if(!swap)status('原套','当前角色暂不支持换身。')
    clearProgress();syncPreset()
@@ -506,7 +671,7 @@ if(toneV2Box)toneV2Box.onchange=()=>{
   }
   if(!start||start.ids[1]!==recipe.head||start.ids[2]!==recipe.body)toneMode='off'
   clearButtons()
-  $('head62').value=recipe.head;$('body62').value=recipe.body;$('donor62').value=donor.id;$('clip62').value=clip?.name
+  $('head62').value=recipe.head;$('body62').value=recipe.body
   if(skin)skin.locked=true
   showProgress(label(donor.id)+' · '+(short(clip?.name)||'核对动作'),f.t?'接入已检查的动作':'加载演员和动作',null,null,false)
   return f
@@ -604,7 +769,7 @@ if(toneV2Box)toneV2Box.onchange=()=>{
     const deadline=clock()+450
     while(clock()<deadline){await waitFrame();check();if(scene.renderCount>previous){drawn=true;break}}
    }
-   if(f.recall)describe(pinnedText())
+   if(f.recall&&pinned===f.recall)describe(pinnedText())
    const donor=label(f.donor),who=label(head)+'头 × '+label(body)+'身'
    const detail=methods[p.k]+' · 头侧分摊 '+pct(p.w)+(p.neck?' · 跟颈':'')+(p.dy?' · '+p.dy+' mm':'')
    const result=b?.blocked||((b?'已过渡 · ':'')+detail)
@@ -613,7 +778,7 @@ if(toneV2Box)toneV2Box.onchange=()=>{
    remember({text:donor+' · '+clips[f.clip.name]+'　'+result,ids,clip:f.clip.name,index:t.l.clip.index,plan:p,compat:t.compat||null,
     staged,drawn,poseDrawn,usedPlan:!!t.hit,solveMs:t.solveMs,timing:f.metrics,actorRoot:root.uuid,sessionTime:session.time,warmed,displayed,from:f.start?.plan.w,startError,
     bridge:b?{stored:!!b.stored,n:b.n,before:b.before,after:b.residual,blocked:b.blocked||null,corrected:b.corrected,schedule:b.schedule}:null})
-   $('head62').value=head;$('body62').value=body;$('donor62').value=f.donor;$('clip62').value=f.clip.name
+   $('head62').value=head;$('body62').value=body
    syncPreset()
    if(queue){queue.endSession=null;ahead(t)}
   }catch(e){
@@ -628,7 +793,9 @@ if(toneV2Box)toneV2Box.onchange=()=>{
   if(state().busy&&state().active){status('请稍候','请先退出合演或完成当前导出。',true);return}
   const target=state().target?.id
   const sameLook=visible()&&skin.take.l.ids.slice(0,3).every((v,i)=>v===[r.actor,r.head,r.body][i])
-  const rebuild=!sameLook&&(!!look||visible())
+  // A change of head also changes the solo actor. Check the candidate with
+  // the old session still intact before committing its actor ID and voice.
+  const rebuild=!sameLook&&(!!look||visible()||(!lab&&target!==r.actor))
   if(!flight&&state().active&&(rebuild||visible()&&skin.session===player.session&&target===r.actor)){
    if(!await stageNext(r,d,name,rebuild))return
    if(!submitted)return
@@ -636,7 +803,10 @@ if(toneV2Box)toneV2Box.onchange=()=>{
    cancelStaging(false)
    showProgress(label(d)+' · '+short(name),'读取演员资料',null,null,false)
   }
-  if(target&&target!==r.actor&&visible()){if(focus)$('camera').click();focus=false;remove()}
+  if(target&&target!==r.actor){
+   api.stopVoice()
+   if(visible()){if(focus)$('camera').click();focus=false;remove()}
+  }
   recipe=r;intent={actor:r.actor,donor:d,clip:name,look}
   const offer=submitted,own=intent
   try{await api.select(r.actor,d,name,play)}catch(e){if(intent===own)fail(e)}
@@ -702,8 +872,7 @@ if(toneV2Box)toneV2Box.onchange=()=>{
   return true
  }
  const items=[...catalog.values()].sort((a,b)=>a.label.localeCompare(b.label,'zh-CN'))
- for(const id of ['head62','body62','donor62'])$(id).replaceChildren(...items.filter(o=>id==='donor62'||!o.donorOnly).map(o=>option(o.label,o.id)))
- $('clip62').replaceChildren(...Object.entries(clips).map(([k,v])=>option(v,k)))
+ for(const id of ['head62','body62'])$(id).replaceChildren(...items.filter(o=>!o.donorOnly).map(o=>option(o.label,o.id)))
  $('presets62').replaceChildren(...recipes.map(([a,h,b],i)=>option((i===5?'回退 · ':'')+h+' × '+b+(a!==h?' / '+a+'演':''),i)))
  const custom=option('自选搭配','-1');custom.disabled=true;$('presets62').append(custom)
  $('presets62').onchange=()=>{stop();void preset(+$('presets62').value)}
@@ -715,10 +884,29 @@ if(toneV2Box)toneV2Box.onchange=()=>{
  }
  $('restore62').onclick=restore
  for(const id of ['loop62','queue62','pickup62'])$(id).onclick=()=>void toggle(id)
+ function whole(){
+  if(visible())restore()
+  else {ui.reset();syncPreset()}
+  returnLook=null
+  $('note61').hidden=true
+  summary()
+ }
  $('apply62').onclick=()=>{
   const a=state().target?.id
-  if(!a||!catalog.has(a)||catalog.get(a).donorOnly)return status('请选角','请从顶部选择支持换身的出镜角色。',true)
-  stop();void request({actor:a,head:$('head62').value,body:$('body62').value},$('donor62').value,$('clip62').value)
+  if(!a||!canWear(a))return status('请选角','请先选择支持试穿的角色。',true)
+  const stateNow=state(),cap=compatibility(stateNow,player.session)
+  const [head,body]=ui.values()
+  if(!cap.eligible&&(lab||head!==body||cap.reason==='busy')){summary();return}
+  if(!canWear(head)||!canWear(body))return
+  if(!lab&&!stateNow.actors.some(row=>row.id===head&&row.ready))
+   return status('未切换','头部没有对应的可出镜角色，保留当前搭配。',true)
+  if(!lab&&head===body){
+   if(head===a)return whole()
+   $('target').value=head
+   $('target').dispatchEvent(new Event('change',{bubbles:true}))
+   return
+  }
+  stop();void request({actor:lab?a:head,head,body},stateNow.donor.id,stateNow.clip.name,player.session.playing)
  }
  const backToStage=()=>{if(innerWidth<=760)document.querySelector('.preview')?.scrollIntoView({behavior:'smooth',block:'start'})}
  $('full62').onclick=()=>$('camera').click()
@@ -749,20 +937,22 @@ if(toneV2Box)toneV2Box.onchange=()=>{
  window.directApply62=(actor,pick)=>{
   if(pick.dy!==0||!pick.halo||!catalog.has(pick.head)||!catalog.has(pick.body)||!Object.hasOwn(clips,state().clip?.name))return false
   if(pick.head===actor.id&&pick.body===actor.id){restore();return true}
-  stop();void request({actor:actor.id,head:pick.head,body:pick.body},state().donor.id,state().clip.name,player.session?.playing);return true
+  stop();void request({actor:lab?actor.id:pick.head,head:pick.head,body:pick.body},state().donor.id,state().clip.name,player.session?.playing);return true
  }
  setInterval(summary,150)
  window.inspect62=()=>{
   const s=player.session,root=s?.destination.scene.model,meshes=[]
   root?.traverse(o=>{if(o.isMesh&&o.layers.mask&&o.visible)meshes.push(o.name)})
   return {lab,atEnd:ui.finishRound(),draft:ui.values(),pending:preparing?{ids:preparing.ids,name:preparing.name,waitingForEnd:preparing.endMode,held:!!(preparing.endHold||preparing.cue?.held),cue:preparing.cue?.time}:null,ready:state().active&&!flight&&!preparing&&!submitted&&!intent,preparing:preparing?.who,held:s?.props?.held65,props:s?.props?.inspect().visibleClones,draws:s?.destination.scene.renderCount,tone:toneResult,toneMode,toneV2,toneRule:toneResult?.ruleVersion||null,contract:{contractVersion:CONTRACT_VERSION,ruleVersion:RULE_VERSION,fittingVersion:FITTING_VERSION,key:skin?fittingKey({actor:skin.take.l.ids[0],head:skin.take.l.ids[1],body:skin.take.l.ids[2],donor:skin.take.l.ids[3]},{clip:state().clip?state().clip.name+'#'+state().clip.index:null,plan:skin.take.plan?{k:skin.take.plan.k,w:skin.take.plan.w,dy:skin.take.plan.dy,neck:!!skin.take.plan.neck}:null,ruleVersion:RULE_VERSION,fittingVersion:FITTING_VERSION}):null},queue:queue?.which||null,phase:flight||preparing||submitted||intent?'pending':visible()?'dressed':'original',
-   actor:state().target?.id,donor:state().donor?.id,clip:state().clip?.name,time:s?.time,duration:s?.duration,playing:s?.playing,
+   actor:state().target?.id,donor:state().donor?.id,clip:state().clip?.name,time:s?.time,duration:s?.duration,playing:s?.playing,compatibility:compatibility(state(),s),
    pinned,current:skin?.take.l.names,plan:skin?.take.plan,pose:skin?.take.state,guards:skin?.take.guarded,
    camera:[stage.cameraTarget,stage.getFieldOfView(),stage.getCameraOrbit().radius],root:root?.uuid,attached:root?.children.filter(o=>o.userData?.sessionAppearance).length,visibleMeshes:meshes.length,
    history,status:$('status62').textContent}
  }
  // The integrated workbench owns the studio service lifetime.
- return {visible,begin,finish,enterSelect,tryClip,tryDonor,failed(e){halt();releaseProps(player.session);remove();fail(e)},async start(){
+ return {visible,whole,begin,finish,enterSelect,tryClip,tryDonor,inspectOutfit,canCarry,parkLook,
+  canWear, hasSource:id=>catalog.has(id), canTrySource:id=>canTryDonor(state().target,id),
+  failed(e){halt();releaseProps(player.session);remove();fail(e)},async start(){
    const args=new URLSearchParams(location.search)
    if(!lab&&!args.has('case')){syncPreset();return}
    const i=Math.min(recipes.length-1,Math.max(0,(Number(args.get('case'))||1)-1))

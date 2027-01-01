@@ -77,12 +77,12 @@ export const roomFields = {
     hint:'显示已接入的动作特效与特殊贴图。关闭时播放基础模型和动作。'
   },
   wander: {label:'学生随机走动与寻路', initial:false, storage:'r13.cafe.wanderEnabled'},
-  castLimit: {...group('手动添加的演员上限',[['2','2 位'],['4','4 位'],['8','8 位'],['0','不限']]), initial:'4', storage:'ba-room-manual-actor-limit', selector:'#cast-limit'},
+  castLimit: {...group('手动添加的演员上限',[['2','2 位'],['4','4 位'],['8','8 位'],['0','不限']]), initial:'0', storage:'ba-room-manual-actor-limit', selector:'#cast-limit'},
   keepCamera: {label:'重开房间时保持保存的视角', initial:true, storage:'r13.cafe.keepCamera'}
 };
 export const motionExperimentFields = {
   extremeBorrow: {
-    label:'动作互换 · 极限兼容（允许异形/敌方骨架试播）',
+    label:'动作互换 · 极限兼容（实验）｜允许阿罗娜、普拉娜及其他特殊骨架借演，可能滑步或穿模',
     initial:false, storage:'baStudio.motion.extremeBorrow'
   },
   jointOrderBorrowMode: {

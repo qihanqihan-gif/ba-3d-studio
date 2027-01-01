@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/fitting.css">
+<link rel="stylesheet" href="/gallery.css">
+<style>
+.look67{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:7px;margin:5px 0 12px}
+.look67 button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:6px;white-space:normal;text-align:left;min-height:39px}
+.look67 button::after{content:'图鉴 ›';font-size:12px;color:#067467;white-space:nowrap}
+.look67 select{display:none}
+.ba-gallery-dialog button.ba-gallery-item{white-space:normal}
+.ba-gallery-dialog .ba-gallery-item[aria-pressed=true]{color:#124f47;background:#eaf8f4}
+.ba-gallery-dialog input[type=search]{cursor:text;min-width:0}
+</style>
 <script type="importmap">{"imports":{"three":"/studio/ex/vendor/three.module.js"}}</script>
 <title>试穿预览</title>
 </head>
@@ -13,25 +23,42 @@
   <div id="canvas"><div id="tags"></div>
    <div id="empty" role="status">正在核对本地造型…</div>
   </div>
-   <div class="tools"><button id="zoom" aria-pressed="false">领口特写</button><button id="front">正面</button><button id="side">侧面</button></div>
-   <div id="bar"><button id="play" class="primary" disabled>播放</button>
+   <div class="tools">
+    <div class="camera-tools"><button id="front">正面</button><button id="side">侧面</button><button id="zoom" aria-pressed="false">领口特写</button></div>
+    <label class="check"><input id="pair" type="checkbox" checked><span id="pair-label">并排对照</span></label>
+   </div>
+   <div id="bar"><button id="quick-preview" class="primary" hidden>预演走路</button><button id="play" class="primary" disabled>播放</button>
    <select id="pose" aria-label="预览姿势与标准动作"><option value="Cafe_Idle">待机</option><option value="Cafe_Walk">走路</option><option value="Cafe_Reaction">互动</option><option value="Formation_Idle">编队待机</option></select>
-   <button id="recapture" type="button" hidden>更新场内姿势</button>
+   <button id="recapture" type="button" hidden>更新定格</button>
+   <button id="back-to-scene" hidden>回到定格</button>
    <input aria-label="动作进度" id="time" type="range" min="0" max="1000" step="1" value="0"><output id="clock">0.00 秒</output>
+  </div>
+  <div id="preview-info">
+   <span id="pose-note" role="status"></span>
+   <button id="scan" hidden>检查整段领口</button>
+   <button id="jump" hidden>看问题帧</button>
+   <button id="adopt" class="primary" hidden></button>
   </div>
  </section>
  <aside>
-  <h2 class="outfit-title">搭配 <span id="count"></span></h2>
+  <h2 class="outfit-title">搭配预览 <span id="count"></span></h2>
   <div class="fitting-options">
   <section>
- <p id="hint"></p><p id="pose-note" role="status"></p>
-   <label class="pick" for="head">头部与发型 <span id="head-count"></span></label>
-   <div class="find"><input type="search" id="head-search" aria-label="搜索头部" placeholder="搜名字"><select aria-label="头部与发型" id="head"></select></div>
-   <label class="pick" for="body">身体与整套服装 <span id="body-count"></span></label>
-   <div class="find"><input type="search" id="body-search" aria-label="搜索身体" placeholder="搜名字"><select aria-label="身体与整套服装" id="body"></select></div>
+ <p id="hint"></p>
+   <div class="look67">
+    <label for="browse-head">头部</label><button id="browse-head" type="button" aria-haspopup="dialog" disabled>选择头部</button>
+    <label for="browse-body">身体</label><button id="browse-body" type="button" aria-haspopup="dialog" disabled>选择身体</button>
+    <select id="head" hidden></select><select id="body" hidden></select>
+   </div>
    <div class="row"><button id="swap">互换头身</button><button id="restore">恢复原套</button></div>
-   <label class="check"><input id="pair" type="checkbox" checked><span id="pair-label">并排看身体原装</span></label>
    <label class="check"><input id="halo" type="checkbox" checked>显示头部光环</label>
+   <div id="tone-row" hidden>
+    <label class="pick" for="tone">肤色（实验）</label>
+    <div class="tone-controls"><select id="tone" aria-label="肤色"><option value="off">保留原色</option><option value="head">身体跟头部</option><option value="body">头部跟身体</option></select>
+     <button id="compare-tone" type="button" disabled>按住看原色</button></div>
+    <label class="check"><input id="tone-v2" type="checkbox">精细调整肤色（实验）</label>
+    <p id="tone-note" role="status"></p>
+   </div>
    <div class="standing" hidden>
     <label class="check"><input id="equalize" type="checkbox" aria-describedby="scale-note" disabled>按演员原套等高 <output id="factor" for="equalize"></output></label>
     <p id="scale-note" role="status"></p>
@@ -41,18 +68,19 @@
    <h2 id="seam-title">领口贴合</h2>
    <p id="state" role="status"></p>
    <label class="row" for="offset">头部高度 <output id="height"></output></label>
-   <div class="row"><input aria-label="头部高度毫米" type="range" min="-10" max="10" value="0" id="offset"><button id="auto">用建议值</button></div>
+   <div class="row"><input aria-label="头部高度毫米" type="range" min="-15" max="15" value="0" id="offset"><button id="auto">用建议值</button></div>
    <details><summary>查看接缝数据</summary><p id="measure"></p></details>
   </section>
-  <p class="note">仅同步动作自带嘴型，不按语音自动对口型。试穿只检查领口，发丝和持物仍可能穿插。</p>
+  <p class="note">拖动旋转，滚轮或双指缩放。预演只检查领口，发丝和持物仍可能穿插。</p>
   </div>
   <div id="apply-row" hidden>
    <button id="apply-fitting" class="primary" disabled>应用到本场</button>
    <small id="apply-tip"></small>
-   <div id="scene-check" hidden><span id="scene-result" role="status"></span><button type="button" id="back-to-scene">看场内姿势</button></div>
+   <div id="scene-check" hidden><span id="scene-result" role="status"></span></div>
    <p id="apply-note" role="status"></p>
   </div>
  </aside>
 </main>
+
 <script type="module" src="/fitting.js"></script>
 </body></html>

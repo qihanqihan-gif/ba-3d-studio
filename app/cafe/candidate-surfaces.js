@@ -76,6 +76,18 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
     });
   }
 
+  // The packed room uses one textured material per surface. Legacy rooms
+  // still have separate wall plaster and grout and retain their exact palette.
+  const tint103=(kind,style)=>{
+    const palette=style.palette;
+    if(!palette)return;
+    const names=new Set([...originalColors[kind].keys()].map(m=>m.name));
+    if(names.size===1){
+      if(style.id==='original-wall-sage' && names.has('my_defaultroom_wall'))return {my_defaultroom_wall:palette.wall_plaster};
+      if(style.id==='original-floor-slate' && names.has('my_defaultroom_tile'))return {my_defaultroom_tile:palette.floor_tile_0};
+    }
+    return palette;
+  };
   const panel = document.createElement('details');
   panel.id = 'room-surfaces';
   const summary = document.createElement('summary');
@@ -83,8 +95,97 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
   panel.append(summary);
   const actions = document.createElement('div');
   actions.className = 'actions';
+  const help=document.createElement('p');help.className='hint';help.textContent='点图打开图鉴。墙地显示材质示意，选中后可查看房间效果。';panel.append(help);
   panel.append(actions);
-  const fields = {};
+  const fields = {}, photos = {};
+  const swatches = document.createElement('dialog');
+  swatches.id='swatches103';
+  swatches.setAttribute('aria-labelledby','swatch-title103');
+  swatches.innerHTML='<header><strong id="swatch-title103"></strong><button type="button">关闭</button></header><div class="swatch-grid103"></div>';
+  document.body.append(swatches);
+  swatches.querySelector('button').onclick=()=>swatches.close();
+  const grid=swatches.querySelector('.swatch-grid103');
+  // Read only the embedded base colour texture of a local room module.
+  // The catalogue stores no game images. Keep a bounded thumbnail per material.
+  const thumbs=new Map();
+  async function texturePreview(path){
+    const url=new URL(path,location.href);
+    if(url.origin!==location.origin||!url.pathname.startsWith('/material-assets/'))return '';
+    const response=await fetch(url,{redirect:'error'});
+    if(!response.ok||Number(response.headers.get('Content-Length'))>8388608)return '';
+    const bytes=await response.arrayBuffer();
+    if(bytes.byteLength<28||bytes.byteLength>8388608)return '';
+    const header=new DataView(bytes),u32=at=>header.getUint32(at,true),end=20+u32(12);
+    if(u32(0)!==0x46546c67||u32(4)!==2||u32(8)!==bytes.byteLength||u32(16)!==0x4e4f534a||
+       end+8>bytes.byteLength||u32(end+4)!==0x004e4942)return '';
+    const gltf=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,end-20)));
+    const idx=gltf.materials?.[0]?.pbrMetallicRoughness?.baseColorTexture?.index;
+    const embedded=gltf.images?.[gltf.textures?.[idx]?.source];
+    const view=gltf.bufferViews?.[embedded?.bufferView];
+    if(!view||view.buffer!==0||!['image/png','image/jpeg','image/webp'].includes(embedded.mimeType))return '';
+    const offset=view.byteOffset??0,size=view.byteLength;
+    if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(size)||offset<0||size<1||
+       offset+size>u32(end)||end+8+offset+size>bytes.byteLength)return '';
+    const start=end+8+offset;
+    const bitmap=await createImageBitmap(new Blob([bytes.slice(start,start+size)],{type:embedded.mimeType}),
+        {resizeWidth:144,resizeHeight:112,resizeQuality:'medium'});
+    try{
+      const canvas=document.createElement('canvas');
+      canvas.width=144;canvas.height=112;
+      canvas.getContext('2d').drawImage(bitmap,0,0);
+      return canvas.toDataURL('image/webp',.85);
+    }finally{bitmap.close()}
+  }
+  function image103(kind,key){
+    const row=settings[kind].get(key);
+    if(row?.image)return row.image;
+    const path=row?.parts?.tile||row?.parts?.right||row?.parts?.left;
+    if(path){
+      if(!thumbs.has(path))thumbs.set(path,texturePreview(path).catch(()=>''));
+      return thumbs.get(path);
+    }
+    const tint=Object.values(row?.palette||{})[0];
+    const color=/^#[a-f0-9]{6}$/i.test(tint)?tint:null;
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    canvas.width=144;canvas.height=112;
+    ctx.fillStyle=color||(kind==='wall'?'#edeff0':'#f5dfc2');ctx.fillRect(0,0,144,112);
+    if(kind==='wall'){
+      ctx.fillStyle=color?'#558f87':'#3877b3';ctx.fillRect(0,86,144,26);
+    }else{
+      ctx.fillStyle='rgba(75,60,38,.2)';
+      for(let i=0;i<144;i+=28){ctx.fillRect(i,0,1,112);ctx.fillRect(0,i,144,1)}
+    }
+    return canvas.toDataURL();
+  }
+  async function draw103(host,source){
+    if(host._src103===source)return;
+    host._src103=source;
+    host.replaceChildren();
+    const url=await source;
+    if(host._src103!==source)return;
+    const missing=()=>{host.textContent='暂无预览'};
+    if(!url){missing();return}
+    const img=new Image();
+    img.alt='';img.decoding='async';img.loading='lazy';
+    img.onerror=()=>{if(img.parentElement===host)missing()};
+    img.src=url;host.append(img);
+  }
+  function open103(kind){
+    swatches.querySelector('strong').textContent='选择'+labels[kind];
+    grid.replaceChildren();
+    for(const [value,row] of settings[kind]){
+      const button=document.createElement('button'),cover=document.createElement('span'),name=document.createElement('span');
+      button.type='button';button.setAttribute('aria-pressed',String(active[kind]===value));
+      name.textContent=row.label;draw103(cover,image103(kind,value));button.append(cover,name);
+      button.onclick=()=>{
+        swatches.close();fields[kind].value=value;
+        fields[kind].dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      grid.append(button);
+    }
+    swatches.showModal();grid.scrollTop=0;
+    grid.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+  }
   for (const kind of kinds) {
     const label = document.createElement('label');
     label.textContent = labels[kind] + ' ';
@@ -94,7 +195,11 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
     pick.onchange = () => select({[kind]: pick.value}).catch(error => message('更换房间外观失败。' + error.message, true));
     fields[kind] = pick;
     label.append(pick);
-    actions.append(label);
+    const cover=document.createElement('button'), tile=document.createElement('div');
+    tile.className='surface103';
+    cover.type='button';cover.id='look103-'+kind;cover.setAttribute('aria-haspopup','dialog');
+    cover.onclick=()=>open103(kind);photos[kind]=cover;
+    tile.append(cover,label);actions.append(tile);
   }
   const status = document.createElement('p');
   status.className = 'hint';
@@ -117,6 +222,10 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
 
   function refresh() {
     for (const kind of kinds) {
+      const caption=settings[kind].get(active[kind]).label;
+      const text='查看'+labels[kind]+'图鉴，当前显示'+caption;
+      photos[kind].title=text;photos[kind].setAttribute('aria-label',text);
+      draw103(photos[kind],image103(kind,active[kind]));
       const savedKey = keysById[kind].get(savedChoices[kind]?.id);
       fields[kind].value = pending ? desired[kind] : savedKey ?? desired[kind];
     }
@@ -177,7 +286,7 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
         if (!originals[kind].length) throw Error('找不到房间内的' + labels[kind] + '模块。');
         if (style.palette) {
           const names = new Set([...originalColors[kind].keys()].map(material => material.name));
-          if (Object.keys(style.palette).some(name => !names.has(name))) {
+          if (Object.keys(tint103(kind,style)).some(name => !names.has(name))) {
             throw Error('找不到房间内与此配色对应的材质。');
           }
         } else if (next[kind] !== 'default') {
@@ -202,7 +311,7 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
       }
       for (const kind of changes) {
         discard(installed[kind]);
-        const palette = settings[kind].get(next[kind]).palette;
+        const palette = tint103(kind,settings[kind].get(next[kind]));
         const useBuiltIn = next[kind] === 'default' || Boolean(palette);
         for (const node of originals[kind]) node.visible = useBuiltIn;
         // Installed wallpapers with parts replace the original wall modules including their thickness.
@@ -276,3 +385,5 @@ export function setupRoomSurfaces({stage, scene, config, loadModel, saved, messa
   }
   return {ready, save, inspect, select: patch => select(patch), whenSettled};
 }
+
+// Local preview frames are added by the isolated launcher.

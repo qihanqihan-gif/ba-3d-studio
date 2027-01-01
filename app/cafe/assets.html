@@ -7,6 +7,13 @@
 <link rel="stylesheet" href="/asset-hub.css">
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
 <style>
+.library-heading,.filter-row .filter{scroll-margin-block-start:76px}
+.filter-row .filter{flex:0 0 auto;white-space:nowrap}
+@media(max-width:680px){
+  .library-heading .filter-row{flex-wrap:wrap;gap:6px;overflow:visible;width:100%;justify-content:flex-start}
+  .filter-row .filter{padding:7px 9px;font-size:14px}
+}
+.filter-row .filter[aria-pressed="true"]{background:#0b635b;color:white;border-color:#0b635b}
 :root{font:16px system-ui,sans-serif;color:#163431;background:#f2f6f3;color-scheme:light}
 body{margin:0}main{max-width:740px;margin:auto;padding:22px 16px 36px}
 h1{font-size:1.65rem;margin:10px 0 16px}h2{font-size:1.1rem;margin:0 0 8px}
@@ -54,6 +61,9 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
 .selfcheck-list ul{margin:2px 0 0;padding-left:16px;line-height:1.45}
 .selfcheck-list li{overflow-wrap:anywhere}
 .selfcheck-list .selfcheck-more{color:#7c8c86}
+.drop-diagnostics{margin:10px 0 0;padding:9px 11px;border:1px solid #e6d8b7;border-radius:9px;background:#fffaf0;color:#5d5036}
+.drop-diagnostics summary{cursor:pointer;color:#80621d}.drop-diagnostics ul{margin:7px 0 0;padding-left:19px;line-height:1.5}
+.drop-diagnostics li{overflow-wrap:anywhere}.drop-diagnostics strong{font-weight:650}
 @media(max-width:420px){.filters{grid-template-columns:minmax(0,1fr) 110px}.asset-row{gap:6px}.asset-row small{font-size:.73rem}}
 </style>
 <main>
@@ -76,13 +86,14 @@ a{color:#166359;text-underline-offset:.18em}small{color:#4c665f}
   </section>
   <nav class="bar" aria-label="素材入口"><a href="#local-assets-title">本地目录与预览</a><a href="#online-assets">从链接下载</a></nav>
   <section class="panel" aria-labelledby="local-assets-title">
-    <div class="panel-heading asset-source-heading"><div><h2 id="local-assets-title">选择本地素材库</h2><p class="hint">本地目录只读。下载保存在包内素材库。</p></div><button id="refresh-library" class="secondary" type="button">刷新清单</button></div>
+    <div class="panel-heading asset-source-heading"><div><h2 id="local-assets-title">选择本地素材库</h2><p class="hint">已选目录与个人模型一起读取。</p></div><button id="refresh-library" class="secondary" type="button">刷新清单</button></div>
     <div class="source-controls"><label for="asset-path">素材库路径<input id="asset-path" type="text" placeholder="粘贴完整文件夹路径" autocomplete="off"></label><button id="mount-library" type="button">读取此素材库</button></div>
-    <p class="hint asset-source-path-hint">可粘贴本机文件夹的完整路径。留空可恢复到包内目录。</p><div id="asset-meta" class="meta" hidden><span id="asset-root" class="pill"></span><span id="asset-count" class="pill"></span></div>
-    <div class="panel-heading library-heading"><h2>本地素材清单</h2><div class="filter-row" role="group" aria-label="素材类别筛选"><button class="filter active" type="button" data-kind="all">全部 <span>0</span></button><button class="filter" type="button" data-kind="role">角色 <span>0</span></button><button class="filter" type="button" data-kind="furniture">家具 <span>0</span></button><button class="filter" type="button" data-kind="scene">场景 <span>0</span></button></div></div>
+    <p class="hint asset-source-path-hint">可另选一个只读目录。清空路径恢复默认，个人模型仍保留。</p><div id="asset-meta" class="meta" hidden><span id="asset-root" class="pill"></span><span id="asset-count" class="pill"></span></div>
+    <div class="panel-heading library-heading"><h2>本地素材清单</h2><div class="filter-row" role="group" aria-label="素材类别筛选"><button class="filter active" type="button" data-kind="all">全部 <span>0</span></button><button class="filter" type="button" data-kind="personal">个人导入 <span>0</span></button><button class="filter" type="button" data-kind="role">角色 <span>0</span></button><button class="filter" type="button" data-kind="furniture">家具 <span>0</span></button><button class="filter" type="button" data-kind="scene">场景 <span>0</span></button></div></div>
     <p class="hint">已入库的本地 GLB 和已装扩展都能补图，随附图优先。临时导入只在本场显示。角色优先取走路或待机，没有合适动作时用原姿态。</p>
     <div class="toolbar"><div class="batch-actions"><label class="preview-parallel">并行数 <select id="preview-parallel"><option value="1">1 路</option><option value="2">2 路</option><option value="4">4 路</option></select></label><button id="trial-preview" type="button" disabled>试跑 20 个</button><button id="batch-preview" type="button" disabled>批量生成预览图</button><button id="cancel-batch" class="quiet" type="button" hidden>暂停批量</button></div><div id="batch-progress" class="progress" aria-live="polite">尚未开始</div></div><div class="track" aria-hidden="true"><span id="progress-bar"></span></div><div id="library-empty" class="empty"><strong>先读取一个素材库</strong><br><span>清单会显示角色、家具和已有预览状态。</span></div><div id="preview-grid" class="preview-grid" aria-live="polite"></div>
     <p id="preview-summary" class="hint"></p>
+    <details id="drop-diagnostics" class="drop-diagnostics" hidden><summary></summary><div></div></details>
     <button type="button" class="secondary" id="more-assets" hidden>显示更多</button><p id="asset-status" class="status" role="status" aria-live="polite">等待素材库</p>
   </section>
   <section id="online-assets" aria-label="在线素材库">
@@ -324,4 +335,3 @@ sourceFields();
 render();
 </script>
 </html>
-

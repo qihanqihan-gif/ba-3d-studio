@@ -20,10 +20,40 @@ export function restoreLook(catalog,look){
  }
  return recipe
 }
-export function eligibleMotion(catalog,clips,session,clip){
- if(!session||!catalog.has(session.donor?.id)||!Object.hasOwn(clips,session.clip)||
-    clip?.name!==session.clip||clip?.kind!=='embedded'||clip.fieldExtra||clip.playbackUrl||
-    clip.index!==session.info?.index||session.experimental||session.rootPosition==='source')
-   throw Error('请先选择待机、走路、互动、编队待机或提起')
+// A playable clip may be unrelated to the five wardrobe takes. A label alone
+// is never a binding; keep the original donor, resource type and native index.
+export function nativeTake(clips,c){
+ return !!(c&&c.ready&&c.kind==='embedded'&&!c.fieldExtra&&!c.playbackUrl&&
+   Number.isInteger(c.index)&&Object.hasOwn(clips,c.name))
+}
+export function motionCapability(catalog,clips,s,clip,donor){
+ const no=(reason,message)=>({eligible:false,reason,message})
+ if(!clip)return no('empty','还没有动作。请先选择动作。')
+ if(!s||!donor||s.donor?.id!==donor.id||s.clip!==clip.name)return no('sync','正在确认当前动作，请稍候。')
+ if(!catalog.has(donor.id))return no('donor','当前动作来源暂不支持换身，请更换动作来源。')
+ if(clip.fieldExtra)return no('field','当前是关卡动作，暂不支持换身。')
+ if(!nativeTake(clips,clip))return no('clip','当前动作可以播放，暂不支持换身。')
+ if(clip.index!==s.info?.index)return no('index','当前片段与模型版本不匹配，请重新选动作。')
+ if(s.experimental||s.rootPosition==='source')return no('mode','当前借演模式暂不支持换身。')
+ if(donor.clips&&donor.clips.filter(q=>nativeTake(clips,q)&&q.name===clip.name).length!==1)
+   return no('ambiguous','当前片段无法唯一识别，请换一段动作。')
+ return {eligible:true,reason:'ready',message:''}
+}
+export function eligibleMotion(catalog,clips,session,clip,donor=session?.donor){
+ const result=motionCapability(catalog,clips,session,clip,donor)
+ if(!result.eligible)throw Error(result.message)
  return {id:session.donor.id,name:session.clip}
+}
+// A foreign head can carry an accessory that the actor never had. Only
+// reproduce an unambiguous, constant "hidden" scale from its own take.
+export function hiddenMaskScale(animations,name,node,rest){
+ if(!/(?:^|[_. -])mask(?=$|[_. 0-9-])/i.test(node))return null
+ const clips=animations.filter(a=>a.name===name)
+ if(clips.length!==1)return null
+ const tracks=clips[0].tracks.filter(t=>t.name===node+'.scale')
+ if(tracks.length!==1)return null
+ const {values:v,times}=tracks[0]
+ if(!times.length||v.length!==3*times.length||rest.length!==3)return null
+ if(!rest.every(x=>Number.isFinite(x)&&x>0&&v[0]>0&&v[0]<=x*.00101))return null
+ return v.every(x=>x===v[0])?v[0]:null
 }

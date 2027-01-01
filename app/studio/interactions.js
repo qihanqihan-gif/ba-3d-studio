@@ -35,7 +35,7 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
   list.after(pages);
   prev.onclick = () => { page--; renderCatalog(); if (prev.disabled) next.focus(); };
   next.onclick = () => { page++; renderCatalog(); if (next.disabled) prev.focus(); };
-  const picker = wirePickerDialog({dialog: extra, heading: document.getElementById("performance-title"),
+  const picker = wirePickerDialog({dialog: extra, columns:()=>getComputedStyle(list).gridTemplateColumns.split(" ").length, heading: document.getElementById("performance-title"),
     search: query, results: list});
   let catalog = {single:[], multi:[], victory:[]};
   const ownersText = row => row.owners.join("、");
@@ -72,7 +72,7 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
       cast.textContent=category==="victory"
         ? people+" 人 · "+(row.id.startsWith("community-")?"社区编排 "+row.id.slice(10).toUpperCase():"演出组 "+row.id)
         : (people>1?people+" 人 · ":"")+ownersText(row);
-      button.setAttribute("aria-haspopup","dialog");
+      if(category!=="victory"||!playVictory)button.setAttribute("aria-haspopup","dialog");
       const pictures = row.previewUrl ? [row.previewUrl] : (row.icons || [row.icon]).filter(Boolean).slice(0,4);
       if (pictures.length) {
         const strip = document.createElement("span");
@@ -81,7 +81,7 @@ export function setupInteractions(getActor, pauseMain, restoreMain, playVictory)
           const image = document.createElement("img");
           image.src = src; image.loading = "lazy"; image.alt = "";
           image.width = row.previewUrl ? 192 : 44; image.height = row.previewUrl ? 108 : 44;
-          image.style.objectFit = "contain";
+          image.style.objectFit = category === "victory" && row.previewUrl ? "cover" : "contain";
           image.addEventListener("error", () => {
             image.remove();
             if (row.previewUrl) for (const icon of (row.icons || [row.icon]).filter(Boolean).slice(0,4)) {

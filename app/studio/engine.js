@@ -1,4 +1,5 @@
 import {fieldPlayback} from '/shared/field-walk.js';
+import {recoverSkirt77} from './skirt-reference77.js';
 import {fieldFace58,performanceLayers} from '/shared/face58.js';
 import {previewParts,groundPreview} from '/shared/preview43.js';
 import {createMotionEventTrack} from '/shared/motion-events.js';
@@ -14,7 +15,8 @@ import {observeModelBytes} from '/shared/load-progress.js';
 
 import {createAttachments, isWaistSkirtBone} from './attachments.js';
 import {bindFieldSkin} from '/shared/local-binding.js';
-import {createPropController} from './props.js';
+import {createPropController,rescanProps104} from './props.js';
+import {carry104} from '/carry104.js';
 import {createToon} from './toon.js';
 import {applyBoneBorrow, normalizeBoneBorrowMode, normalizeBoneBorrowStrength} from '/bone-borrow.js';
 import {createFace} from './face.js';
@@ -1777,6 +1779,7 @@ export class MotionPlayer {
     this.session?.toon?.dispose(this.toonEnabled && sameDescriptor(this.session.target, target));
     this.session?.face?.dispose();
     this.session?.props?.dispose();
+    this.session?.carry104?.dispose();
     this.session?.attachments?.dispose();
     this.session?.localSkin?.restore();
     this.session?.face58?.restore();
@@ -1887,11 +1890,33 @@ export class MotionPlayer {
       session.headBinding = headPair ? {source:headPair.source.name, target:headPair.target.name,
         sourceParent:headPair.source.node.parent?.name, targetParent:headPair.target.node.parent?.name} : null;
       session.wearable = standard ? wearableTracks(destination, source, mapping.pairs, info) : null;
+      if(standard&&!session.wearable&&info?.wearableMatchName&&destinationScene.currentGLTF?.parser?.json?.asset?.extras?.ani002?.skirt77){
+        const name=info.wearableMatchName;
+        if(!animationTable(destinationScene).some(a=>a.sourceName===name)&&
+            animationTable(source.scene).filter(a=>a.sourceName===name).length===1){
+          try{session.wearable=await recoverSkirt77(destination,mapping.pairs,name);}
+          catch{session.wearable=null;}
+          loading.signal.throwIfAborted();
+        }
+      }
       session.attachments = standard ? createAttachments(session) : null;
       if(mode==='native' && target.jp42?.batch56 && target.jp42.clips[info.index]?.local56)
         session.localSkin=bindFieldSkin(destination.scene.model,target.id,info.name);
       previewParts(destination.scene.model,target.jp42,mode==='native'?info.index:-1);
       if(target.jp42?.source58) session.face58=fieldFace58(destination.scene.model,target.jp42);
+      // Only the actor's own embedded clip needs the original separate prop skin.
+      // A borrowed clip already owns its donor, so do not mount a second set.
+      if(mode==='native' && target.assemblyB91 && target.contentSha256 &&
+         (target.id==='preview-'+target.contentSha256||target.id==='saved-'+target.contentSha256)){
+        const root=destinationScene.model
+        const restored=await carry104(root,destinationScene.currentGLTF?.parser?.json,
+          {id:target.assemblyB91,studio:true,signal:loading.signal,clip:info.name,parser:destinationScene.currentGLTF.parser})
+        if(restored){
+          rescanProps104(root)
+          session.carry104={meshes:restored.meshes,dispose(){restored.dispose();rescanProps104(root)}}
+        }
+        loading.signal.throwIfAborted()
+      }
       session.props = createPropController({
         actors:standard&&!ordinal?{target,donor}:null,
         headPair:standard ? headPair : null, restMeshes:source.snapshot.meshes,
@@ -1953,6 +1978,7 @@ export class MotionPlayer {
       candidateSession?.toon?.dispose();
       candidateSession?.face?.dispose();
       candidateSession?.props?.dispose();
+      candidateSession?.carry104?.dispose();
       candidateSession?.attachments?.dispose();
       candidateSession?.localSkin?.restore();
       candidateSession?.face58?.restore();
@@ -2115,6 +2141,10 @@ export class MotionPlayer {
     if (session.action) sampleClip(session.source.scene, session.action, session.time);
     else restoreRest(session.destination.snapshot);
     if (session.mode === 'retarget' && session.pairs.length) applyRetarget(session);
+    if (session.mode === 'retarget' && !session.experimental && session.pairs.length) {
+      if (session.localMotion70 === undefined) session.localMotion70 = createLocalMotionLayer70(session);
+      session.localMotion70?.apply(session.time);
+    }
     applyVisiblePose(session);
     this._render();
   }
@@ -2250,7 +2280,7 @@ export class MotionPlayer {
       headBinding: session.headBinding,
       localSkin:session.localSkin?.stats??null,
       fieldMouth:session.face58?.current??null,
-      props, face:session.face?.inspect() ?? null, toon:session.toon?.inspect() ?? null, attachments: session.attachments?.inspect() ?? null,
+      carried104:session.carry104?.meshes||[], props, face:session.face?.inspect() ?? null, toon:session.toon?.inspect() ?? null, attachments: session.attachments?.inspect() ?? null,
       visibility:{hidden:props.hidden.map(name=>({name})),unsupported:[],kept:[]},
       wearable: session.wearable?.wearableBones.length ? {clip:session.wearable.name, bones:session.wearable.wearableBones} : null,
       upperGarment: session.wearable?.upper?.panels.map(p => ({root:p.root.name, anchor:p.anchor, weight:p.weight, bones:p.joints.map(j=>j.node.name)})) ?? [],
@@ -2271,6 +2301,7 @@ export class MotionPlayer {
     this.session?.toon?.dispose();
     this.session?.face?.dispose();
     this.session?.props?.dispose();
+    this.session?.carry104?.dispose();
     this.session?.attachments?.dispose();
     this.session?.localSkin?.restore();
     this.session?.face58?.restore();
@@ -2289,3 +2320,4 @@ export class MotionPlayer {
 }
 
 export default MotionPlayer;
+import {createLocalMotionLayer70} from './wardrobe/local-motion70.mjs';

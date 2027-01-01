@@ -106,6 +106,9 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
 #captureActions [role=status]:empty{display:none}
 #stageCapture .hint{margin:4px 0 0;font-size:12px}
 @media (max-width:720px){
+  /* Long model and action names must not widen the canvas beyond the stage. */
+  .stage{grid-template-columns:minmax(0,1fr)}
+  .stage #view,.stage footer,.stage #quickStage{min-width:0}
   body[data-mode=edit] #quickStage:not([hidden]){display:flex;align-items:center;gap:6px;margin:1px 0 5px}
   body[data-mode=edit] footer:has(#quickStage:not([hidden])) .helpEdit{display:none}
   #quickActor{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -138,6 +141,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
   <label for="objects" id="currentObject">当前对象</label>
   <select id="objects" aria-label="当前对象" disabled></select>
 </div>
+
 <div class="add-asset"><button id="openLibrary" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 角色</button><button id="openFurniture" aria-controls="libraryPicker" aria-haspopup="dialog" disabled>＋ 家具</button><select id="assetChoices" hidden aria-hidden="true"></select><select id="furnitureChoices" hidden aria-hidden="true"></select><label class="file" title="GLB 只保留在当前页面，刷新后读档要重新选择原文件">临时导入（本场）<input id="files" type="file" multiple accept=".glb"></label></div>
 <div id="fittingStage" hidden aria-live="polite"></div>
 <details id="compareVariants" hidden><summary>同组造型对照</summary><div class="pair-tools"><select id="jp42Group" aria-label="对照造型"></select><button id="jp42Demo" type="button" disabled title="替换舞台上的对象。已有对象时会先确认。">并排对照</button></div></details><label class="pair-loop"><input type="checkbox" id="jp42Loop"> 循环全场</label>
@@ -151,7 +155,7 @@ html[data-ani-input=touch] .helpMouse,html[data-ani-input=mouse] .helpTouch{disp
 <p class="hint" id="furnitureHint">家具用于布景，入席演出请去咖啡厅。</p>
 <label class="toolcheck"><input id="autoArrange" type="checkbox" checked>从图鉴添加或批量导入时自动排开</label>
 <label for="clipPicker">当前对象动作</label><select id="clip" hidden disabled></select><button id="clipPicker" type="button" disabled>选择模型自带动作</button>
-<div id="stageCapture" hidden><div id="captureActions"></div><p class="hint">全场画面含换身。短片无声，最长 20 秒。换身不写入存档或 GLB。</p></div>
+<div id="stageCapture" hidden><div id="captureActions"></div><p class="hint">短片无声，最长 20 秒。临时试穿只进画面。独立组合的配件设置可随当前场景保存。</p></div>
 <fieldset id="timeline" disabled><legend class="timeline-heading"><span>全场时间轴</span><small>同步控制所有对象</small></legend><div class="actions"><button id="timelinePlay" type="button">播放全场</button><button id="timelinePause" type="button">暂停全场</button><button id="timelineRestart" type="button">重播全场</button></div><input id="timelineRange" type="range" min="0" max="0" step="0.01" value="0" aria-label="统一时间轴"><output id="timelineTime">0.00 / 0.00 s</output><label><span id="timelineDelayLabel">当前对象起播延迟（秒）</span><input id="timelineDelay" type="number" min="0" max="3600" step="0.05" value="0"></label><p class="hint">等待时显示首帧，动作结束后保持尾帧。</p></fieldset>
 <div class="actions"><button id="focus" disabled>对准对象</button><button id="remove" disabled>移出场景</button><button id="home">全景</button><button id="undoPose" disabled>撤销摆位</button></div>
 <label class="toolcheck"><input id="touchMove" type="checkbox">拖动所选对象</label><details class="precision-tools"><summary>精确摆位</summary><fieldset id="transform" disabled><div class="fields"><label>X（米）<input id="tx" type="number" step="0.1"></label><label>Y（米）<input id="ty" type="number" step="0.1"></label><label>Z（米）<input id="tz" type="number" step="0.1"></label><label>俯仰（°）<input id="pitch" type="number" step="5"></label><label>转向（°）<input id="yaw" type="number" step="5"></label><label>侧倾（°）<input id="roll" type="number" step="5"></label><label title="以 X 轴倍率为基准，保持各轴比例">等比缩放<input id="scale" type="number" step="0.1" min="0.001"></label><label>X 轴缩放<input id="scaleX" type="number" step="0.1" min="0.001"></label><label>Y 轴缩放<input id="scaleY" type="number" step="0.1" min="0.001"></label><label>Z 轴缩放<input id="scaleZ" type="number" step="0.1" min="0.001"></label></div></fieldset></details>

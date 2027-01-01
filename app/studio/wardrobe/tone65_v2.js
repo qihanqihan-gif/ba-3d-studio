@@ -1,8 +1,9 @@
 import {componentColor as v1ComponentColor} from './tone65.js'
 import * as T from 'three'
 
-// R27.74 74-A 肤色 v2 原型；74-H 校准为 v2.1（独立可切换实验；不改 tone65.js，不写共享贴图/GLB）。
-// 相对 v1 的改动（ruleVersion=r27.74-74h-tone65-v2.1）：
+// R27.74 74-A 肤色 v2 原型；74-H 校准为 v2.1；R27.042 042-C 校准为 v2.2；042-D 增加块内像素软遮罩 v2.3。
+// 独立可切换实验；不改 tone65.js，不写共享贴图/GLB。
+// 相对 v1 的改动（ruleVersion=r27.74-74h-tone65-v2.3）：
 //  1) Face 组件放宽烘焙渐变容差：参考命中≥50%（原 70%）、24 级内≥85%（原 96%）、最大色差≤32（不变）；
 //  2) Face 整件判据改按 UV 面积加权（原按样点计权，一小块纯色岛可掩盖主可见脸）；另加主皮肤大块（面积占比≥15%）保护：
 //     任一大块未通过则整件保留原色（不半脸染色），夏/爱理/小春等整件保护角色继续保留原色；
@@ -12,6 +13,12 @@ import * as T from 'three'
 //  5) 74-H v2.1 校准：若主脸大块的失败原因仅为「最大色差超限」（near/near24 都达标），不再直接整件保护，
 //     而是回退到 v1 该网格的判定（v1 可染则按 v1 染色，v1 也无把握则仍整件保护）；near/near24 失败仍整件保护。
 //     离线 174 池：v2 脸部可染 89 → v2.1 109（恰好收回纯 max-only 20 个），near/near24 保护与夏/爱理/小春保护不变。
+//  6) 042-C v2.2：Body 仅含≤10% 明显更暗花纹/阴影的肤色组件（如臂章）走暗纹豁免；整件纯参考肤色的小网格（如脖圈）
+//     豁免 36 样点锚点阈值；不得放宽渔网混色保护与面部/眼睛保护。
+//  7) 042-D 042-D1：仅对 Body 大组件（n≥96）启用块内像素软遮罩：参考肤色为主体（near≥55%、24 级内≥55%）、
+//     明显更暗的网格/线条/绑带占比 10%–45%、且非肤色样点全部明显更暗（不亮于参考+4 且最大暗差≥24）时，
+//     仅染接近原肤色的像素；着色器按像素暗差 smoothstep(24,80) 平滑衰减，深色渔网线/黑边保持原色。
+//     面部与眼睛保护、既有 v2.2 组件判定保持不变。
 const imageCache=new WeakMap()
 const clamp01=x=>Math.max(0,Math.min(1,x))
 const srgbToLinear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4
@@ -21,11 +28,15 @@ const partName=o=>String(o?.userData?.part||o?.name||'')
 const skinFace=/^(?:.*[_\s-])?face$/i
 const skinBody=/_(?:body|face)(?:_|$)/i
 export const RULE_V2={
- ruleVersion:'r27.74-74h-tone65-v2.1',
+ ruleVersion:'r27.74-74h-tone65-v2.3',
  anchorRgbDiff:8, componentMinSamples:12, componentAnchorRgbDiff:4,
  faceNearRatio:.50, faceNear24Ratio:.85, faceMaxDist:32,
  bodyNearRatio:.75, bodyNear24Ratio:.90, bodyMaxDist:32,
  bodyMixedSpan:48, bodyTinyMinSamples:4, bodyTinyMaxDist:8, bodyTinyAnchorDiff:2, bodyMinAnchorNear:36,
+ bodyDetailMaxFarRatio:.10, bodyDetailMaxDist:80,
+ bodySoftMinSamples:96, bodySoftSkinNearRatio:.55, bodySoftSkinNear24Ratio:.55,
+ bodySoftFarMinRatio:.10, bodySoftFarMaxRatio:.45, bodySoftBrightTolerance:4,
+ bodySoftFarMinDark:24, bodySoftWeightNear:24, bodySoftWeightFar:80,
  majorSkinAreaShare:.15, meshMinHits:96, meshMinHitRatio:.72,
  maxOnlyFallbackV1:true
 }
@@ -166,7 +177,26 @@ function scaleFor(samples,colorRgb,desiredRgb){
  })
  return {source:src,target:dst,scale,rgb:colorRgb.slice(),detailScale:Math.min(...scale)}
 }
-function fitComponent(samples,reference,desired,face){
+function softMaskFit(samples,reference,desired){
+ const n=samples.length
+ if(n<RULE_V2.bodySoftMinSamples)return null
+ const mode=modeOf(samples)
+ if(rgbDistance(mode.rgb,reference.rgb)>RULE_V2.componentAnchorRgbDiff)return null
+ const d=samples.map(s=>rgbDistance(s.rgb,reference.rgb))
+ const near=d.filter(x=>x<=8).length,near24=d.filter(x=>x<=24).length,max=Math.max(...d)
+ if(near<n*RULE_V2.bodySoftSkinNearRatio||near24<n*RULE_V2.bodySoftSkinNear24Ratio)return null
+ const far=samples.filter(s=>rgbDistance(s.rgb,reference.rgb)>24)
+ if(far.length<n*RULE_V2.bodySoftFarMinRatio||far.length>n*RULE_V2.bodySoftFarMaxRatio)return null
+ const dark=far.every(s=>s.rgb.every((x,c)=>x<=reference.rgb[c]+RULE_V2.bodySoftBrightTolerance)&&
+  Math.max(...s.rgb.map((x,c)=>reference.rgb[c]-x))>=RULE_V2.bodySoftFarMinDark)
+ if(!dark)return null
+ let span=0
+ for(let c=0;c<3;c++){let lo=255,hi=0;for(const s of samples){lo=Math.min(lo,s.rgb[c]);hi=Math.max(hi,s.rgb[c])}span=Math.max(span,hi-lo)}
+ const skin=samples.filter((s,i)=>d[i]<=24)
+ return {...scaleFor(skin,mode.rgb,desired.rgb),near,near24,max,span,samples:n,soft:true,
+  softFarRatio:far.length/n,softFarCount:far.length}
+}
+function fitComponent(samples,reference,desired,face,allowSoft=false){
  const n=samples.length
  if(!n)return null
  const mode=modeOf(samples)
@@ -182,11 +212,21 @@ function fitComponent(samples,reference,desired,face){
   ok=near>=n*RULE_V2.faceNearRatio&&near24>=n*RULE_V2.faceNear24Ratio&&max<=RULE_V2.faceMaxDist
  }else{
   if(n<RULE_V2.bodyTinyMinSamples)return null
-  if(span>RULE_V2.bodyMixedSpan)return null
+  // R27.042 042-C：主体是参考肤色，仅含少量（≤10%）明显更暗的烘焙花纹/阴影（如臂章）时仍视为皮肤色块。
+  const far=samples.filter(s=>rgbDistance(s.rgb,reference.rgb)>24)
+  const darkDetail=n>=RULE_V2.componentMinSamples&&nd<=RULE_V2.componentAnchorRgbDiff&&
+   near>=n*RULE_V2.bodyNearRatio&&near24>=n*RULE_V2.bodyNear24Ratio&&
+   far.length<=n*RULE_V2.bodyDetailMaxFarRatio&&far.every(s=>s.rgb.every((x,c)=>x<=reference.rgb[c]))&&
+   max<=RULE_V2.bodyDetailMaxDist
   if(n<RULE_V2.componentMinSamples){
-   ok=nd<=RULE_V2.bodyTinyAnchorDiff&&near===n&&max<=RULE_V2.bodyTinyMaxDist&&span<=RULE_V2.bodyTinyMaxDist
-  }else{
-   ok=near>=n*RULE_V2.bodyNearRatio&&near24>=n*RULE_V2.bodyNear24Ratio&&max<=RULE_V2.bodyMaxDist
+   ok=span<=RULE_V2.bodyMixedSpan&&nd<=RULE_V2.bodyTinyAnchorDiff&&near===n&&max<=RULE_V2.bodyTinyMaxDist&&span<=RULE_V2.bodyTinyMaxDist
+  }else if(span<=RULE_V2.bodyMixedSpan||darkDetail){
+   ok=(near>=n*RULE_V2.bodyNearRatio&&near24>=n*RULE_V2.bodyNear24Ratio&&max<=RULE_V2.bodyMaxDist)||darkDetail
+  }
+  if(!ok&&allowSoft){
+   // R27.042 042-D1：大块混色皮肤按像素软遮罩，仅染近似参考肤色的像素，深色网格/线条保留原色。
+   const soft=softMaskFit(samples,reference,desired)
+   if(soft)return soft
   }
  }
  if(!ok)return null
@@ -209,9 +249,10 @@ function acceptedPart(mesh,reference,desired,face){
   weightedNear+=part.uvArea*(nearRef/n)
  }
  const chosen=[]
+ const allowSoft=!face&&/_(?:body)(?:_|$)/i.test(partName(mesh))
  for(const st of stats){
   if(st.empty||!st.complete)continue
-  const mapped=fitComponent(st.samples,reference,desired,face)
+  const mapped=fitComponent(st.samples,reference,desired,face,allowSoft)
   if(mapped)chosen.push({...st,mapped,area:st.uvArea})
  }
  if(face){
@@ -248,7 +289,9 @@ function acceptedPart(mesh,reference,desired,face){
  }else{
   if(!chosen.length)return {chosen:[]}
   const anchor=chosen.reduce((a,b)=>a.mapped.near>b.mapped.near?a:b)
-  if(anchor.mapped.near<RULE_V2.bodyMinAnchorNear)return {chosen:[]}
+  // R27.042 042-C：整件都是参考肤色的小纯肤网格不因 36 样点锚点阈值被跳过。
+  const pureSkin=chosen.every(p=>p.mapped.near===p.n&&rgbDistance(p.mapped.rgb,reference.rgb)<=2)
+  if(anchor.mapped.near<RULE_V2.bodyMinAnchorNear&&!pureSkin)return {chosen:[]}
   return {chosen:chosen.filter(p=>rgbDistance(p.mapped.rgb,anchor.mapped.rgb)<=3)}
  }
 }
@@ -256,12 +299,13 @@ function writeShaders(material){
  if(!['MeshBasicMaterial','MeshLambertMaterial','MeshPhongMaterial','MeshStandardMaterial','MeshPhysicalMaterial'].includes(material.type))
   throw Error('不支持的临时肤色材质 '+material.type)
  const originalKey=material.customProgramCacheKey?.bind(material)
+ const softNear=(RULE_V2.bodySoftWeightNear/255).toFixed(6),softFar=(RULE_V2.bodySoftWeightFar/255).toFixed(6)
  material.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader
-   .replace('#include <common>','#include <common>\nattribute float tone65Mask;\nattribute vec3 tone65Source;\nattribute vec3 tone65Target;\nattribute vec3 tone65Scale;\nvarying float vTone65Mask;\nvarying vec3 vTone65Source;\nvarying vec3 vTone65Target;\nvarying vec3 vTone65Scale;')
-   .replace('#include <begin_vertex>','#include <begin_vertex>\nvTone65Mask=tone65Mask;\nvTone65Source=tone65Source;\nvTone65Target=tone65Target;\nvTone65Scale=tone65Scale;')
+   .replace('#include <common>','#include <common>\nattribute float tone65Mask;\nattribute float tone65Soft;\nattribute vec3 tone65Source;\nattribute vec3 tone65Target;\nattribute vec3 tone65Scale;\nvarying float vTone65Mask;\nvarying float vTone65Soft;\nvarying vec3 vTone65Source;\nvarying vec3 vTone65Target;\nvarying vec3 vTone65Scale;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nvTone65Mask=tone65Mask;\nvTone65Soft=tone65Soft;\nvTone65Source=tone65Source;\nvTone65Target=tone65Target;\nvTone65Scale=tone65Scale;')
   shader.fragmentShader=shader.fragmentShader
-   .replace('#include <common>','#include <common>\nvarying float vTone65Mask;\nvarying vec3 vTone65Source;\nvarying vec3 vTone65Target;\nvarying vec3 vTone65Scale;')
+   .replace('#include <common>','#include <common>\nvarying float vTone65Mask;\nvarying float vTone65Soft;\nvarying vec3 vTone65Source;\nvarying vec3 vTone65Target;\nvarying vec3 vTone65Scale;')
   const point='#include <map_fragment>'
   if(!shader.fragmentShader.includes(point))throw Error('临时肤色着色器缺少贴图采样点')
   shader.fragmentShader=shader.fragmentShader.replace(point,point+`
@@ -270,9 +314,15 @@ function writeShaders(material){
    vec3 tone65Delta=tone65RGB-vTone65Source;
    vec3 tone65Color=clamp(vTone65Target+tone65Delta*mix(vec3(1.0),vTone65Scale,step(vec3(0.0),(vTone65Target-vTone65Source)*tone65Delta)),vec3(0.0),vec3(1.0));
    vec3 tone65Linear=mix(tone65Color/12.92,pow((tone65Color+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),tone65Color));
-   diffuseColor.rgb=mix(diffuseColor.rgb,tone65Linear,vTone65Mask);`)
+   float tone65Weight=vTone65Mask;
+   if(vTone65Soft>0.5){
+    vec3 tone65Deficit=max(vTone65Source-tone65RGB,vec3(0.0));
+    float tone65Dark=max(max(tone65Deficit.r,tone65Deficit.g),tone65Deficit.b);
+    tone65Weight*=1.0-smoothstep(${softNear},${softFar},tone65Dark);
+   }
+   diffuseColor.rgb=mix(diffuseColor.rgb,tone65Linear,tone65Weight);`)
  }
- material.customProgramCacheKey=()=>`${originalKey?.()||''}|tone65-v2`
+ material.customProgramCacheKey=()=>`${originalKey?.()||''}|tone65-v2.3-soft`
 }
 function disposeTint({geometry,originalGeometry,material}){
  for(const key of Object.keys(geometry.attributes)){
@@ -286,10 +336,11 @@ function makeStage(mesh,chosen){
  const originalGeometry=mesh.geometry,originalMaterial=mesh.material
  if(Array.isArray(originalMaterial))throw Error('多材质身体分片保留原色')
  const geometry=originalGeometry.clone(),count=geometry.attributes.position.count
- const mask=new Float32Array(count),source=new Float32Array(count*3),target=new Float32Array(count*3),scale=new Float32Array(count*3)
+ const mask=new Float32Array(count),soft=new Float32Array(count),source=new Float32Array(count*3),target=new Float32Array(count*3),scale=new Float32Array(count*3)
  for(const part of chosen){
   for(const i of part.part.vertices){
    mask[i]=1
+   soft[i]=part.mapped.soft?1:0
    for(let c=0;c<3;c++){
     source[i*3+c]=part.mapped.source[c]
     target[i*3+c]=part.mapped.target[c]
@@ -298,6 +349,7 @@ function makeStage(mesh,chosen){
   }
  }
  geometry.setAttribute('tone65Mask',new T.BufferAttribute(mask,1))
+ geometry.setAttribute('tone65Soft',new T.BufferAttribute(soft,1))
  geometry.setAttribute('tone65Source',new T.BufferAttribute(source,3))
  geometry.setAttribute('tone65Target',new T.BufferAttribute(target,3))
  geometry.setAttribute('tone65Scale',new T.BufferAttribute(scale,3))
@@ -306,6 +358,7 @@ function makeStage(mesh,chosen){
  try{writeShaders(material)}catch(error){disposeTint({geometry,originalGeometry,material});throw error}
  material.needsUpdate=true
  return {mesh,originalGeometry,originalMaterial,geometry,material,components:chosen.length,
+  softComponents:chosen.filter(x=>x.mapped.soft).length,
   detailScale:Math.min(...chosen.map(x=>x.mapped.detailScale))}
 }
 
@@ -371,8 +424,9 @@ export function makeToneV2(take){
     restore();throw error
    }
    current=mode
-   return {ok:true,mode,message:mode==='head'?'按头部肤色调整身体（v2.1）。配饰和混色衣装保留原色。':'按身体原主人的肤色调整脸部（v2.1）。烘焙渐变容差已放宽；纯最大色差超限回退 v1 染色。',
-    changedMeshes:plans.length,changedComponents:plans.reduce((n,p)=>n+p.components,0),protectedMeshes:skipped,protectedMajor,maxOnlyFallback:fallbackV1>0,maxOnlyFallbackMeshes:fallbackV1,
+   const softComponents=plans.reduce((n,p)=>n+p.softComponents,0)
+   return {ok:true,mode,message:mode==='head'?'按头部肤色调整身体（v2.3）。配饰和混色衣装保留原色；大块混色皮肤按像素软遮罩，深色网格线保持原色。':'按身体原主人的肤色调整脸部（v2.3）。烘焙渐变容差已放宽；纯最大色差超限回退 v1 染色。',
+    changedMeshes:plans.length,changedComponents:plans.reduce((n,p)=>n+p.components,0),softComponents,protectedMeshes:skipped,protectedMajor,maxOnlyFallback:fallbackV1>0,maxOnlyFallbackMeshes:fallbackV1,
     bodyFaceRgb:bodyFace.rgb,headFaceRgb:selectedFace.rgb,targetRgb:desired.rgb,ruleVersion:RULE_V2.ruleVersion,
     highlightDetailScale:Math.round(Math.min(...plans.map(p=>p.detailScale))*1000)/1000}
   }catch(error){

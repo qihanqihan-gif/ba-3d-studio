@@ -42,8 +42,21 @@ def asset_root():
 
 
 def user_root():
-    """Player-owned metadata/thumbnails location; downloads stay in asset_root()."""
+    """Player-owned metadata, imports and thumbnails location."""
     return USER_ROOT
+
+
+def user_import_root():
+    """Persistent models imported through the workbench, separate from the official asset root."""
+    return USER_ROOT / "imports"
+
+
+def user_asset_category(kind):
+    """Return the private import folder for one model category."""
+    if kind not in ASSET_FOLDERS:
+        raise KeyError(kind)
+    local, english = ASSET_FOLDERS[kind]
+    return user_import_root() / (english if user_import_root().name == "assets" else local)
 
 
 def save_root():

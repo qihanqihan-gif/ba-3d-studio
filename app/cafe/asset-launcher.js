@@ -108,7 +108,7 @@ node('files').addEventListener('change',event=>{
     }
     if (imported) notifyChanged();
     await readLibrary();
-    const hint = kind==='role' && imported ? ' 在选角图鉴中点「本地导入」查看。' : '';
+    const hint = imported ? ' 已保存到用户导入库，不会覆盖正式素材。' : '';
     const summary = `导入 ${imported} 个 GLB，已存在 ${existing} 个。` + hint;
     feedback(failed.length ? summary+' 未导入 '+failed.join('、') : summary,failed.length?'error':'');
   });

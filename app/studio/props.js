@@ -11,6 +11,7 @@ const key=n=>n.toLowerCase().replace(/[^a-z0-9]/g,'');
 const body=n=>/^(?:bip001(?:pelvis|spine\d*|head|neck|[lr](?:hand|foot|thigh|calf|upperarm|forearm|clavicle|finger\d*))|hips|head|spine\d*)$/.test(key(n.name));
 const materials=m=>Array.isArray(m.material)?m.material:[m.material];
 const cache=new WeakMap();
+export function rescanProps104(root){cache.delete(root)}
 function optional(n){for(;n;n=n.parent)if(n.userData.optional===true)return n;return null;}
 function ancestryVisible(n){for(;n;n=n.parent)if(!n.visible)return false;return true;}
 function propBone(n,masks){
@@ -72,10 +73,258 @@ function isProp(m,bones,masks){
     return true;
   });
 }
+// Pre-authored prop leaves are often packed into the body primitive. Operate on
+// assembly instances only. Validate the entire weighted island, including its border,
+// before adding it to the studio's existing per-action prop visibility partition.
+export function parkedShelf91(n){
+  const p=n?.parent
+  return !!(n?.isBone && !n.children?.length && /^bone_root$/i.test(p?.name||'') &&
+    p.children.some(k=>/^Bip001$/i.test(k.name)) && /^bone_(?:dice|money|hat)(?:_\d+)?$/i.test(n.name) &&
+    Math.abs(n.position.x)>.33 && Math.abs(n.position.y)<.20 && Math.abs(n.position.z)<.52)
+}
+function propLeaves91(m){
+  const none=new Set(),bones=m.skeleton?.bones||[],g=m.geometry
+  const assembled=/^Assembly_Body(?:_?\d+)?$/i
+  if(!assembled.test(m.name)&&!assembled.test(m.parent?.name||''))return none
+  const candidates=bones.map((n,i)=>parkedShelf91(n)||performanceBook91(n)||(n.isBone&&!n.children.length&&/^bone_pen(?:_\d+)?$/i.test(n.name)&&/^Bip001[ _][RL][ _]Hand$/i.test(n.parent?.name||'')))
+  if(!candidates.some(Boolean))return none
+  const jw=g.getAttribute('skinWeight'),ji=g.getAttribute('skinIndex'),pos=g.getAttribute('position')
+  if(!g.index||!jw||!ji||!pos||ji.itemSize!==jw.itemSize||ji.count!==pos.count||jw.count!==ji.count)return none
+  const [start,end]=range(g)
+  if((end-start)%3)return none
+  let selected=0,other=0
+  for(let ix=start;ix<end;ix+=3){
+    let target=false,body=false
+    for(let i=0;i<3;i++){
+      const v=g.index.getX(ix+i)
+      if(!Number.isInteger(v)||v<0||v>=ji.count)return none
+      let total=0
+      for(let k=0;k<jw.itemSize;k++){
+        const w=jw.getComponent(v,k),j=ji.getComponent(v,k)
+        if(!Number.isFinite(w)||w<0||!Number.isInteger(j)||j<0||j>=bones.length)return none
+        if(!w)continue
+        total+=w
+        if(candidates[j]){
+          if(parkedShelf91(bones[j])&&Math.abs(pos.getX(v))<.25)return none
+          target=true
+        }else body=true
+      }
+      if(Math.abs(total-1)>.002)return none
+    }
+    if(target&&body)return none
+    if(target)selected++;else other++
+  }
+  if(!selected||!other||selected>=other)return none
+  return new Set(bones.filter((n,i)=>candidates[i]))
+}
+
+// A bound book is not just its root. Accept the complete authored book branch
+// only below an explicit prop root. Body attachment and mixed triangles stay.
+function performanceBook91(node){
+  if(!node?.isBone||!/^bone_book(?:_[lr]|_string|_page_\d+)?$/i.test(node.name))return false
+  let q=node
+  while(q?.isBone&&/^bone_book(?:_[lr]|_string|_page_\d+)$/i.test(q.name))q=q.parent
+  return !!(q?.isBone&&/^bone_book$/i.test(q.name)&&/^prop_root$/i.test(q.parent?.name||'')&&
+    q.children.some(k=>/^bone_book_page_\d+$/i.test(k.name))&&q.children.some(k=>/^bone_book_[lr]$/i.test(k.name)))
+}
+// Split index buffers on this stage instance only. Restore the exact original
+// geometry when the native take resumes. No material, file or shared-mesh edits.
+// Takes two disjoint index selections from one actor mesh. No mesh is modified.
+// Only detach a residue when its parent is a proven mini-rig, the rest of
+// that rig is already classified as a prop and no triangle mixes owners.
+function residue102(mesh,kept,prop){
+  const sk=mesh?.skeleton?.bones, name=n=>String(n?.name||'').toLowerCase()
+  if(!sk?.length||!kept?.geometry?.index||!prop?.geometry?.index)return []
+  // glTF nodes with no vertex weights need not have a skin-table slot.
+  const knownRoots=new Set(sk.map(b=>b.parent).filter(b=>name(b)==='prop_root'&&name(b.parent)==='bone_root'))
+  const partOf=b=>{
+    for(let k=0;k<64&&b?.isBone;k++,b=b.parent){
+      if(knownRoots.has(b.parent))return b
+    }
+    return null
+  }
+  const owner=sk.map(partOf), roots=new Set(owner.filter(Boolean)), hits=[]
+  for(const root of roots){
+    const m=/^bone_([a-z][a-z0-9]*)_main$/.exec(name(root))
+    if(!m)continue
+    const prefix='bone_'+m[1]+'_',ids=sk.map((b,i)=>i).filter(i=>owner[i]===root)
+    if(ids.length<6||ids.some(i=>!name(sk[i]).startsWith(prefix)))continue
+    const suffix=ids.map(i=>name(sk[i]).slice(prefix.length))
+    if(new Set(suffix).size!==ids.length||!suffix.includes('head')||
+       !suffix.some(s=>/^tail(?:_\d+)?$/.test(s))||
+       !suffix.some(s=>/_l$/.test(s)&&suffix.includes(s.slice(0,-1)+'r'))||
+       suffix.some(s=>/^(?:bip|pelvis|spine|neck|hand|wrist|upperarm|clavicle|forearm|foot|shoulder|thigh|calf)(?:_|$)/.test(s)))continue
+    function scan({geometry:g}){
+      const si=g.getAttribute('skinIndex'),sw=g.getAttribute('skinWeight')
+      if(!si||!sw||si.itemSize!==sw.itemSize||si.count!==sw.count||g.index.count%3||g.drawRange.start!==0||g.drawRange.count<g.index.count)return null
+      const outside=[],inside=[],used=new Set(),joint=new Set()
+      let mixes=0
+      for(let k=0;k<g.index.count;k+=3){
+        const tri=[0,1,2].map(i=>g.index.getX(k+i))
+        let some=false,all=true
+        for(const v of tri){
+          let sum=0
+          for(let c=0;c<sw.itemSize;c++){
+            const w=sw.getComponent(v,c),j=si.getComponent(v,c)
+            if(!Number.isFinite(w)||w<0||!Number.isInteger(j)||j<0||j>=sk.length)return null
+            if(w===0)continue
+            if(owner[j]!==root)all=false
+            else{some=true;joint.add(name(sk[j]))}
+            sum+=w
+          }
+          if(!Number.isFinite(sum)||Math.abs(sum-1)>.001)return null
+        }
+        if(some&&all){inside.push(...tri);for(const v of tri)used.add(v)}
+        else{if(some)mixes++;outside.push(...tri)}
+      }
+      return {inside,outside,joints:[...joint].sort(),vertices:used.size,mixes}
+    }
+    const a=scan(kept),b=scan(prop)
+    if(!a||!b||a.mixes||b.mixes||!a.inside.length||a.inside.length>=b.inside.length||
+       !a.outside.length||!a.joints.some(s=>s.startsWith(prefix+'tail'))||
+       !a.joints.every(s=>s===name(root)||s.startsWith(prefix+'tail'))||
+       !b.joints.includes(name(root))||!b.joints.includes(prefix+'head'))continue
+    hits.push({root:name(root),bones:ids.length,removed:a.inside.length/3,vertices:a.vertices,controlled:a.joints,
+      propFaces:b.inside.length/3,props:b.joints,mixed:0,outside:a.outside})
+  }
+  return hits
+}
+
+// A costume tail and the end of an independent prop rig may have the same
+// suffix. A valid transfer must prove a complete disjoint, single-owner rig
+// under the prop anchor, before either output compacts its vertex table.
+const wholeAccessory102=true;
+function joinOption102(mesh,part,matching=null){
+  const named=n=>/^Assembly_Body(?:_?\d+)?$/i.test(n?.name||'')
+  const authored=/^.+_Body(?:_?\d+)?$/i.test(mesh?.name||'')&&
+    /_Body$/i.test(mesh?.material?.name||'')&&
+    mesh.skeleton?.bones?.some(b=>/^Bip001[ _]Head$/i.test(b?.name||''))&&
+    mesh.skeleton?.bones?.some(b=>/^Bip001[ _]Spine$/i.test(b?.name||''))
+  if(!wholeAccessory102||!mesh?.isSkinnedMesh||
+    (!named(mesh)&&!named(mesh.parent)&&!authored)||
+    !Array.isArray(part?.body)||!Array.isArray(part?.prop)||!part.body.length||!part.prop.length||
+    part.body.length%3||part.prop.length%3||Array.isArray(mesh.material)||
+    faceMaterial.test(mesh.material?.name||''))return part
+  const g=mesh.geometry,bones=mesh.skeleton?.bones
+  if(!g?.index||!bones?.length||!bones.some(b=>/^prop_root$/i.test(b?.parent?.name||''))||
+    !bones.some(b=>/^bone_[a-z][a-z0-9]*_tail(?:_\d+)?$/i.test(b?.name||''))||
+    g.groups?.length||g.drawRange?.start!==0||!(g.drawRange.count>=g.index.count)||
+    g.index.count!==part.body.length+part.prop.length||new Set(bones).size!==bones.length)return part
+  const p=g.getAttribute('position'),si=g.getAttribute('skinIndex'),sw=g.getAttribute('skinWeight')
+  if(!p||!si||!sw||p.count!==si.count||p.count!==sw.count||si.itemSize!==4||sw.itemSize!==4||
+     !Number.isSafeInteger(p.count)||p.count<=0||bones.some(b=>!b))return part
+  // Partition must be an exact, stable split of the input index triples.
+  // This protects against stale vertex tables, reordered or invented faces.
+  let ia=0,ib=0
+  for(let k=0;k<g.index.count;k+=3){
+    const x=g.index.getX(k),y=g.index.getX(k+1),z=g.index.getX(k+2)
+    if(![x,y,z].every(i=>Number.isSafeInteger(i)&&i>=0&&i<p.count))return part
+    if(part.body[ia]===x&&part.body[ia+1]===y&&part.body[ia+2]===z)ia+=3
+    else if(part.prop[ib]===x&&part.prop[ib+1]===y&&part.prop[ib+2]===z)ib+=3
+    else return part
+  }
+  if(ia!==part.body.length||ib!==part.prop.length)return part
+  const shell=a=>({geometry:{index:{count:a.length,getX:i=>a[i]},drawRange:{start:0,count:a.length},getAttribute:k=>g.getAttribute(k)}})
+  const hits=residue102(mesh,shell(part.body),shell(part.prop))
+  if(hits.length!==1)return part
+  const h=hits[0],next=h.outside,old=part.body,extra=[]
+  if(matching&&!matching.has(h.root)&&!authored)return part
+  const roots=bones.filter(n=>n.name?.toLowerCase()===h.root)
+  if(roots.length!==1)return part
+  const root=roots[0],tree=new Set(),todo=[root]
+  while(todo.length){
+    const b=todo.pop()
+    if(tree.has(b)||!b.isBone||!bones.includes(b))return part
+    tree.add(b)
+    for(const c of b.children||[])todo.push(c)
+  }
+  if(tree.size!==h.bones)return part
+  let k=0
+  for(let i=0;i<old.length;i+=3){
+    if(old[i]===next[k]&&old[i+1]===next[k+1]&&old[i+2]===next[k+2])k+=3
+    else extra.push(old[i],old[i+1],old[i+2])
+  }
+  const retained=new Set(next)
+  if(k!==next.length||extra.length!==3*h.removed||!extra.length||
+     !next.length||next.length+extra.length!==old.length||extra.some(v=>retained.has(v)))return part
+  return {body:next,prop:part.prop.concat(extra),linkedFaces98:h.removed,branch98:h.root,
+    accessory102:{root,tree,faces:h.propFaces+h.removed,points:h.vertices}}
+}
+
+// A shared controller in a second primitive is not an isolated prop. Check actual
+// weight uses rather than the presence of a joint in a shared skin's joint table.
+function exclusive102(piece,mesh,meshes){
+  const tree=piece?.accessory102?.tree
+  if(!tree?.size)return false
+  for(const m of meshes){
+    if(m===mesh||m.name==='viewer-outline'||m.userData?.viewerDerivedNode)continue
+    for(let n=m.parent;n;n=n.parent)if(tree.has(n))return false
+    if(!m.isSkinnedMesh)continue
+    const bones=m.skeleton?.bones
+    if(!bones?.length)return false
+    const tags=bones.map(b=>tree.has(b))
+    if(!tags.some(Boolean))continue
+    const si=m.geometry?.getAttribute('skinIndex'),sw=m.geometry?.getAttribute('skinWeight')
+    if(!si||!sw||si.count!==sw.count||sw.itemSize!==si.itemSize||si.itemSize!==4)return false
+    // glTF primitives may share POSITION/JOINTS/WEIGHTS buffers. Unused
+    // records in a sibling's buffer are not geometry owned by that sibling.
+    // Test every addressed triangle, even temporarily non-visible ones.
+    const idx=m.geometry.index,len=idx?idx.count:sw.count
+    if(!Number.isSafeInteger(len)||len<=0||len%3)return false
+    for(let k=0;k<len;k++){
+      const i=idx?idx.getX(k):k
+      if(!Number.isSafeInteger(i)||i<0||i>=sw.count)return false
+      for(let c=0;c<4;c++){
+        const w=sw.getComponent(i,c),j=si.getComponent(i,c)
+        if(!Number.isFinite(w)||w<0||!Number.isSafeInteger(j)||j<0||j>=tags.length||w>0&&tags[j])return false
+      }
+    }
+  }
+  return true
+}
+
+// In the stage the original mesh stays intact. This returns bone references in
+// the current instance only. Never resolve a channel by another actor's index.
+export function completeProps102(gltf){
+  const out=new Map(),meshes=[]
+  if(!wholeAccessory102||!gltf?.parser?.json.asset?.extras?.assembly46||
+     gltf.parser.json.skins?.length!==1)return out
+  gltf.scene.traverse(m=>{if(m.isMesh)meshes.push(m)})
+  for(const m of meshes){
+    if(!m.isSkinnedMesh||m.userData?.viewerProp||!m.skeleton?.bones?.some(b=>/^prop_root$/i.test(b.parent?.name||'')))continue
+    const part=partition(m,new Set()),piece=joinOption102(m,part)
+    if(piece!==part&&exclusive102(piece,m,meshes))out.set(m,piece.accessory102)
+  }
+  return out
+}
+
+export function stageIslands91(row){
+  const gltf=row?.gltf,meta=gltf?.parser?.json,parts=[]
+  if(!meta?.asset?.extras?.assembly46||meta.skins?.length!==1||row.assetRef?.kind!=='local')return null
+  const rigs=completeProps102(gltf)
+  gltf.scene.traverse(m=>{
+    if(!m.isSkinnedMesh||m.userData?.viewerProp||Array.isArray(m.material)||m.geometry.groups.length)return
+    const picked=propLeaves91(m)
+    for(const b of rigs.get(m)?.tree||[])picked.add(b)
+    if(!picked.size)return
+    const island=partitionByWeights(m,m.skeleton.bones.map(n=>picked.has(n)))
+    if(!island?.body.length||!island.prop.length)return
+    const src=m.geometry,slim=geometryFor(src,island.body)
+    parts.push({m,src,slim,faces:island.prop.length/3})
+  })
+  if(!parts.length)return null
+  const choose=index=>{
+    const hide=!gltf.animations.length||(!!row.take58&&index===gltf.animations.length)
+    for(const {m,src,slim}of parts)if(m.geometry===src||m.geometry===slim)m.geometry=hide?slim:src
+  }
+  choose(-1)
+  return {choose,dispose(){for(const {m,src,slim}of parts){if(m.geometry===slim)m.geometry=src;slim.dispose()}}}
+}
+
 function partition(m,masks){
   if(!m.isSkinnedMesh||Array.isArray(m.material)||m.geometry.groups.length||faceMaterial.test(m.material?.name??''))return null;
   const bodyMaterial=/body/i.test(m.material?.name??'');
-  const tags=m.skeleton.bones.map(b=>propBone(b,masks)&&!(bodyMaterial&&wornBodyChain(b,masks)));
+  const extras=propLeaves91(m);const tags=m.skeleton.bones.map(b=>extras.has(b)||(propBone(b,masks)&&!(bodyMaterial&&wornBodyChain(b,masks))));
   return partitionByWeights(m,tags);
 }
 function partitionByWeights(m,tags){
@@ -149,10 +398,14 @@ function scan(scene){
   const result={records,bonesWithBody,forTrack,driven(clip){if(!clip)return new Set();if(!clipCache.has(clip))clipCache.set(clip,new Set(clip.tracks.map(forTrack).filter(Boolean)));return clipCache.get(clip);}};
   cache.set(root,result);return result;
 }
-function mount(scene){
+function mount(scene,matching=null){
   const data=scan(scene), items=[],splits=[],geometries=[],extra=[],original=[];
   function separate(m,part,suffix){
     const donor=m.clone(false),base=geometryFor(m.geometry,part.body),prop=geometryFor(m.geometry,part.prop);
+    if(suffix==='-embedded-prop'){
+      const picked=propLeaves91(m)
+      if(picked.size)m.__propProof91={derived:donor,original:m.geometry.index.array,island:partitionByWeights(m,m.skeleton.bones.map(b=>picked.has(b))),names:[...picked].map(n=>n.name)}
+    }
     m.geometry=base;donor.geometry=prop;geometries.push(base,prop);
     donor.name=m.name+suffix;donor.userData={viewerDerivedNode:true,viewerProp:true};
     donor.skeleton=m.skeleton;donor.morphTargetInfluences=m.morphTargetInfluences;donor.morphTargetDictionary=m.morphTargetDictionary;
@@ -164,11 +417,14 @@ function mount(scene){
     const {m,part}=r;original.push({m,geometry:m.geometry,visible:m.visible});
     items.push({...r,visible:m.visible});
     if(!part)continue;
-    separate(m,part,'-embedded-prop');
-    splits.push({mesh:m.name,propTriangles:part.prop.length/3,bodyTriangles:part.body.length/3});
+    const test=joinOption102(m,part,matching)
+    const piece=test!==part&&exclusive102(test,m,data.records.map(r=>r.m))?test:part
+    separate(m,piece,'-embedded-prop');
+    splits.push({mesh:m.name,propTriangles:piece.prop.length/3,bodyTriangles:piece.body.length/3,
+      ...(piece===part?{}:{branch98:piece.branch98,linkedFaces98:piece.linkedFaces98,branchFaces102:piece.accessory102.faces})});
   }
   return {items,splits,data,separate,dispose(){for(const n of extra)n.removeFromParent();
-    for(const x of original){x.m.geometry=x.geometry;x.m.visible=x.visible;}for(const g of geometries)g.dispose();}};
+    for(const x of original){delete x.m.__propProof91;x.m.geometry=x.geometry;x.m.visible=x.visible;}for(const g of geometries)g.dispose();}};
 }
 // These GLBs include another performer's clip on the student's rig. JP 1.75
 // PlayableDirector scene bindings identify the actual receiver of each track.
@@ -387,7 +643,9 @@ function haloAnchor(pair, copies, items, stage, restMeshes) {
 }
 
 export function createPropController({target,donor,mode,clip,pairs=[],headPair,restMeshes,actors}) {
-  const mine=mount(target),theirs=mode==='retarget'?mount(donor):null;
+  const mine=mount(target)
+  const links=new Set(mine.splits.map(p=>p.branch98).filter(Boolean))
+  const theirs=mode==='retarget'?mount(donor,links.size?links:null):null;
   const source=theirs??mine, clones=[],hidden=theirs?mine.items.filter(r=>r.prop).map(r=>r.m.name):[];
   const stage=target.target, scratch=stage.matrixWorld.clone(), haloFrame=scratch.clone(), inverseHead=scratch.clone();
   const haloCopies=[];

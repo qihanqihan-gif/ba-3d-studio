@@ -482,7 +482,15 @@ function installSettings() {
       dialog.insertBefore(section, appearanceGroup || dialog.querySelector('#stage-appearance-motion-note'));
       return section;
     },
-    open() { dialog.showModal(); }
+    open(field) {
+      refreshGlobals();
+      if(!dialog.open)dialog.showModal();
+      if(field==='extremeBorrow'){
+        setCurrent(roomSection);
+        const toggle=experimentSwitch.querySelector('input');
+        toggle.focus({preventScroll:true});toggle.scrollIntoView({block:'center'});
+      }
+    }
   };
   window.ANI002Settings = api;
   window.dispatchEvent(new CustomEvent('ani002:settings-ready', {detail: api}));
@@ -533,13 +541,19 @@ function installSettings() {
     <button type="button" id="stage-settings-reset-defaults">恢复默认设置</button>
     <button type="button" id="stage-settings-clear-previews">清理本地缩略图缓存</button>
     <p id="stage-settings-maintenance-feedback" role="status"></p>`;
+  if(location.hostname==='127.0.0.1'&&location.port==='18774'&&window===window.top){
+    const experiments=document.createElement('div');
+    experiments.className='settings-about';
+    experiments.innerHTML='<p><strong>阿罗娜与普拉娜</strong></p><p>仅限固定动作试演，尚未接入普通场景的自由借演。将在新标签页打开，不改变当前人物。</p><p><a id="tall67" href="http://127.0.0.1:18867/h061" target="_blank" rel="noopener noreferrer">打开高头身试演 ↗</a></p>';
+    api.appendSection('实验与试演',experiments);
+  }
   api.appendSection('关于与杂项', about);
   const nav=document.createElement('nav');
   nav.className='global-sections';
   nav.setAttribute('aria-label','全局设置分组');
   nav.setAttribute('role','tablist');
   const sections=[...dialog.querySelectorAll('.stage-appearance-settings-section')];
-  const order=['房间与演出','镜头','语音与录制','性能与外观','关于与杂项'];
+  const order=['房间与演出','镜头','语音与录制','性能与外观','实验与试演','关于与杂项'];
   sections.sort((a,b)=>order.indexOf(a.querySelector('h3')?.textContent)-order.indexOf(b.querySelector('h3')?.textContent));
   sections.forEach(section=>{
     section.classList.add('settings-tab-panel');
@@ -634,7 +648,7 @@ window.addEventListener('message',event=>{
   if (data?.channel!==channel) return;
   if (isShell && (data.kind==='global-get' || data.kind==='open-room-settings')) {
     const child=frames.find(f=>event.source===f.contentWindow && f.dataset.appearanceOrigin===event.origin);
-    if (child && data.kind==='open-room-settings') window.ANI002Settings?.open();
+    if (child && data.kind==='open-room-settings') window.ANI002Settings?.open(data.field);
     else if (child) child.contentWindow.postMessage({channel,kind:'global-state',values:readGlobal()},event.origin);
     return;
   }

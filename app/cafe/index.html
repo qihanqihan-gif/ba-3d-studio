@@ -1,11 +1,19 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>咖啡厅排演 · BA 3D Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/room.css"><link rel="stylesheet" href="/gallery.css"><script type="module" src="/stage-appearance.js"></script>
-<script type="module" src="/vendor/model-viewer.js"></script><script type="module" src="/room.js"></script><script type="module" src="/room-viewport.js"></script></head><body>
+<title>咖啡厅排演 · BA 3D Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/room.css"><link rel="stylesheet" href="/gallery.css"><script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script><script type="module" src="/stage-appearance.js"></script>
+<script type="module" src="/vendor/model-viewer.js"></script><script type="module" src="/room.js"></script><script type="module" src="/room-viewport.js"></script><style>
+    #layout-library #layout-slot-create button.primary{background:#056e61;color:#fff;font-weight:600;white-space:nowrap;border-color:#056e61}
+    #layout-library #save:disabled{background:#e5eeeb;color:#687e7a;border-color:#d5e2df;cursor:not-allowed}
+    #trial-walk-panel:not([hidden]){margin:6px 0;padding:8px 9px;background:#f1f7f5;border-radius:9px}
+    #trial-walk-panel .hint{font-size:12px;margin:5px 0 0;line-height:1.45}
+    #motion-gallery-open img{width:34px;height:34px;vertical-align:middle;object-fit:contain;background:#edf4f2;margin-right:9px;border-radius:7px}
+    #borrow94[hidden],#borrow94 button[hidden]{display:none!important}#borrow94{display:flex;gap:6px;margin:6px 0}
+    #borrow94 button{flex:1;font-size:13px;min-height:32px;background:#ecf8f3;color:#006753;border-color:#aed6c7}
+    </style></head><body>
 <div id="empty-room-banner" class="empty-room-banner" role="region" aria-label="咖啡厅提示" hidden></div>
 <header><div class="stage-heading"><a id="stage-switch" href="/stages" target="_blank" rel="noopener">演出工作台 ↗</a><h1>咖啡厅排演</h1><p id="active-layout-name" class="hint cafe-layout-current" hidden></p></div><nav aria-label="房间工具"><button id="open-furniture" aria-haspopup="dialog" aria-label="打开家具与演出图鉴" disabled>家具与演出</button><button id="tools-open" disabled aria-controls="room-tools" aria-expanded="false">场景设置</button><button id="visit" disabled>找空席</button><button id="open-layout-library" type="button" aria-haspopup="dialog" disabled>存档</button></nav></header>
 <main><section class="scene" aria-label="咖啡厅舞台">
-  <div class="stage-wrap"><model-viewer id="stage" tabindex="0" camera-controls disable-tap interaction-prompt="none" loading="eager" shadow-intensity="0" alt="咖啡厅，可点选演员或家具，拖动环绕"><span slot="progress-bar" hidden></span></model-viewer><span id="selection-marker" aria-hidden="true" hidden></span><span id="conflict-marker" aria-hidden="true" hidden></span><div id="move-mode" hidden><span>点地板放置，或拖动轴箭头摆位</span><button id="move-cancel">取消移动</button></div><button type="button" class="viewport-exit" hidden>退出全屏</button><div class="camera-move-controls"><div id="camera-stick" class="camera-stick" hidden aria-label="镜头摇杆"><span id="camera-stick-knob" aria-hidden="true"></span></div><button id="camera-stick-toggle" type="button" aria-controls="camera-stick" aria-pressed="false">镜头摇杆</button></div></div>
+  <div class="stage-wrap" aria-busy="true" id="room-view103"><div id="opening103" role="status"><b>正在布置咖啡厅</b><span>正在准备房间、演员和镜头…</span></div><model-viewer inert id="stage" tabindex="0" camera-controls disable-tap interaction-prompt="none" loading="eager" shadow-intensity="0" alt="咖啡厅，可点选演员或家具，拖动环绕"><span slot="progress-bar" hidden></span></model-viewer><span id="selection-marker" aria-hidden="true" hidden></span><span id="conflict-marker" aria-hidden="true" hidden></span><div id="move-mode" hidden><span>点地板放置，或拖动轴箭头摆位</span><button id="move-cancel">取消移动</button></div><button type="button" class="viewport-exit" hidden>退出全屏</button><div class="camera-move-controls"><div id="camera-stick" class="camera-stick" hidden aria-label="镜头摇杆"><span id="camera-stick-knob" aria-hidden="true"></span></div><button id="camera-stick-toggle" type="button" aria-controls="camera-stick" aria-pressed="false">镜头摇杆</button></div></div>
   <div class="viewport-resizer" role="slider" tabindex="0" aria-orientation="vertical" aria-label="画面高度" aria-valuemin="190" aria-valuemax="760" aria-valuenow="360" title="拖动调整画面高度；方向键也可调整"><span aria-hidden="true">↕</span><span class="viewport-resizer-text" aria-hidden="true">拖动调整画面高度</span></div>
   <div id="compact-fitting"></div>
   <div class="transport"><button id="play" class="primary" disabled>暂停全场</button><output id="clock" aria-label="场景播放时间">0.0 s</output><button id="frame" disabled>全室取景</button><button id="camera-restore" disabled>恢复上一机位</button><button id="camera-focus" title="自动取景当前选中的演员或家具，可用恢复上一机位返回" disabled>自动取景</button>
@@ -72,11 +80,17 @@
  </select>
  <p id="actor-wander-hint" class="hint"></p>
  <div class="tabs"><button id="motion-own" aria-pressed="true">本人动作</button><button id="motion-borrow" aria-pressed="false">借用他人动作</button></div>
- <div id="fitting-stage-host" class="fitting-stage-host" aria-live="polite"></div>
  <p id="actor-capability" class="hint" hidden></p>
  <div id="own-clip-row"><label for="cast-clip-picker" id="own-clip-label">本人片段</label><select id="cast-clip" hidden></select><button id="cast-clip-picker" type="button" disabled>选择本人片段</button></div>
 <small id="field-clip-note" hidden></small>
 <div id="motion-panel" hidden><label for="motion-gallery-open">动作来源</label><select id="motion-source" hidden></select><button id="motion-gallery-open" type="button" disabled>选择动作来源</button><label for="motion-clip-picker">借用片段</label><select id="motion-clip" hidden></select><button id="motion-clip-picker" type="button" disabled>选择借用片段</button></div>
+  <div id="borrow94" hidden><button type="button" data-raw="Cafe_Idle">借用待机</button>
+    <button type="button" data-raw="Cafe_Walk">借用走路</button></div>
+    <div id="trial-walk-panel" hidden>
+   <div class="actions"><button id="trial-walk-inplace" type="button">原地试走</button><button id="trial-walk-line" type="button">直线试走 1 米</button><button id="trial-walk-stop" type="button" hidden>停止试走</button><button id="trial-walk-settings" type="button" hidden>去设置开启实验</button></div>
+   <p id="trial-walk-hint" class="hint" role="status"></p>
+  </div>
+  <div id="fitting-stage-host" class="fitting-stage-host" aria-live="polite"></div>
   <p id="actor-state" class="play-state"></p><div class="actions"><button id="cast-toggle">暂停此人</button><button id="cast-focus" title="仅将当前未入席演员取为近景，不改变场景内其他对象的机位">演员特写</button><button id="cast-hide" type="button">隐藏载具</button></div>
  <details id="actor-scenes"><summary>家具演出</summary><label for="actor-furniture-picker">当前节目</label><select id="actor-furniture" hidden></select><button id="actor-furniture-picker" type="button" disabled>选择家具演出</button>
  <label for="actor-seat" id="actor-place-label">房间里的家具</label><select id="actor-seat"></select><p id="actor-seat-state" class="hint"></p><button id="actor-perform" class="primary">试演</button></details>
@@ -85,7 +99,7 @@
 <div id="room-tools" hidden><h2>场景设置</h2><div class="actions" hidden aria-hidden="true"><button id="layout-open" type="button">打开布局 JSON</button><button id="layout-export" type="button">导出布局 JSON</button><input id="layout-file" type="file" accept=".json,application/json" hidden></div><p id="room-size" class="hint"></p><button id="enlarge" hidden>扩为 20 × 20 格</button>
 <div hidden><select id="cast-model" tabindex="-1" aria-hidden="true" disabled></select><button id="cast-add" disabled>添加演员</button></div>
 <button id="tools-random" hidden disabled>随机添加一人</button>
-<details><summary>演员数量设置</summary><label for="cast-limit">手动添加的演员上限</label><select id="cast-limit"><option value="2">2 位</option><option value="4" selected>4 位</option><option value="8">8 位</option><option value="0">不限</option></select><p class="hint" id="cast-limit-hint">只影响新添加的演员。已有布局照常恢复。</p></details>
+<details><summary>演员数量设置</summary><label for="cast-limit">手动添加的演员上限</label><select id="cast-limit"><option value="2">2 位</option><option value="4">4 位</option><option value="8">8 位</option><option value="0" selected>不限</option></select><p class="hint" id="cast-limit-hint">默认不限。手动选择会保留，只影响新添加的演员。</p></details>
 <details><summary>临时导入（本场）</summary>
 <p class="hint" id="cast-storage-hint">布局只记模型引用。咖啡厅会尝试在当前浏览器缓存 GLB。换浏览器、换地址或清除网站数据后，可能要重新关联原文件。</p>
 <label class="model-file">选择 GLB<input type="file" id="cast-file" accept=".glb" aria-describedby="cast-storage-hint" disabled></label>
@@ -108,7 +122,7 @@
   <ul id="layout-slot-list"></ul>
   <form id="layout-slot-create">
     <label for="layout-slot-name">新存档名称</label>
-    <div class="cafe-layout-create"><input id="layout-slot-name" required maxlength="60" autocomplete="off" placeholder="输入存档名称"><button type="submit">另存为</button></div>
+    <div class="cafe-layout-create"><input id="layout-slot-name" required maxlength="60" autocomplete="off" placeholder="输入存档名称"><button type="submit" class="primary">另存为新存档</button></div>
   </form>
   <div class="cafe-layout-files"><button type="button" id="save" disabled>保存</button><button type="button" id="layout-library-import">打开布局 JSON</button><button type="button" id="layout-library-export">导出当前布局 JSON</button></div>
 

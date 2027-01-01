@@ -1,12 +1,12 @@
 # BA 3D 动作与咖啡厅工作台（BA 3D Studio）
 
-把角色、家具和场景 GLB 放进同一空间，用三色手柄单独移动、旋转和缩放。给角色借动作、安排多人合演，保存换身画面。动作室可为支持的原套角色导出带动画的 GLB。
+把角色、家具和场景 GLB 放进同一空间，用三色手柄单独移动、旋转和缩放。给角色借动作、安排多人合演，保存换身画面。动作室可为支持的原套角色和组合人物导出带动画的 GLB。
 
-**最新版本 v0.4.1** · [换身与连续借演](docs/0.4.1.zh-CN.md) · [已发布版本](https://github.com/qihanqihan-gif/ba-3d-studio/releases) · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
+[最新版本 v0.4.2](https://github.com/qihanqihan-gif/ba-3d-studio/releases/tag/v0.4.2) · [换头换身与跨场预览](docs/0.4.2.zh-CN.md) · [已发布版本](https://github.com/qihanqihan-gif/ba-3d-studio/releases) · [从源码启动](#快速开始) · [动作室](#动作室) · [咖啡厅](#咖啡厅) · [自由舞台](#自由舞台)
 
 ![在动作室让夏（乐团）试穿优香的服装，再互换头身、走动并恢复原套](docs/images/v040/fitting.gif)
 
-**从动作室的「换身」开始。** 选一名支持换身的学生，点「自选搭配」，挑一套身体应用，再点「只换动作」。可暂记外观、对比肤色，或随时恢复原套。上图为 v0.4.0 的试穿演示。
+**从动作室的「换头换身」开始。** 先改草稿，再点「预览上场」查看动作和持物，满意后再保存到「我的人物」。预览不会自动写入个人素材库，支持的组合会沿用身体动作和相应道具。可试用肤色跟随，或随时恢复原套。
 
 | 移动、旋转、缩放 | 在咖啡厅自由摆家具 |
 | :--- | :--- |
@@ -18,7 +18,7 @@
 | [![在同一间咖啡厅将爱理换成优香，再给优香试穿](docs/images/v040/cast.gif)](docs/images/v040/cast.gif) | [![优香的头部搭配夏（乐团）的服装走路](docs/images/v040/after.gif)](docs/images/v040/after.gif) |
 | 在「对象与动作」中点「更换此角色」，再给新演员试穿。 | 优香的头部搭配夏（乐团）的服装。可以保存 PNG 或录制短片留住画面。 |
 
-演示使用另装的本地素材。源码包自带两只公仔和示例房间。换身仅在本场生效，不写入存档或动画 GLB。
+演示使用另装的本地素材。源码包自带两只公仔和示例房间。图示为早期的临时试穿。v0.4.2 可以将支持的头身搭配另存为独立人物。
 
 ![BA 3D Studio v0.4.0 宣传图，夏（乐团）原装与优香换头效果并排对照](docs/images/v040/cover.png)
 
@@ -32,7 +32,10 @@ BA 3D Studio is a local 3D animation workbench for motion retargeting, café lay
 
 - 单人动作室可在支持的动作之间保留搭配，准备时可以取消。选角切到暂不支持的演员后会收起旧选项。
 - 实验肤色可让身体跟随头部，或让头部跟随身体。默认保留原色。临时外观仅在本场生效，不写入存档或动画 GLB。
-- 咖啡厅和自由舞台沿用本场试穿。更多限制见 [本版说明](docs/0.4.1.zh-CN.md)。
+- 动作室把「单人动作」和「换头换身」分成两个入口。换头换身按草稿、预览、保存分阶段处理，未保存的试穿不会增加「我的人物」。
+- 装齐相符素材后，图鉴最多列出 267 套换身候选，但不同头身、动作和道具的兼容性仍以检查结果为准。
+- 肤色跟随只在浏览器内记住。已在咖啡厅或自由舞台的实例需要重新入场才会应用更新，导出的 GLB 保留原色，也不包含播放时补挂的道具。
+- 在咖啡厅或自由舞台展开「添加入场 → 我的人物」，即可选择已保存的组合人物。更多限制见 [本版说明](docs/0.4.2.zh-CN.md)。
 - 基础角色包按 386 项角色目录校验。旧版 384 项分包与本版不匹配，请从素材库获取新版 01-characters.rar。
 
 ## 延续自上一版的功能
@@ -106,11 +109,11 @@ BA 3D Studio is a local 3D animation workbench for motion retargeting, café lay
 
 ## 快速开始
 
-**候选源码版使用 Python 3.13**
+**源码版使用 Python 3.13**
 
 从旧版升级时，先解压到新目录，保留旧程序及数据。通过顶栏「素材库」选择现有素材目录，用旧存档的副本试开。不要用空目录覆盖已有的 `素材库/`、`存档/`、`user/`。
 
-解压源码包或拉取仓库，进入项目根目录，准备 Python 3.13。Windows 可双击 `start-studio.cmd` 启动，双击 `open-assets.cmd` 打开本机素材库。也可以直接运行 Python，服务只依赖标准库。
+解压源码包或拉取仓库，进入项目根目录，准备 Python 3.13。Windows 可双击 `start-studio.cmd` 启动，双击 `open-assets.cmd` 打开本机素材库。普通播放只需标准库。首次使用「换头换身」组装新人物，请先运行 `install-assembly.cmd` 安装 NumPy 2.4.2，再重启程序。
 
 ```powershell
 python "app/launch.py" cafe
@@ -144,7 +147,7 @@ python "app/launch.py" cafe --lan-host 192.168.1.20 --no-open
 
 ## English quick start
 
-1. Install Python 3.13 and extract the source ZIP to a writable directory. On Windows, double-click `start-studio.cmd`. Alternatively, run `python app/launch.py cafe`. Keep the terminal open while using the local site.
+1. Install Python 3.13 and extract the source ZIP to a writable directory. On Windows, double-click `start-studio.cmd`. Alternatively, run `python app/launch.py cafe`. Keep the terminal open while using the local site. For head and body assembly, run `install-assembly.cmd` first to install NumPy 2.4.2, then restart the studio.
 2. Try the two bundled demo figures in **动作室** (Motion Studio). Choose a performer, a motion source and a clip. In **咖啡厅** (Café), place furniture and arrange actors. In **自由舞台** (Free Stage), add a character, furniture or a local GLB. Select a clip for each animated object and set its start delay. The timeline controls the entire scene.
 3. To upgrade, keep the old installation intact. Open **素材库 → 读取本地目录** to reuse the existing asset root. Copy only the saves you need into the matching subfolders of the new installation. You can also copy `user/thumbnails/` and click **刷新素材库** to match cached previews. Keep original files for any locally imported GLB references.
 4. The source ZIP includes original examples. Game assets and audio are separate. Version checks read the version label in the public GitHub README. Automatic checks are off by default. Updating the program is a separate manual step.

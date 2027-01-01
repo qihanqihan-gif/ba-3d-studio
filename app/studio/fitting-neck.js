@@ -5,7 +5,7 @@ const v=()=>new T.Vector3()
 const point=(mesh,i)=>v().fromBufferAttribute(mesh.geometry.attributes.position,i)
 const mm=p=>p.clone().multiplyScalar(1000)
 const key=p=>p.toArray().map(x=>Math.round(x*100000)).join('/')
-function border(group,anchor,length,faceOnly,radius=1.55){
+export function border(group,anchor,length,faceOnly,radius=1.55){
  const edges=new Map(),vertices=new Map()
  let chin=Infinity
  group.children.forEach((mesh,slot)=>{
@@ -37,26 +37,28 @@ export function profile(model){
  function attempt(top,base,allowGeneral){
   const shared=new Set([...top.edges].filter(([id,n])=>n===1&&base.edges.get(id)===1).map(([id])=>id))
   if(shared.size<3)return {reason:'接缝结构不同'}
+  let octantReason='接缝结构不同'
   if(shared.size===8){
    // Keep the established octant ordering for the common eight-point seam.
    const points=Array(8).fill(null)
+   let badge=null
    for(const id of new Set([...shared].flatMap(k=>k.split(':')))){
     const {p,refs}=top.vertices.get(id),rel=p.clone().sub(anchor)
     const bin=Math.round(Math.atan2(rel.x,rel.z)*4/Math.PI)
     const slot=(bin+8)%8
-    if(points[slot]||Math.hypot(rel.x,rel.z)<length*.48)return {reason:'接缝方向待核对'}
+    if(points[slot]||Math.hypot(rel.x,rel.z)<length*.48){badge='接缝方向待核对';break}
     points[slot]={id,top:refs,base:base.vertices.get(id).refs,rel}
    }
-   for(let i=0;i<8;i++){
+   if(!badge)for(let i=0;i<8;i++){
     const a=points[i]?.id,b=points[(i+1)%8]?.id
-    if(!a||!b||!shared.has([a,b].sort().join(':')))return {reason:'接缝未闭合'}
+    if(!a||!b||!shared.has([a,b].sort().join(':'))){badge='接缝未闭合';break}
    }
-   return {points}
+   if(!badge)return {points}
+   octantReason=badge
   }
-  if(!allowGeneral)return {reason:'接缝结构不同'}
-  // R26.76: accept any simple closed seam cycle (for example ten points).
-  // The cycle is ordered around the neck; cross-count assembly maps points by
-  // geometry instead of assuming eight fixed octants.
+  if(!allowGeneral)return {reason:shared.size===8?octantReason:'接缝结构不同'}
+  // DSH 隔离试验：任意简单闭合环。环序直接取自共享边邻接，再按“面向 +Z 最近点起、角度递增”
+  // 旋转定向；修正八分位碰撞、内径小于 0.48 与锚点偏心时角度排序打断环序的问题。
   const adj=new Map()
   for(const id of shared){
    const [a,b]=id.split(':')
@@ -64,21 +66,27 @@ export function profile(model){
    adj.get(a).push(b);adj.get(b).push(a)
   }
   if(adj.size!==shared.size||[...adj.values()].some(n=>n.length!==2))return {reason:'接缝结构不同'}
-  const seen=new Set([adj.keys().next().value]),stack=[...seen]
+  const first=adj.keys().next().value,seen=new Set([first]),stack=[first]
   while(stack.length)for(const n of adj.get(stack.pop()))if(!seen.has(n)){seen.add(n);stack.push(n)}
   if(seen.size!==adj.size)return {reason:'接缝结构不同'}
-  const points=[...adj.keys()].map(id=>{
-   const {p,refs}=top.vertices.get(id),rel=p.clone().sub(anchor)
-   if(!Number.isFinite(rel.x)||Math.hypot(rel.x,rel.z)<length*.48)return null
-   return {id,top:refs,base:base.vertices.get(id).refs,rel,angle:Math.atan2(rel.x,rel.z)}
-  })
-  if(points.some(p=>!p))return {reason:'接缝方向待核对'}
-  points.sort((a,b)=>a.angle-b.angle)
-  for(let i=0;i<points.length;i++){
-   const a=points[i].id,b=points[(i+1)%points.length].id
-   if(!shared.has([a,b].sort().join(':')))return {reason:'接缝未闭合'}
+  const cycle=[];let prev=null,cur=first
+  for(let k=0;k<adj.size;k++){cycle.push(cur);const nb=adj.get(cur);const nxt=nb[0]===prev?nb[1]:nb[0];prev=cur;cur=nxt}
+  const raw=cycle.map(id=>{const p=top.vertices.get(id).p.clone().sub(anchor);return {id,rel:p,ang:Math.atan2(p.x,p.z)}})
+  const wr=a=>{while(a<=-Math.PI)a+=Math.PI*2;while(a>Math.PI)a-=Math.PI*2;return a}
+  let total=0
+  for(let i=0;i<raw.length;i++)total+=wr(raw[(i+1)%raw.length].ang-raw[i].ang)
+  let ordered=raw
+  if(total<0)ordered=[raw[0],...raw.slice(1).reverse()]
+  let best=0
+  for(let i=1;i<ordered.length;i++)if(Math.abs(ordered[i].ang)<Math.abs(ordered[best].ang))best=i
+  ordered=ordered.slice(best).concat(ordered.slice(0,best))
+  const points=[]
+  for(const o of ordered){
+   const tv=top.vertices.get(o.id),bv=base.vertices.get(o.id)
+   if(!tv||!bv)return {reason:'接缝结构不同'}
+   if(!Number.isFinite(o.rel.x)||Math.hypot(o.rel.x,o.rel.z)<length*.30)return {reason:'接缝方向待核对'}
+   points.push({id:o.id,top:tv.refs,base:bv.refs,rel:o.rel})
   }
-  points.forEach(p=>delete p.angle)
   return {points}
  }
  function finish(found,top){
@@ -97,6 +105,32 @@ export function profile(model){
  if(wider.points){
   const result=finish(wider,widerTop)
   if(!result.reason)return result
+ }
+ // A UV duplicate can round to two keys despite being the same source point.
+ // Only accept a complete, independently measured 8-point rest ring. No weld,
+ // snapping, nearest-neighbour guess across models, or relaxed animation gates.
+ const witness=model.m?.seamWitness68
+ if(Array.isArray(witness)&&witness.length===8){
+  const unique=(vs,p)=>{
+   const hits=[...vs].filter(([,q])=>q.p.distanceTo(p)<1e-6)
+   return hits.length===1?hits[0]:null
+  }
+  const aliases=new Map(),keys=new Set()
+  for(const xyz of witness){
+   if(!Array.isArray(xyz)||xyz.length!==3||!xyz.every(Number.isFinite))return failed(strict.reason)
+   const p=v().fromArray(xyz),t=unique(top.vertices,p),b=unique(base.vertices,p)
+   if(!t||!b||t[1].p.distanceTo(b[1].p)>=1e-6||keys.has(t[0])||aliases.has(b[0]))return failed(strict.reason)
+   if(t[0]!==b[0]&&(base.vertices.has(t[0])||top.vertices.has(b[0])))return failed(strict.reason)
+   aliases.set(b[0],t[0]);keys.add(t[0])
+  }
+  const remap=k=>aliases.get(k)??k
+  const vertices=new Map([...base.vertices].map(([k,x])=>[remap(k),x]))
+  const edges=new Map([...base.edges].map(([id,n])=>[id.split(':').map(remap).sort().join(':'),n]))
+  if(vertices.size!==base.vertices.size||edges.size!==base.edges.size)return failed(strict.reason)
+  const ring=attempt(top,{vertices,edges},false)
+  if(ring.points?.length===8&&ring.points.every(p=>keys.has(p.id))){
+   return {...finish(ring,top),verifiedUv68:true}
+  }
  }
  return failed(strict.reason)
 }
@@ -240,16 +274,39 @@ export function assembly(head,body){
     }
     return {dist:best,point:bp}
    }
-   const used=new Set(),map=[]
-   for(let t=0;t<nt;t++){
-    let best=Infinity,bj=-1
-    for(let j=0;j<nf;j++)if(!used.has(j)){const d=target[t].distanceToSquared(fine[j]);if(d<best){best=d;bj=j}}
-    if(bj<0){restore();return {joined:false,reason:'接缝点数无法配对'}}
-    used.add(bj);map.push(bj)
+   let map
+   const axisMode=head.profile?.mode==='axis'||body.profile?.mode==='axis'
+   if(axisMode){
+    // R27.043 隔离原型：轴向重切环点数不同时，用单调循环配对（DP）代替最近点贪心；默认路径不变
+    let bestCost=Infinity,bestMap=null
+    for(let s=0;s<nf;s++){
+     const dp=Array.from({length:nt},()=>new Array(nf).fill(Infinity)),par=Array.from({length:nt},()=>new Array(nf).fill(-1))
+     dp[0][0]=target[0].distanceToSquared(fine[s])
+     for(let i=1;i<nt;i++){
+      let pref=Infinity,pj=-1
+      for(let j=0;j<nf;j++){
+       if(dp[i-1][j]<pref){pref=dp[i-1][j];pj=j}
+       if(pref<Infinity){dp[i][j]=pref+target[i].distanceToSquared(fine[(s+j)%nf]);par[i][j]=pj}
+      }
+     }
+     let bic=Infinity,bj=-1
+     for(let j=0;j<nf;j++)if(dp[nt-1][j]<bic){bic=dp[nt-1][j];bj=j}
+     if(bic<bestCost&&bj>=0){bestCost=bic;const m=[];let j=bj;for(let i=nt-1;i>=0;i--){m[i]=(s+j)%nf;j=par[i][j]}bestMap=m}
+    }
+    if(!bestMap){restore();return {joined:false,reason:'接缝点数无法配对'}}
+    map=bestMap
+   }else{
+    const used=new Set();map=[]
+    for(let t=0;t<nt;t++){
+     let best=Infinity,bj=-1
+     for(let j=0;j<nf;j++)if(!used.has(j)){const d=target[t].distanceToSquared(fine[j]);if(d<best){best=d;bj=j}}
+     if(bj<0){restore();return {joined:false,reason:'接缝点数无法配对'}}
+     used.add(bj);map.push(bj)
+    }
+    let drops=map[0]<=map[nt-1]?1:0
+    for(let t=1;t<nt;t++)if(map[t]<=map[t-1])drops++
+    if(drops>1){restore();return {joined:false,reason:'接缝点顺序不同'}}
    }
-   let drops=map[0]<=map[nt-1]?1:0
-   for(let t=1;t<nt;t++)if(map[t]<=map[t-1])drops++
-   if(drops>1){restore();return {joined:false,reason:'接缝点顺序不同'}}
    const goals=Array(nf).fill(null)
    for(let t=0;t<nt;t++)goals[map[t]]=target[t].clone()
    for(let j=0;j<nf;j++)if(!goals[j])goals[j]=segDist(fine[j]).point
@@ -286,9 +343,38 @@ export function assembly(head,body){
 }
 
 // Omit normal recomputation only for the non-rendered slider probes.
+// R27.043 043-B2：轴向切环原型（mode==='axis'）在头骨对齐后，把两侧颈环中心在水平面上对齐；
+// 默认 profile 不受影响，原 251 池路径保持原样。
+function axisHeadMatrix(head,body,dy){
+ const matrix=headMatrix(head,body,100,dy)
+ if(!(head.profile?.mode==='axis'||body.profile?.mode==='axis'))return matrix
+ const la=v().setFromMatrixPosition(head.anchor),ra=v().setFromMatrixPosition(body.anchor)
+ const lc=v(),rc=v()
+ for(const p of head.profile.points)lc.add(p.rel.clone().add(la))
+ for(const p of body.profile.points)rc.add(p.rel.clone().add(ra))
+ lc.divideScalar(head.profile.points.length);rc.divideScalar(body.profile.points.length)
+ lc.applyMatrix4(matrix)
+ const shift=rc.clone().sub(lc)
+ const up=rc.clone().sub(body.neck).normalize()
+ shift.addScaledVector(up,-shift.dot(up))
+ return new T.Matrix4().makeTranslation(shift.x,shift.y,shift.z).multiply(matrix)
+}
 export function placeSeam(combo,head,body,dy,render=true){
  combo.face.matrixAutoUpdate=false
- combo.face.matrix.copy(headMatrix(head,body,100,dy))
+ combo.face.matrix.copy(axisHeadMatrix(head,body,dy))
  combo.face.matrixWorldNeedsUpdate=true
  return combo.close(true,render)
+}
+
+// R27.75 experimental: when the profile-based suggestion is uncertain, search the
+// smallest closing offset in [-limit, limit] with the real assembly guards
+// (<= 18 mm before, no triangle flip, no over-stretch, residual < 0.001 mm).
+export function searchClose(combo,head,body,limit=15){
+ for(let d=0;d<=limit;d++){
+  for(const dy of d?[d,-d]:[0]){
+   const r=placeSeam(combo,head,body,dy,false)
+   if(r.joined)return {offset:dy,joined:true,before:r.before,after:r.after,ratio:r.ratio,limit}
+  }
+ }
+ return {offset:0,joined:false,limit}
 }

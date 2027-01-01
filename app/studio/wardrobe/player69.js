@@ -1,18 +1,24 @@
 // View-only helpers for the single-actor candidate. Job ownership stays with stageNext.
 const $=id=>document.getElementById(id)
-const fields=['head62','body62','donor62','clip62']
+const fields=['head62','body62']
 const write=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value}
 export function controls({lab,catalog,label,short,pair,byName,summary}){
  const box=$('feedback69'), end=$('atEnd69'), manual=$('manual62')
  const values=()=>fields.map(k=>$(k).value)
- let edit=false, previousActor=null, previousMotion=''
+ let edit=false, previousActor=null, previousMotion='', lastActive=[]
+ $('reset64').onclick=()=>{
+  edit=false
+  fields.forEach((key,i)=>{$(key).value=lastActive[i]||''})
+  summary()
+  $('head64').focus({preventScroll:true})
+ }
  $('lab69').hidden=$('checks69').hidden=!lab
  const ver=document.querySelector('.lab62-version')
  if(ver){ver.hidden=!lab;if(lab)ver.textContent='对照 · 71'}
  $('choose69').onclick=()=>$('open-motion-picker').click()
  $('jump69').onclick=()=>{
   manual.open=true
-  $('outfit69').scrollIntoView({block:'start',behavior:'instant'})
+  manual.scrollIntoView({block:'start',behavior:'instant'})
   manual.querySelector('summary').focus({preventScroll:true})
  }
  $('edit69').onclick=()=>{
@@ -61,25 +67,45 @@ export function controls({lab,catalog,label,short,pair,byName,summary}){
    if(previousActor!==actor){previousActor=actor;previousMotion='';edit=false}
    if(!l&&supported&&motion!==previousMotion&&!edit){
     $('head62').value=$('body62').value=actor
-    $('donor62').value=catalog.has(s?.donor?.id)?s.donor.id:actor
-    $('clip62').value=Array.from($('clip62').options).some(o=>o.value===s?.clip)?s.clip:'Cafe_Idle'
    }
    previousMotion=l?'':motion
   }
   const draft=values()
-  const active=l?[l.ids[1],l.ids[2],l.ids[3],s.clip]:[actor,actor,s?.donor?.id,s?.clip]
+  const active=l?[l.ids[1],l.ids[2]]:[actor,actor]
   const changed=draft.some((v,i)=>v!==active[i])
   if(!busy&&!changed)edit=false
   const dirty=!!(supported&&changed)
+  lastActive=active
+  $('reset64').hidden=!dirty||busy
+  $('origin64').hidden=!l
+  $('whole64').hidden=!actor||supported
+  if(actor&&!supported)write('whole64',name)
+  for(const [i,key] of ['head64','body64'].entries()){
+   const button=$(key),field=$(fields[i])
+   button.disabled=!!busy||!supported
+   button.dataset.changed=String(draft[i]!==active[i])
+   if(supported)window.baGallery.display(field,button,'请选择')
+  }
+  $('identity-target').disabled=$('target').disabled||!!(job||committing||a.busy)
+  write('restore62','恢复原套')
+  $('restore62').title='恢复'+name+'的原套，保留动作来源'
+  $('restore62').setAttribute('aria-label','恢复'+name+'的原套')
+  $('outfit69').dataset.ready=String(!!actor)
+  $('outfit69').dataset.fitted=String(!!l)
+  $('outfit69').dataset.dirty=String(dirty)
   $('dirty69').hidden=!dirty
-  write('dirty69',job&&[...job.ids.slice(1),job.name].every((v,i)=>v===draft[i])?'准备中':'未应用')
-  write('apply62',supported?'应用到当前演员「'+name+'」':actor?'当前角色暂不支持换身':'先选择出镜角色')
+  write('dirty69',job&&job.ids[1]===draft[0]&&job.ids[2]===draft[1]?'准备中':'未应用')
+  write('apply62',busy?'正在准备…':draft[0]===draft[1]?'使用整套':draft[0]===actor?'预览换装':'预览换人换装')
   $('apply62').disabled=busy||!supported||draft.some(v=>!v)
-  for(const id of fields)$(id).disabled=!!job||!!committing||!supported
+  for(const id of fields)$(id).disabled=busy||!supported
   for(const [i,id] of ['left62','right62'].entries()){
    const [d,m]=pair()[i]
    $(id).classList.toggle('wait69',!!job&&byName(d)===job.ids[3]&&m===job.name)
   }
  }
- return {tell,target,update,values,reset:()=>{edit=false;previousActor=null;previousMotion=''},finishRound:()=>end.checked}
+ function keepDraft(actor,draft){
+  previousActor=actor;previousMotion='';edit=true
+  fields.forEach((k,i)=>{$(k).value=draft[i]})
+ }
+ return {tell,target,update,values,keepDraft,reset:()=>{edit=false;previousActor=null;previousMotion=''},finishRound:()=>end.checked}
 }

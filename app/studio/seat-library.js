@@ -40,10 +40,25 @@ export async function libraryActors() {
 // Every live seat owns its viewer instance and skeleton. GLB images may be shared by the loader.
 export async function loadLibraryActor(def, group) {
   // Validate and resolve only the selected model, including material variants.
-  const response = await fetch("/api/studio-actor/"+encodeURIComponent(def.id.slice(libraryPrefix.length)));
-  if (!response.ok) throw Error("无法读取所选造型 " + def.name);
-  const actor = await response.json();
-  if (!actor.ready || !actor.url) throw Error(actor.error || "所选模型未就绪 " + def.name);
+  let actor;
+  if (/^local:[a-f0-9]{64}$/.test(def.id)) {
+    // A live seat candidate retains the local GLB until the actor leaves.
+    // Never treat a file as a catalog ID, or accept a URL from saved JSON.
+    if (!def.summary || !def.url?.startsWith('blob:') || new URL(def.url).origin!==location.origin)
+      throw Error("请先重新关联本机 GLB。");
+    const response=await fetch(def.url);
+    if(!response.ok)throw Error("无法读取本机 GLB。");
+    const data=await response.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');
+    if(def.id!=='local:'+hash)throw Error("入席模型与原演员不一致。");
+    actor={url:def.url};
+  } else {
+    if(!def.id?.startsWith(libraryPrefix))throw Error("无法识别席位模型来源。");
+    const response = await fetch("/api/studio-actor/"+encodeURIComponent(def.id.slice(libraryPrefix.length)));
+    if (!response.ok) throw Error("无法读取所选造型 " + def.name);
+    actor = await response.json();
+    if (!actor.ready || !actor.url) throw Error(actor.error || "所选模型未就绪 " + def.name);
+  }
   const viewer = document.createElement("model-viewer");
   viewer.className="loader";
   viewer.loading="eager";

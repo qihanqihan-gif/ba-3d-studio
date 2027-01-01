@@ -270,6 +270,8 @@ export async function prepareWalkSkirt(session, signal) {
   if (session.mode !== 'retarget' || session.clip !== 'Cafe_Walk') return null;
   const key = descriptor => String(descriptor.id || '').replace(/^r11:/, '');
   const donorId = key(session.donor);
+  // Frozen single-actor profiles have no entries for newly created or imported personal GLBs.
+  if (session.target.userOwned || session.target.sourceKind==='assembled' || key(session.target).startsWith('saved-')) return null;
   const library = await walkSkirtProfiles(donorId);
   signal.throwIfAborted();
   if (library?.version !== 1 || library.schema !== 'ani002.walk-skirt-fingerprint/v1' ||

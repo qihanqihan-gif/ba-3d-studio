@@ -1,4 +1,7 @@
 import { createLocalId } from '/shared/device-input.js';
+import {makeMenu,known,loadBuilt} from '/shared/actors58.js';
+import {recover60} from '/shared/join60.js';
+import {local48,title48,master48,keys48,ref48,assert48,apply48,change48} from '/shared/combo48.js';
 import {describeForm} from './gallery.js';
 import {createFreeActor} from './free-actor.js';
 import {motionBorrowOptions,jointOrderModeLabel} from './global-settings.js';
@@ -23,7 +26,7 @@ function modelOption(def, text = def.name) {
   return option;
 }
 
-export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, seatRoot, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange, rememberCamera, onAppearanceChange}) {
+export function setupCast({stage, scene, models, config, gallery, selectActor, action, changeMotion, draw, message, requestTick, furnitureAt, actorPlacementError, loadModel, reservedSeat, seatRoot, canShareSeat, onRelink, onNavigationChange, onManualActor, onActorLeaving, onPlacementChange, onLayoutEdit, canInterrupt, onClipStarted, onActorPaused, onActorResumed, onModelsChange, rememberCamera, onAppearanceChange, onTrialStopped}) {
   const live = new Map();
   const unavailable = new Map();
   const defs = new Map(models.filter(m => m.id.startsWith('r11:')).map(m => [m.id, m]));
@@ -39,7 +42,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   let borrowOptions=motionBorrowOptions();
   let fittingPanel=null;
   const motionPicker = createOptionPicker({id:'cafe-motion-picker'});
-  const actorName = () => live.get(selected)?.actor.name ?? '所选演员';
+  const actorName = () => live.has(selected) ? ([...live.keys()].indexOf(selected)+1)+' 号 · '+live.get(selected).actor.name : '所选演员';
   // An instance can move between its own rig, a borrowing rig and a seat rig.
   // Furniture can recreate all of its roots even when the seat ID is unchanged.
   function appearanceTarget(it) {
@@ -52,6 +55,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       ordinal:[...live.keys()].indexOf(id)+1,label:it.actor.name,root,clip:seated?'家具互动':actor.clip?.name||''} : null;
   }
   function followAppearance(it) {
+    if(it.row.model===local48)apply48(appearanceTarget(it)?.root,it.row.hiddenParts48);
     if (!fittingPanel?.hasChanges() || live.get(it.row.id)!==it) return;
     const target=appearanceTarget(it);
     if (target) fittingPanel.rebind(target.key,target.root);
@@ -60,7 +64,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   if (fittingHost) {
     fittingPanel=createFittingPanel({
       host:fittingHost, mobileAnchor:el('compact-fitting'), scene:'咖啡厅', changed:()=>{scene.queueRender();onAppearanceChange?.()},
-      current:()=>appearanceTarget(live.get(selected)), busy:()=>locked
+      current:()=>known(live.get(selected)?.row.model?.slice(6))?null:appearanceTarget(live.get(selected)), busy:()=>locked
     });
   }
   const sourceTrigger = bindPickerButton(sources,el('motion-gallery-open'),{
@@ -194,7 +198,37 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     const release=await retainLocal(def);
     try {
       const actor=await createFreeActor(def,world,clipIndex,loadActor,config,redraw);
-      return {...actor,dispose(){try{actor.dispose();}finally{release();}}};
+      let toneRoot=null,toneHandle=null,toneTurn=0,toneDisposed=false,tonePending=Promise.resolve();
+      async function setTone104Root(nextRoot){
+        if(nextRoot===toneRoot)return tonePending;
+        toneRoot=nextRoot;
+        const turn=++toneTurn;
+        toneHandle?.dispose();toneHandle=null;
+        tonePending=(async()=>{
+          if(toneDisposed||!nextRoot||!def.id?.startsWith('local:'))return;
+          try{
+            const {attachSavedTone104}=await import('/tone103.js');
+            if(toneDisposed||turn!==toneTurn)return;
+            const handle=attachSavedTone104({assetRef:{id:def.id,sha256:def.id.slice(6)},root:nextRoot,parser:actor.parser104,queueRender:redraw});
+            if(!handle)return;
+            if(toneDisposed||turn!==toneTurn){handle.dispose();return;}
+            toneHandle=handle;
+            await handle.ready;
+            if((toneDisposed||turn!==toneTurn)&&toneHandle===handle){handle.dispose();toneHandle=null;}
+          }catch(error){
+            if(!toneDisposed&&turn===toneTurn&&error?.name!=='AbortError')console.warn('已保存的肤色偏好未能应用，场景保留原色。');
+          }
+        })();
+        return tonePending;
+      }
+      const disposeActor=actor.dispose;
+      const wrapped={...actor,setTone104Root,dispose(){
+        if(toneDisposed)return;
+        toneDisposed=true;toneTurn++;toneRoot=null;toneHandle?.dispose();toneHandle=null;
+        try{disposeActor();}finally{release();}
+      }};
+      await wrapped.setTone104Root(actor.root);
+      return wrapped;
     } catch (error) {
       release();
       throw error;
@@ -222,6 +256,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   function showActor(it, borrowed) {
     it.actor.root.visible=!borrowed;
     if (it.motion) it.motion.root.visible=borrowed;
+    void it.actor.setTone104Root?.(borrowed&&it.motion?it.motion.root:it.actor.root);
     if(it.row.seatId===null)followAppearance(it);
   }
   function refreshMotion(it) {
@@ -285,6 +320,8 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       it.row.ownTime=saved ? saved.ownTime : it.row.time;
     }
     it.savedMotion=null;
+    it.borrowIntent=null;
+    it.borrowDowngraded=false;
     it.motion=candidate;
     Object.assign(it.row,{motionSource:id,clipIndex:index,time,playing:saved?.playing ?? it.row.playing});
     it.browse=true;
@@ -293,11 +330,15 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     showActor(it,true);
     previous?.dispose();
   }
-  function stopBorrow(id) {
+  function stopBorrow(id, options={}) {
     const it=live.get(id);
-    if (!it || it.row.seatId!==null || it.walking || it.waiting) return false;
+    if (!it) return false;
+    if (it.walking?.kind==='trial') stopTrialWalkInternal(id,'borrow-stop');
+    if (it.row.seatId!==null || it.walking || it.waiting) return false;
     const previous=it.motion;
+    const keepIntent=options.intent ?? null;
     if (previous) {
+      if (keepIntent) it.borrowIntent={...keepIntent,reason:options.reason ?? '借演已关闭，回退为本人动作。',at:Date.now()};
       const {ownClipIndex:clipIndex,ownTime:time}=it.row;
       if (clipIndex!==null) sampleClip(it,clipIndex,time);
       Object.assign(it.row,{motionSource:it.row.model,clipIndex,time,playing:it.row.playing && clipIndex!==null});
@@ -308,9 +349,11 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       previous.dispose();
     }
     it.savedMotion=null;
+    it.borrowDowngraded=Boolean(previous && keepIntent);
+    if (!keepIntent) it.borrowIntent=null;
     it.browse=false;
     motionChanged();
-    if (previous) message(it.actor.name+' 已切回本人动作。');
+    if (previous) message(it.actor.name+(it.borrowDowngraded?' 已回退为本人动作；原借演选择已保留但不会自动恢复。':' 已切回本人动作。'),Boolean(it.borrowDowngraded));
     return true;
   }
   function motionChanged() {
@@ -322,8 +365,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     const trial=motion.jointOrderMapped
       ? ' · 强制借播 · '+jointOrderModeLabel(motion.jointOrderBorrowMode)+' · '+motion.jointOrderMapped+' 对'
       : motion.jointOrderReason ? ' · '+motion.jointOrderReason : '';
-    return '实验性重定向 · '+motion.mapped+' 处骨骼匹配'+trial+
-      (!motion.mapped && !motion.jointOrderMapped ? '，模型保持静姿。' : '。');
+    return '实验借演'+(!motion.mapped && !motion.jointOrderMapped ? '，模型保持静姿。' : '。');
   }
   async function resetBorrowMenu(it) {
     if (!it.motion) return;
@@ -333,6 +375,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   function freePerformer(id,leavingSeat=null) {
     const it=live.get(id);
     if (!it) throw Error('找不到指定的场上演员。');
+    if(it.walking?.kind==='trial')stopTrialWalkInternal(id,'motion-change');
     if (it.row.seatId!==leavingSeat || it.walking || it.waiting) throw Error('请先让演员结束入席或找座。');
     return it;
   }
@@ -350,6 +393,8 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
         delete it.row.ownClipIndex;delete it.row.ownTime;
       }
       Object.assign(it.row,{motionSource:sourceId,clipIndex:index,time:0});
+      it.borrowIntent=null;
+      it.borrowDowngraded=false;
       it.browse=false;
     } else {
       await setBorrow(it,sourceId,index,0,assertActive);
@@ -393,6 +438,40 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     if (nativeRig?.wander) return clips[nativeRig.wander.index];
     return gaitIndex===null ? null : clips[gaitIndex];
   }
+  // H58 temporary preview. walking/pose are never serialized; row remains the save source.
+  const trialWalkTargets=new Set(['r11:jp42_gacha_arona','r11:jp42_gacha_plana']);
+  const trialWalkClipPattern=/(^|[_.\- ])(?:cafe[_.\- ]?)?walk(?:ing)?(?:[_.\- ]?\d+)?$/i;
+  function isTrialWalkClip(clip){return Boolean(clip&&trialWalkClipPattern.test(String(clip.name||'')));}
+  function trialWalkInfo(id){
+    const it=live.get(id),active=Boolean(it?.walking?.kind==='trial');
+    const base={special94:trialWalkTargets.has(it?.row.model),enabled94:!!borrowOptions.extremeBorrow,
+      blocked94:!!it&&(it.row.seatId!==null||!!it.waiting),available:false,active,clip:null,sourceName:'',sourceId:null,reason:'',mode:active?(it.walking.trialMode||'inplace'):null};
+    if(!it)return {...base,reason:'没有选中演员。'};
+    if(selected!==id)return {...base,reason:'请先选中场上的演员。'};
+    if(!trialWalkTargets.has(it.row.model))return {...base,reason:'仅阿罗娜和普拉娜可试走。'};
+    if(it.row.seatId!==null)return {...base,reason:'正在家具席位上，离席后才能试走。'};
+    if(it.waiting)return {...base,reason:'演员正在等座。'};
+    if(!borrowOptions.extremeBorrow)return {...base,reason:'实验开关未开启，不能试走。'};
+    if(it.walking&&it.walking.kind!=='trial')return {...base,reason:'演员正在行走中。'};
+    if(!it.motion)return {...base,reason:'尚未借用供体动作；先借用一段走路片段。'};
+    if(!it.motion.experimental)return {...base,reason:'当前借演不是已开启的实验性借演。'};
+    if(!isTrialWalkClip(it.motion.clip))return {...base,reason:'当前借用的片段不是走路片段。'};
+    if(!levelOnFloor(it.row))return {...base,reason:'落地摆正后才能试走。'};
+    return {available:true,active,clip:{name:it.motion.clip.name,index:it.motion.clip.index,duration:it.motion.clip.duration},
+      sourceName:defs.get(it.row.motionSource)?.name??'',sourceId:it.row.motionSource,reason:'',mode:active?(it.walking.trialMode||'inplace'):null};
+  }
+  function stopTrialWalkInternal(id,reason='stopped'){
+    const it=live.get(id);if(!it||it.walking?.kind!=='trial')return false;
+    const clipName=it.walking.clip?.name??'';it.walking=null;
+    try{if(it.row.seatId===null)refreshMotion(it);}
+    finally{place(it);controls();draw();scene.queueRender();if(it.row.seatId===null&&it.row.playing)requestTick();}
+    onTrialStopped?.(id,reason,clipName);return true;
+  }
+  function stopTrialAny(reason='stopped'){
+    let stopped=false;for(const it of [...live.values()])if(it.walking?.kind==='trial')stopped=stopTrialWalkInternal(it.row.id,reason)||stopped;return stopped;
+  }
+  function cancelTrialFor(id,reason='mutation'){const it=id?live.get(id):null;return it?.walking?.kind==='trial'?stopTrialWalkInternal(it.row.id,reason):false;}
+
   function sampleClip(it, index, time) {
     it.actor.selectClip(index);
     it.actor.sample(time);
@@ -449,13 +528,19 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       scene.model.add(world);
       actor.sample(it.row.time);
       if (restoreBorrow) {
-        it.savedMotion={motionSource:row.motionSource,clipIndex:row.clipIndex,time:row.time,playing:row.playing,
+        const intent={motionSource:row.motionSource,clipIndex:row.clipIndex,time:row.time,playing:row.playing,
           ownClipIndex:it.row.clipIndex,ownTime};
+        it.savedMotion={...intent};
         it.source=row.motionSource;
         try { await setBorrow(it,row.motionSource,row.clipIndex,row.time); }
-        catch (error) { warning=actor.name+' 暂用本人动作。'+error.message; }
+        catch (error) {
+          it.borrowIntent={...intent,reason:error.message,at:Date.now()};
+          it.borrowDowngraded=true;
+          warning=actor.name+' 暂用本人动作。'+error.message;
+        }
       }
       live.set(row.id,it);
+      if(row.model===local48)apply48(appearanceTarget(it)?.root,row.hiddenParts48);
       select(row.id);
     } catch (error) {
       it.motion?.dispose();actor.dispose();world.removeFromParent();throw error;
@@ -483,6 +568,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     const {hiddenVehicleNames:discardedHiddenVehicleNames,...appearanceRow}=oldRow;
     const nextRow = {...appearanceRow, model:modelId, modelName:def.name, seatId:null,
       motionSource:modelId, clipIndex:null, time:0};
+    delete nextRow.hiddenParts48;
     delete nextRow.ownClipIndex;
     delete nextRow.ownTime;
     let next = null;
@@ -537,6 +623,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   }
   function select(id) {
     if (id && !live.has(id)) return false;
+    for(const it of [...live.values()])if(it.walking?.kind==='trial'&&it.row.id!==id)stopTrialWalkInternal(it.row.id,'selection');
     selected=id;
     if (id) selectActor(id);
     else { controls(); draw(); }
@@ -666,6 +753,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     if(list.length!==ordinal+1)list.length=ordinal+1;
     selectValue(list,selected);
     el('cast-controls').hidden = !live.size;
+    borrow.textContent=it?'借用他人动作 · '+([...live.keys()].indexOf(it.row.id)+1)+' 号':'借用他人动作';
     const availableClips=it?.actor.clips??noClips;
     const activeClip=it?.motion?.clip ?? availableClips.find(clip=>clip.index===it?.row.clipIndex);
     el('actor-state').title=activeClip?.descriptionZh || '';
@@ -711,6 +799,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     list.disabled=busy;
     const seated=it?.row.seatId!==null;
     fittingPanel?.refresh();
+    if(fittingHost)fittingHost.toggleAttribute('data-assembled',!!known(it?.row.model?.slice(6)));
     for(const id of ['cast-focus','cast-rotate','cast-hide']) if(el(id)) el(id).disabled=busy || !it || seated;
     el('cast-remove').hidden=!it;
     el('cast-remove').disabled=busy || !it;
@@ -721,7 +810,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       hide.title=visibility?.supported?'仅处理已识别的载具节点，不影响身体、武器和衣物。':(visibility?.reason??'');
       hide.disabled=busy || !it || seated || !visibility?.supported;
     }
-    const temporary=Boolean(it?.waiting || it?.walking) && !canInterrupt?.(it.row.id);
+    const temporary=Boolean(it?.waiting || (it?.walking && it.walking.kind!=='trial')) && !canInterrupt?.(it.row.id);
     const preventMotion=busy || !it || seated || temporary;
     el('cast-toggle').disabled=preventMotion || (!it?.motion && !it?.actor.clips.length);
     clips.disabled=preventMotion || !it?.actor.clips.length;
@@ -741,6 +830,32 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     sources.disabled=preventMotion;
     sourceClips.disabled=preventMotion || !it?.sourceMenu?.length;
     sourceTrigger.refresh();
+    const slot94=el('motion-gallery-open'),opt94=sources.selectedOptions[0];
+    const url94=browsing&&opt94?.value?gallery.info(opt94).url:'';
+    const img94=slot94.querySelector('img');
+    if(img94?.getAttribute('src')!==url94){
+      img94?.remove();
+      if(url94){const image=new Image();image.alt='';image.onerror=()=>image.remove();image.src=url94;slot94.prepend(image);}
+    }
+    const quick=el('borrow94');
+    if(quick){
+      quick.hidden=!browsing||!it?.source||!borrowOptions.extremeBorrow||!trialWalkTargets.has(it?.row.model);
+      if(!quick.hidden){
+        let found=false;
+        for(const btn of quick.querySelectorAll('button')){
+          const opts=[...sourceClips.options].filter(o=>o.value!==''&&!o.disabled&&o.dataset.original===btn.dataset.raw);
+          btn.hidden=opts.length!==1;btn.disabled=sourceClips.disabled;
+          found=found||!btn.hidden;
+          btn.onclick=()=>{
+            if(live.get(selected)!==it||it.source!==sources.value||!borrowOptions.extremeBorrow||
+              sourceClips.disabled||btn.hidden||opts.length!==1||!sourceClips.contains(opts[0]))return;
+            sourceClips.value=opts[0].value;
+            sourceClips.dispatchEvent(new Event('change',{bubbles:true}));
+          };
+        }
+        quick.hidden=!found;
+      }
+    }
     ownTrigger.refresh();
     const note=el('field-clip-note');
     const meta=it&&!browsing&&!it.motion&&!seated&&defs.get(it.row.model)?.jp42;
@@ -752,6 +867,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   }
   async function manualActor(it) {
     if (!it) return false;
+    if(it.walking?.kind==='trial')stopTrialWalkInternal(it.row.id,'motion-change');
     try { await onManualActor?.(it.row.id); }
     catch (error) { message(error.message,true);return false; }
     return live.get(it.row.id)===it && !locked && it.row.seatId===null && !it.waiting && !it.walking;
@@ -769,6 +885,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     sources.onchange=async()=>{
       const it=live.get(selected), id=sources.value;
       if (!it || sources.disabled) return;
+      if(it.walking?.kind==='trial')stopTrialWalkInternal(it.row.id,'source-change');
       return changeMotion(it.row.id,async()=>{
         it.source=id;it.sourceMenu=[];
         try {
@@ -785,6 +902,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     sourceClips.onchange=async()=>{
       const it=live.get(selected), value=sourceClips.value;
       if (!value || !it?.source || sourceClips.disabled) return;
+      if(it.walking?.kind==='trial')stopTrialWalkInternal(it.row.id,'clip-change');
       const source=it.source, wasRoaming=it.walking?.kind==='wander';
       if (!borrowOptions.extremeBorrow && [it.row.model,source].some(id=>defs.get(id)?.motionPolicy==='native-only')){
         controls();
@@ -877,7 +995,9 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   }
   function move(changes,id=selected) {
     const it=live.get(id);
-    if (!it || it.row.seatId!==null || it.walking) return;
+    if (!it || it.row.seatId!==null) return;
+    if(it.walking?.kind==='trial')stopTrialWalkInternal(id,'placement');
+    if(it.walking)return;
     const row={...it.row,...changes};
     if (Object.keys(changes).every(key=>row[key]===it.row[key])) return true;
     const conflict=actorPlacementError(row,it.row);
@@ -889,10 +1009,12 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   const actorLimit = el('cast-limit');
   if (actorLimit) {
     const key = 'ba-room-manual-actor-limit';
+    let savedLimit = null;
     try {
       const saved = localStorage.getItem(key);
-      if (['0','2','4','8'].includes(saved)) actorLimit.value = saved;
+      if (['0','2','4','8'].includes(saved)) { actorLimit.value = saved; savedLimit = saved; }
     } catch { /* Browser storage can be disabled. */ }
+    if (savedLimit === null) actorLimit.value = '0';
     actorLimit.onchange = () => {
       try { localStorage.setItem(key, actorLimit.value); } catch {}
       controls();
@@ -929,6 +1051,55 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   // Public programmatic path used by the gallery's single-confirm action.
   // It intentionally shares the button path so limits, placement and persistence stay identical.
   const addFromCatalog = modelId => enterActor(false, modelId);
+  makeMenu(el('object-empty'),async(b,bytes)=>{
+    if(locked)throw Error('请等当前操作完成后再添加')
+    const id=await action(async()=>{
+      const file=new File([bytes],b.name+'.glb',{type:'model/gltf-binary'});
+      const record=await prepareLocalModel(file);
+      if(record.id!=='local:'+b.sha256)throw Error('组合文件与清单不符');
+      registerLocal({...record,name:b.name},file);
+      return addCatalogActor(false,record.id);
+    },{},true);
+    if(!id||!live.has(id))throw Error('演员未能入场，请检查人数限制或稍后再试。')
+    select(id);el('camera-focus').click()
+  });
+  async function resolve48(){
+    const file=new File([await master48()],title48+'.glb',{type:'model/gltf-binary'});
+    const record=await prepareLocalModel(file);
+    if(record.id!==local48 || record.summary.matchedBones!==19)throw Error('组合底模核验失败。');
+    registerLocal({...record,name:title48},file);
+  }
+  function fixture48(ref,active=true){
+    const it=live.get(ref?.id);
+    assert48(it?.row.model===local48?it:null,ref,it?.row.id);
+    if(active && it.row.id!==selected)throw Error('选中演员已改变。');
+    return it;
+  }
+  window.comboScene48=Object.freeze({
+    inspect:()=>({scene:'cafe',busy:locked,actors:[...live.values()].flatMap((it,i)=>{
+      if(it.row.model!==local48)return [];
+      const t=appearanceTarget(it);
+      return [{...ref48(it,it.row.id,i,t?.root,it.row.hiddenParts48,it.row.id===selected,
+        it.row.seatId?'家具互动':it.motion?.clip?.name||it.actor.clips.find(c=>c.index===it.row.clipIndex)?.name),
+        borrowed:!it.row.seatId&&!!it.motion,seat:it.row.seatId,source:it.row.seatId?null:it.row.motionSource}];
+    })}),
+    add:()=>action(async()=>{await resolve48();return addCatalogActor(false,local48);},{},true),
+    select:ref=>{if(locked)throw Error('请等待咖啡厅就绪。');select(fixture48(ref,false).row.id);},
+    set:(ref,keys)=>action(()=>{
+      const it=fixture48(ref);
+      change48(it.row,appearanceTarget(it)?.root,keys);
+      onLayoutEdit?.();scene.queueRender();requestTick();
+    },{actorId:ref.id},true),
+    own:(ref,name)=>action(async()=>{
+      const it=fixture48(ref),clip=it.actor.clips.find(c=>c.name===name);
+      if(!clip)throw Error('没有这个本人片段。');
+      if(it.row.seatId!==null)throw Error('请先离席。');
+      await onManualActor?.(it.row.id);
+      fixture48(ref);
+      await playClip(it.row.id,local48,clip.index);onLayoutEdit?.();
+    },{actorId:ref.id},true),
+    focus:ref=>{fixture48(ref);el('camera-focus').click();}
+  });
   list.onchange=()=>select(list.value||null);
   clips.onchange=async()=>{
     const it=live.get(selected);
@@ -956,6 +1127,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     await action(async()=>{
       const it=live.get(id);
       if(!it)return;
+      cancelTrialFor(id,'remove');
       await onActorLeaving(it.row);
       fittingPanel?.drop(id);
       it.motion?.dispose();it.actor.dispose();it.world.removeFromParent();live.delete(id);
@@ -1005,12 +1177,20 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
   window.addEventListener('ani002:global-applied',({detail})=>{
     borrowOptions=motionBorrowOptions({...borrowOptions,...detail});
     let changed=false;
+    stopTrialAny('experiment-change');
     for (const [id,it] of live) {
       if (!it.motion?.experimental) continue;
       if (borrowOptions.extremeBorrow) changed=it.motion.updateBorrow(borrowOptions,it.row.time)||changed;
-      else changed=stopBorrow(id)||changed;
+      else {
+        const intent={motionSource:it.row.motionSource,clipIndex:it.row.clipIndex,time:it.row.time,
+          playing:it.row.playing,ownClipIndex:it.row.ownClipIndex,ownTime:it.row.ownTime};
+        changed=stopBorrow(id,{intent,reason:'实验开关关闭，借演已回退为本人动作。'})||changed;
+      }
     }
     if (changed) controls();
+    const pending=[...live.values()].filter(it=>it.borrowDowngraded&&it.borrowIntent).length;
+    if (borrowOptions.extremeBorrow && pending)
+      message('实验已开启；有 '+pending+' 位演员的借演仍为回退状态，原选择已保留但不会自动复活，可重新选择动作来源或重载原存档恢复借演。',false);
   });
   controls(true);
   return {
@@ -1048,7 +1228,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
         jointOrderMapped:it.motion?.jointOrderMapped, jointOrderReason:it.motion?.jointOrderReason,
         jointOrderBorrowMode:it.motion?.jointOrderBorrowMode,
 
-        state:it.walking?(it.walking.kind==='seat'?'走向席位':'随机走动'):it.waiting?'等座待机':it.row.playing?'播放中':'个人已暂停'};
+        state:it.walking?(it.walking.kind==='seat'?'走向席位':it.walking.kind==='trial'?'试走预览':'随机走动'):it.waiting?'等座待机':it.row.playing?'播放中':'个人已暂停'};
     },
     performance(id) {
       const it=live.get(id);
@@ -1086,8 +1266,20 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       controls();scene.queueRender();requestTick();
       return true;
     },
+    trialWalkInfo,
+    trialWalkStart(id){
+      const info=trialWalkInfo(id);if(!info.available)throw Error(info.reason||'当前不能试走。');
+      const it=live.get(id);if(it.walking?.kind==='trial')return info;
+      stopTrialAny('other');it.waiting=null;
+      it.walking={kind:'trial',trialMode:'inplace',clip:it.motion.clip,time:it.row.time||0,phase:it.row.time||0,pose:null,nativeIdle:false,borrow:true};
+      controls();scene.queueRender();requestTick();return {...info,active:true,started:true};
+    },
+    trialWalkSetMode(id,mode){const it=live.get(id);if(it?.walking?.kind==='trial')it.walking.trialMode=mode==='line'?'line':'inplace';},
+    trialWalkStop(id=selected,reason='stopped'){return stopTrialWalkInternal(id,reason);},
+    trialWalkActive(id){return Boolean(live.get(id)?.walking?.kind==='trial');},
     startWalk(id, {kind='seat'}={}) {
       const it=live.get(id);
+      if(it?.walking?.kind==='trial')stopTrialWalkInternal(id,'walk');
       if (!it || it.row.seatId!==null || it.walking) throw Error('需要一位在场空闲的演员才能开始走路。');
       const clip=walkClip(it,kind==='wander');
       const nativeIdle=!!it.actor.nativeRig?.wander;
@@ -1134,6 +1326,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     setSeat(id, seatId=null) {
       const it=live.get(id);
       if (!it) return false;
+      if(it.walking?.kind==='trial')stopTrialWalkInternal(id,'seat');
       if (seatId!==null && liveHasSeat(seatId,id) && !canShareSeat?.(seatId,id)) throw Error('该席位已有演员。');
       if (it.row.seatId===seatId) {followAppearance(it);return true;}
       // The free clock and its play preference stay on the actor even across a save/reload.
@@ -1153,18 +1346,46 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
       return {id:def.id,name:def.name,summary:def.summary,sourceName:def.sourceName,url:def.url??null,library:Boolean(def.library),sessionFile:def.sessionFile??null};
     },
     choices:()=>[...live.values()].map((it,index)=>({id:it.row.id,name:(index+1)+' · '+it.actor.name+(fittingPanel?.suffix(String(it.row.id),String(it.row.model||'').replace(/^r11:/,''))||''),seatId:it.row.seatId})),
-    deselect(){if(selected!==null){selected=null;controls();}},
+    deselect(){if(selected!==null){stopTrialAny('deselect');selected=null;controls();}},
     current:()=>live.has(selected) ? visibleRow(live.get(selected)) : undefined,
     rows:()=>[...live.values()].filter(it=>it.row.seatId===null).map(it=>({...visibleRow(it)})),
-    save:()=>[...live.values()].map(({row:{seatId,...saved},savedMotion})=>({...saved,...savedMotion}))
-      .concat([...unavailable.values()]),
+    save:()=>[...live.values()].map(it=>{
+      const {row:{seatId,...saved}}=it;
+      if (it.motion) return {...saved,motionSource:it.row.motionSource,clipIndex:it.row.clipIndex,time:it.row.time,
+        ownClipIndex:it.row.ownClipIndex,ownTime:it.row.ownTime??0};
+      const own={...saved,motionSource:saved.model};
+      delete own.ownClipIndex; delete own.ownTime;
+      return own;
+    }).concat([...unavailable.values()]),
+    downgraded:()=>[...live.values()].filter(it=>it.borrowDowngraded&&it.borrowIntent).map(it=>({
+      id:it.row.id,name:it.actor.name,model:it.row.model,modelName:it.row.modelName??null,
+      actualSource:it.row.motionSource,actualClipIndex:it.row.clipIndex,intent:{...it.borrowIntent}
+    })),
     missing:()=>[...unavailable.values()].map(row=>({...row})),
     async restore(rows) {
       const failures=[];
       try { for(const def of await listLocalModels()) registerLocal(def); }
       catch { failures.push('浏览器暂时无法读取本机模型缓存'); }
+      for(const model of new Set(rows.flatMap(row=>[row.model,row.motionSource]))){
+        if(!model?.startsWith('local:')||model===local48||defs.has(model))continue
+        try{
+          const key=model.slice(6),item=known(key)||await recover60(key);
+          if(!item)continue;
+          const file=new File([await loadBuilt(item)],item.name+'.glb',{type:'model/gltf-binary'});
+          const record=await prepareLocalModel(file);
+          if(record.id!==model)throw Error('组合文件与存档不符。');
+          registerLocal({...record,name:item.name},file);
+        }catch(e){failures.push(e.message)}
+      }
+      if(rows.some(r=>r.model===local48||r.motionSource===local48)){
+        try{await resolve48();}catch(e){failures.push(e.message);}
+      }
       for(const row of rows) {
         try {
+          if('hiddenParts48' in row){
+            if(row.model!==local48)throw Error('外观与模型不匹配。');
+            row.hiddenParts48=keys48(row.hiddenParts48);
+          }
           const warning=await add(row);
           if (warning) failures.push(warning);
         }
@@ -1176,6 +1397,7 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     hasPlaying:()=>[...live.values()].some(canPlay),
     advance(delta) {
       for(const it of live.values()) {
+        if(it.walking?.kind==='trial')continue;
         if (!canPlay(it)) continue;
         const clock=it.waiting ?? it.row;
         const end=it.waiting ? null : nativeEnd(it);
@@ -1184,7 +1406,9 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
         else {
           try { it.motion.sample(next); }
           catch (error) {
-            stopBorrow(it.row.id);
+            const intent={motionSource:it.row.motionSource,clipIndex:it.row.clipIndex,time:it.row.time,
+              playing:it.row.playing,ownClipIndex:it.row.ownClipIndex,ownTime:it.row.ownTime};
+            stopBorrow(it.row.id,{intent,reason:error.message});
             message(it.actor.name+' 已回到本人动作。'+error.message,true);
             continue;
           }
@@ -1198,11 +1422,16 @@ export function setupCast({stage, scene, models, config, gallery, selectActor, a
     },
     // Called after the furniture and the free actors have both sampled this frame.
     fitting:fittingPanel,
-    syncAppearance:()=>fittingPanel?.tick(),
+    syncAppearance:()=>{
+      fittingPanel?.tick();
+      for(const it of live.values())if(it.row.model===local48 && it.row.hiddenParts48?.length)
+        apply48(appearanceTarget(it)?.root,it.row.hiddenParts48);
+    },
     hasAppearance:()=>Boolean(fittingPanel?.hasChanges()),
     inspect:()=>[...live.values()].map(it=>({...visibleRow(it),seatId:it.row.seatId??null,
+      downgraded:Boolean(it.borrowDowngraded),intent:it.borrowIntent?{...it.borrowIntent}:null,
       outfit:fittingPanel?.inspect(String(it.row.id),appearanceTarget(it)?.root)??null,
-      walking:it.walking ? {kind:it.walking.kind,clipIndex:it.walking.clip.index,time:it.walking.time} : null,
+      walking:it.walking ? {kind:it.walking.kind,clipIndex:it.walking.clip.index,time:it.walking.time,...(it.walking.kind==='trial'?{trialMode:it.walking.trialMode||'inplace',pose:it.walking.pose?{x:it.walking.pose.x,z:it.walking.pose.z,yaw:it.walking.pose.yaw}:null}:{})} : null,
       waiting:it.waiting ? {clipIndex:it.waiting.clip?.index ?? null,time:it.waiting.time} : null,
       details:visibleActor(it).inspect()})),
     modelChoices:()=>[...modelList.options].map(option=>defs.get(option.value)).filter(Boolean),

@@ -165,7 +165,7 @@ function renderSelfcheck(data){
 
   const looseCount=selfcheckCount(loose.count);
   const looseCard=selfcheckCard('零散未登记模型',looseCount?`${looseCount} 个未纳入目录`:'无','ready');
-  looseCard.append(selfcheckNode('p','selfcheck-note','素材目录里没登记的 GLB，只在这里可见，不进家具面板。'));
+  looseCard.append(selfcheckNode('p','selfcheck-note','这里统计各类 assets 子目录中未登记的 GLB。它们只在素材页显示。'));
   nodes.push(looseCard);
 
   lights.replaceChildren(...nodes);
@@ -177,16 +177,38 @@ function payload(data){
   $('#asset-root').textContent=state.settings.root||state.settings.defaultRoot||'使用程序默认素材库';
   $('#asset-meta').hidden=!state.assets.length&&!state.settings.root;
   $('#asset-count').textContent = [
-    `${state.assets.length} 项模型（含内置与已装扩展）`,
+    `${state.assets.length} 项模型（含正式素材与用户导入）`,
     data.voicePacks ? `${data.voicePacks} 个语音包` : '',
     data.audioFiles ? `${data.audioFiles} 个音频文件` : '',
   ].filter(Boolean).join(' · ');
   $('#asset-path').value=state.settings.root||'';
+  renderDropDiagnostics(data?.userDropDiagnostics);
   if(state.settings.source) $('#asset-manifest-source').value=state.settings.source;
   if(state.settings.warning)setStatus(state.settings.warning,'warn');
   updateFilters();render();
   applyWritable();
   renderSelfcheck(data);
+}
+function renderDropDiagnostics(diagnostics){
+  const box=$('#drop-diagnostics');
+  if(!box)return;
+  box.replaceChildren();
+  const total=Number(diagnostics?.total)||0;
+  const groups=Array.isArray(diagnostics?.groups)?diagnostics.groups:[];
+  if(!total||!groups.length){box.hidden=true;return}
+  const summary=document.createElement('summary');
+  summary.textContent=`有 ${total} 个 user 根目录文件未收录（查看原因）`;
+  box.append(summary);
+  const list=document.createElement('ul');
+  for(const group of groups){
+    if(!group||typeof group.reason!=='string'||!Array.isArray(group.files))continue;
+    const item=document.createElement('li');
+    const title=document.createElement('strong');
+    title.textContent=`${group.reason}：`;
+    item.append(title,document.createTextNode(group.files.filter(name=>typeof name==='string').join('、')));
+    list.append(item);
+  }
+  box.append(list); box.hidden=!list.children.length;
 }
 async function request(url,opts={}){const r=await fetch(url,opts);let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||`请求失败（${r.status}）`);return d}
 async function refresh(){
@@ -219,8 +241,19 @@ function applyWritable(){
   $('#preview-parallel').disabled=true;
   $('#preview-parallel').title='当前版本使用全页单离屏渲染器串行调度';
 }
-function visible(){return state.filter==='all'?state.assets:state.assets.filter(a=>a.kind===state.filter)}
-function updateFilters(){const c={all:state.assets.length,role:0,furniture:0};state.assets.forEach(a=>c[a.kind]=(c[a.kind]||0)+1);document.querySelectorAll('.filter').forEach(b=>{b.classList.toggle('active',b.dataset.kind===state.filter);b.querySelector('span').textContent=c[b.dataset.kind]??0})}
+function visible(){
+  if(state.filter==='personal')return state.assets.filter(a=>a.userOwned);
+  return state.filter==='all'?state.assets:state.assets.filter(a=>a.kind===state.filter)
+}
+function updateFilters(){
+  const c={all:state.assets.length,role:0,furniture:0,personal:0};
+  for(const a of state.assets){c[a.kind]=(c[a.kind]||0)+1;if(a.userOwned)c.personal++}
+  document.querySelectorAll('.filter').forEach(b=>{
+    const active=b.dataset.kind===state.filter;
+    b.classList.toggle('active',active); b.setAttribute('aria-pressed',String(active));
+    b.querySelector('span').textContent=c[b.dataset.kind]??0
+  })
+}
 function showThumbnail(art, asset) {
   const old = art.querySelector('img, .placeholder');
   const image = new Image();
@@ -247,6 +280,11 @@ function render() {
   more.hidden = rows.length === all.length;
   more.textContent = '显示更多（已显示 ' + rows.length + ' / ' + all.length + '）';
   $('#library-empty').hidden = rows.length > 0;
+  if(!rows.length){
+    const personal=state.filter==='personal';
+    $('#library-empty strong').textContent=personal?'还没有个人导入的模型':state.assets.length?'这个分类暂无模型':'先读取一个素材库';
+    $('#library-empty span').textContent=personal?'人物 GLB 放进 user 后点「刷新清单」。也可以从「导入本地素材」导入 GLB 或 ZIP。':'清单会显示角色、家具、场景和已有预览状态。';
+  }
   for (const a of rows) {
     const card = document.createElement('article');
     card.className = 'asset-card';
@@ -269,7 +307,7 @@ function render() {
     copy.className = 'asset-copy';
     const name = document.createElement('div');
     name.className = 'asset-name';
-    name.title = name.textContent = a.label || a.id;
+    name.title = name.textContent = (a.userOwned?'个人 · ':'')+(a.label || a.id);
     const sub = document.createElement('div');
     sub.className = 'asset-sub';
     const kind = document.createElement('span');
@@ -412,6 +450,13 @@ async function handleLauncherMessage({type,section}){
     await batchTask;
     await loadInitial();
   }else if(type==='ba-assets-open-section'){
+    if(section==='personal'){
+      const tab=$('.filter[data-kind="personal"]');
+      tab.click();
+      tab.focus({preventScroll:true});
+      tab.closest('.library-heading').scrollIntoView({block:'start'});
+      return;
+    }
     const id={local:'asset-path',community:'asset-manifest-source',previews:'batch-preview',generate:'batch-preview'}[section];
     if(!id)return;
     const target=$('#'+id);

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import struct
 from pathlib import Path, PurePosixPath
 import runpy
 import tempfile
@@ -12,6 +13,7 @@ from urllib.parse import urlsplit
 
 PACKAGE_ROOT = runpy.run_path(str(Path(__file__).with_name("paths.py")))["ROOT"]
 USER_DIR = Path(os.environ["STUDIO_STATE"]) if "STUDIO_STATE" in os.environ else PACKAGE_ROOT / "user"
+USER_IMPORT_ROOT = USER_DIR / "imports"
 SOURCES_FILE = USER_DIR / "asset-sources.json"
 INDEX_FILE = USER_DIR / "asset-index.json"
 
@@ -25,6 +27,9 @@ LOCK = threading.RLock()
 _snapshot = None
 _unregistered_snapshot = None
 FINGERPRINT_LIMIT = 512 * 1024 * 1024
+DROP_MODEL_LIMIT = 256 * 1024 * 1024
+DROP_JSON_LIMIT = 64 * 1024 * 1024
+_drop_validation_cache = {}
 
 
 def read_json(path, default):
@@ -122,19 +127,22 @@ def configure(root=None, source=None):
         return settings()
 
 
-def roots():
+def roots(*, include_imports=False):
     # Only discovery expands to the pinned, read-only library. Player imports,
     # previews and downloads continue using paths.py in the private workspace.
     choices = [package_assets()]
     mount = readonly_library66()
     if mount is not None:
         choices.append(mount)
-    if os.environ.get("BA_TRIAL_176"):
-        choices.append(Path(os.environ["BA_TRIAL_176"]))
+    # The whole user directory must never be treated as a library. Direct
+    # files are handled by scan() without following any subdirectories.
+    if include_imports and regular_directory(USER_IMPORT_ROOT)==USER_IMPORT_ROOT:
+        choices.append(USER_IMPORT_ROOT)
     root = settings()["root"]
     if root:
         choices.append(Path(root))
-    return tuple(dict.fromkeys(path for item in choices if (path := regular_directory(item)) is not None))
+    return tuple(dict.fromkeys(path for item in choices if (path := regular_directory(item)) is not None
+                               and ((include_imports and path==USER_IMPORT_ROOT) or not path.is_relative_to(USER_DIR))))
 
 
 def role_index_path(root):
@@ -308,17 +316,23 @@ def make_entry(path, kind, meta):
     except OSError:
         return None
     metadata = dict(meta or {})
+    metadata.pop("userOwned", None)  # only a verified private path can set this flag
     # This candidate has two materially different kinds of GLB: files shipped
     # with the library and files imported into the player-owned drop zone.  Do
     # not derive this from the generated local-* identity: an existing library
     # character can legitimately receive that identity too.
     player_assets = package_assets()
     try:
-        metadata["sourceKind"] = "persistent" if path.is_relative_to(player_assets) and not metadata.get("indexSha256") else "library"
+        if path.is_relative_to(USER_IMPORT_ROOT) or path.parent == USER_DIR:
+            metadata["sourceKind"] = "persistent"
+            metadata["userOwned"] = True
+            metadata["sourceLabel"] = "个人文件 · user" if path.parent == USER_DIR else "本地导入 · 用户库"
+        else:
+            metadata["sourceKind"] = "persistent" if path.is_relative_to(player_assets) and not metadata.get("indexSha256") else "library"
+            if metadata["sourceKind"] == "persistent":
+                metadata["sourceLabel"] = "本地导入 · 素材库"
     except (OSError, RuntimeError, ValueError):
         metadata["sourceKind"] = "unknown"
-    if metadata["sourceKind"] == "persistent":
-        metadata["sourceLabel"] = "本地导入 · 素材库"
     return {
         "path": path, "kind": kind, "label": meta.get("label") or path.stem,
         "assetId": meta.get("id"), "metadata": metadata,
@@ -326,15 +340,135 @@ def make_entry(path, kind, meta):
     }
 
 
+def direct_files():
+    """Only regular, first-level character files. Never recurse through player data."""
+    if regular_directory(USER_DIR) != USER_DIR:
+        return ()
+    try:
+        return tuple(path for f in sorted(USER_DIR.iterdir())
+                     if not f.name.startswith(".") and f.suffix.casefold() == ".glb"
+                     and (path := safe_file(USER_DIR, f.name, ".glb")) is not None)
+    except OSError:
+        return ()
+
+
+def validate_glb_json(chunk):
+    try:
+        document = json.loads(chunk.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError) as error:
+        raise ValueError("GLB JSON 无效") from error
+    if not isinstance(document, dict) or not isinstance(document.get("asset"), dict) or document["asset"].get("version") != "2.0":
+        raise ValueError("GLB 版本无效")
+    pending = [document]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            if "uri" in value:
+                raise ValueError("GLB 含外部资源 URI")
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return document
+
+
+def drop_reason(path, stamp):
+    """The picker and diagnostic panel share one verdict per file revision."""
+    cached = _drop_validation_cache.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    def inspect():
+        if stamp[0] > DROP_MODEL_LIMIT:
+            return "文件超过 256 MiB"
+        if stamp[0] < 20:
+            return "文件头不完整"
+        with path.open("rb") as stream:
+            sig, version, size, length, kind = struct.unpack("<4sIII4s", stream.read(20))
+            if sig != b"glTF" or version != 2:
+                return "需要 GLB 2.0 文件"
+            if size != stamp[0]:
+                return "文件长度不符，请确认已复制完成"
+            if kind != b"JSON" or length % 4 or length > min(size-20, DROP_JSON_LIMIT):
+                return "模型描述块无效或超过 64 MiB"
+            chunk = stream.read(length)
+            if len(chunk) != length:
+                return "模型描述不完整"
+            try:
+                doc = validate_glb_json(chunk)
+            except ValueError as error:
+                return "请将贴图和缓冲区内嵌到 GLB" if "URI" in str(error) else "模型描述无效"
+            if not isinstance(doc.get("meshes"), list) or not doc["meshes"]:
+                return "不含可用网格"
+            if stream.tell() < size:
+                size_bin, kind_bin = struct.unpack("<I4s", stream.read(8))
+                if kind_bin != b"BIN\0" or size_bin % 4 or stream.tell()+size_bin != size:
+                    return "内嵌数据块无效"
+            elif doc.get("buffers"):
+                return "缺少内嵌数据块"
+        return ""
+    try:
+        reason = inspect()
+        if stamp != direct_stamp(path):
+            return "文件正在变化，请稍后刷新"
+    except (OSError, ValueError, struct.error):
+        return "文件不完整或暂时无法读取"
+    _drop_validation_cache[path] = (stamp, reason)
+    return reason
+
+
+def valid_user_drop(path, stamp):
+    return not drop_reason(path, stamp)
+
+
+def user_drop_diagnostics():
+    groups = {}
+    with LOCK:
+        for path in direct_files():
+            try:
+                reason = drop_reason(path, direct_stamp(path))
+            except OSError:
+                continue
+            if reason:
+                groups.setdefault(reason, []).append(path.name)
+    return {"total": sum(map(len, groups.values())),
+            "groups": [{"reason": reason, "files": files} for reason, files in sorted(groups.items())]}
+
+
+def direct_stamp(path):
+    info = path.stat()
+    return (info.st_size, info.st_mtime_ns, info.st_ino)
+
+
 def scan(force=False):
     """Reuse a short-lived snapshot and persist an inexpensive file inventory."""
     global _snapshot
     with LOCK:
-        active_roots = roots()
-        if not force and _snapshot and _snapshot[0] == active_roots and monotonic() - _snapshot[1] < 3:
+        active_roots = roots(include_imports=True)
+        drops = {}
+        for path in direct_files():
+            try:
+                drops[path] = direct_stamp(path)
+            except OSError:
+                continue
+        signature = (active_roots, drops)
+        if not force and _snapshot and _snapshot[0] == signature and monotonic() - _snapshot[1] < 3:
             return _snapshot[2]
+        for path in _drop_validation_cache.keys() - drops.keys():
+            del _drop_validation_cache[path]
         found = {}
+        for path, stamp in drops.items():
+            if valid_user_drop(path, stamp) and (row := make_entry(path, "role", {})) is not None:
+                found[path] = row
         for root in active_roots:
+            # Personal models never contribute pack manifests, source IDs or overrides.
+            if root==USER_IMPORT_ROOT:
+                for kind, folder in (('role','角色'),('furniture','家具'),('scene','场景')):
+                    directory=regular_directory(root/folder)
+                    if directory is None or directory!=root/folder: continue
+                    for f in sorted(directory.iterdir()):
+                        if f.suffix.lower()!='.glb' or f.name.startswith('.'):continue
+                        path=safe_file(root,folder+'/'+f.name,'.glb')
+                        if path and (row:=make_entry(path,kind,{})): found[path]=row
+                continue
             formal = portable_rows(root)
             items = list(formal)
             roles, furniture = known_names(root)
@@ -360,8 +494,11 @@ def scan(force=False):
                 path = safe_file(root, relative, ".glb")
                 if path and path not in found and (record := make_entry(path, kind, meta)) is not None:
                     found[path] = record
+        for path in drops:
+            if path in found and USER_IMPORT_ROOT / "角色" / path.name in found:
+                found[path]["label"] += " · 直放"
         output = sorted(found.values(), key=lambda row: (row["kind"], row["label"].casefold(), str(row["path"])))
-        _snapshot = (active_roots, monotonic(), output)
+        _snapshot = (signature, monotonic(), output)
         saved = read_json(INDEX_FILE, {})
         saved = saved if isinstance(saved, dict) else {}
         entries = [
@@ -414,6 +551,7 @@ def unregistered(force=False):
             return _unregistered_snapshot[2]
         output = []
         for root in active_roots:
+            if root==USER_IMPORT_ROOT: continue
             known = {relative for relative, _kind, _meta in portable_rows(root)}
             roles, furniture = known_names(root)
             # 咖啡厅场景库/assets 里有一批和普通家具库同名的预制件副本（776 个里 666 个重名）。
@@ -522,7 +660,7 @@ def fingerprint(path):
 
 
 def voice_roots():
-    return [path for root in roots() for name in VOICE_NAMES
+    return [path for root in roots() if root!=USER_IMPORT_ROOT for name in VOICE_NAMES
             if (path := regular_directory(root / name)) is not None and path.is_relative_to(root)]
 
 

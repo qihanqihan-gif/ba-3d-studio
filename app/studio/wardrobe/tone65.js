@@ -137,7 +137,14 @@ export function componentColor(samples,reference,desired,face){
    near*3>=samples.length*2&&d.every(x=>x<=24)
   if(rgbDistance(color.rgb,reference.rgb)>4||(!softFace&&near<samples.length*.7)||
      d.filter(x=>x<=24).length<samples.length*.96||d.some(x=>x>32))return null
- }else if(near<samples.length*.9||d.some(x=>x>24))return null
+ }else{
+  const far=[]
+  for(let i=0;i<samples.length;i++)if(d[i]>24)far.push(samples[i])
+  // R27.042 042-C：主体是参考肤色，仅含少量明显更暗的烘焙花纹/阴影（如臂章）时仍按肤色处理。
+  const darkDetail=rgbDistance(color.rgb,reference.rgb)<=4&&samples.length>=12&&near>=samples.length*.9&&
+   far.length<=samples.length*.1&&far.every(s=>s.rgb.every((x,c)=>x<=reference.rgb[c]))&&Math.max(...d)<=80
+  if(near<samples.length*.9||(d.some(x=>x>24)&&!darkDetail))return null
+ }
  const src=color.rgb.map(x=>x/255),dst=desired.rgb.map(x=>x/255)
  const scale=src.map((base,c)=>{
    let low=base,high=base
@@ -166,7 +173,9 @@ function acceptedPart(mesh,reference,desired,face){
  }else{
   // Protect trim with a different near-white base colour.
   const anchor=chosen.reduce((a,b)=>a.mapped.near>b.mapped.near?a:b)
-  if(anchor.mapped.near<36)return []
+  // R27.042 042-C：整件都是参考肤色的小纯肤网格（如原脸/颈圈，32 样点）不因 36 样点锚点阈值被跳过。
+  const pureSkin=chosen.every(p=>p.mapped.near===p.samples.length&&rgbDistance(p.mapped.rgb,reference.rgb)<=2)
+  if(anchor.mapped.near<36&&!pureSkin)return []
   return chosen.filter(p=>rgbDistance(p.mapped.rgb,anchor.mapped.rgb)<=3)
  }
  return chosen

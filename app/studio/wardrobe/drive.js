@@ -4,6 +4,8 @@ import {modelBytes} from '/shared/load-progress.js'
 import {GLTFLoader} from '/vendor/GLTFLoader.js'
 import {MotionPlayer} from '/engine.js'
 import {buildAppearance} from '/shared/fitting-live.js'
+import {uniqueNodes} from '/shared/fitting-drive.js'
+import {hiddenMaskScale} from './look.js'
 import {experiments} from '/trial.js'
 export const clips={Cafe_Idle:'待机',Cafe_Walk:'走路',Cafe_Reaction:'互动',Formation_Idle:'编队待机',Formation_Pickup:'编队提起'}
 export const methods=['原切口','身体留颈','中段','头部留颈']
@@ -100,6 +102,20 @@ export async function create(actorId,headId,bodyId,donorId,{signal=new AbortCont
   stock=await buildAppearance({id:bodyId,root:body.gltf.scene},{head:bodyId,body:bodyId,dy:0,halo:true},catalog,signal,read)
   const {rig}=stock.observe58.body
   direct=experiments({head:appearance.observe58.head,body:{rig}})
+  // This private head copy is independent of the actor and body players.
+  // Respect any existing driver, ambiguous node or animated visibility.
+  const headUnit=appearance.observe58.head,spares=[]
+  if(headId!==actorId){
+   const actorNodes=uniqueNodes(actor.gltf.scene)
+   for(const [name,node] of uniqueNodes(headUnit.gltf.scene)){
+    if(!node?.isBone||actorNodes.has(name)||!/mask/i.test(name))continue
+    for(let parent=node.parent;parent;parent=parent.parent){
+     if(!/(?:_| )Head$/i.test(parent.name))continue
+     spares.push({node,rest:node.scale.clone()})
+     break
+    }
+   }
+  }
   const original=new T.Group();original.add(rig.base,rig.top)
   const list=donor.gltf.animations.flatMap((a,index)=>Object.hasOwn(clips,a.name)&&a.duration>0?[{index,name:a.name,duration:a.duration,tracks:a.tracks.length,kind:'embedded'}]:[])
   if(!list.length)throw Error('供体没有本次使用的五类动作')
@@ -112,6 +128,14 @@ export async function create(actorId,headId,bodyId,donorId,{signal=new AbortCont
      const id=i?bodyId:actorId
      const state=await p.set(desc(id),desc(donorId),clip,{playing:false})
      if(state.mode!==(id===donorId?'native':'retarget')||state.experimental||state.clipIndex!==clip.index||state.duration!==clip.duration)throw Error('供体或模式变化')
+    }
+    l.accessoryRules=[]
+    for(const {node,rest} of spares){
+     node.scale.copy(rest)
+     const scale=hiddenMaskScale(headUnit.gltf.animations,name,node.name,rest.toArray())
+     if(scale===null)continue
+     node.scale.setScalar(scale)
+     l.accessoryRules.push({node:node.name,clip:name,scale})
     }
     l.duration=clip.duration;l.clip=clip;l.time=0
    },

@@ -362,6 +362,11 @@ FILES.update({
     "/free-stage/": ("../free_stage/index.html", "text/html; charset=utf-8"),
     "/free-stage/stage.js": ("../free_stage/stage.js", "text/javascript; charset=utf-8"),
     "/free-stage/touch-stage.js": ("../free_stage/touch-stage.js", "text/javascript; charset=utf-8"),
+    "/free-stage/stageprops91.js": ("../free_stage/stageprops91.js", "text/javascript; charset=utf-8"),
+    "/carry104.js": ("../studio/carry104.js", "text/javascript; charset=utf-8"), "/studio/props.js": ("../studio/props.js", "text/javascript; charset=utf-8"),
+    "/tone65.js": ("../studio/wardrobe/tone65.js", "text/javascript; charset=utf-8"), "/tone65_v2.js": ("../studio/wardrobe/tone65_v2.js", "text/javascript; charset=utf-8"), "/tone103.js": ("../studio/wardrobe/tone103.js", "text/javascript; charset=utf-8"), "/studio/wrist61.js": ("../studio/wrist61.js", "text/javascript; charset=utf-8"),
+    "/studio/attachments.js": ("../studio/attachments.js", "text/javascript; charset=utf-8"),
+    "/studio/actor-cues.js": ("../studio/actor-cues.js", "text/javascript; charset=utf-8"),
     "/resources/": ("assets.html", "text/html; charset=utf-8"),
     "/asset-thumbnail.js": ("asset-thumbnail.js", "text/javascript; charset=utf-8"),
     "/asset-launcher.js": ("asset-launcher.js", "text/javascript; charset=utf-8"),
@@ -550,18 +555,7 @@ def _validate_asset_glb(data):
     json_length = struct.unpack_from("<I", data, 12)[0]
     if data[16:20] != b"JSON" or 20 + json_length > len(data):
         raise ValueError("GLB JSON 块无效")
-    try:
-        document = json.loads(data[20:20 + json_length].decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ValueError("GLB JSON 无效") from error
-    if not isinstance(document, dict) or document.get("asset", {}).get("version") != "2.0":
-        raise ValueError("GLB 版本无效")
-    def contains_uri(value):
-        if isinstance(value, dict):
-            return any(key == "uri" or contains_uri(item) for key, item in value.items())
-        return isinstance(value, list) and any(contains_uri(item) for item in value)
-    if contains_uri(document):
-        raise ValueError("GLB 含外部资源 URI")
+    ASSET_LIBRARY["validate_glb_json"](data[20:20 + json_length])
 
 
 def _asset_origin_ok(handler):
@@ -598,7 +592,8 @@ def preview_furniture():
         ]
     groups = defaultdict(list)
     for row in candidates:
-        groups[row["path"].stem.casefold()].append(row)
+        prefix = "user:furniture\0" if row.get("metadata", {}).get("userOwned") else ""
+        groups[prefix + row["path"].stem.casefold()].append(row)
     models = {}
     for stem, rows in groups.items():
         if len(rows) > 1:
@@ -620,7 +615,9 @@ def preview_furniture():
         digest = sha256(stem.encode("utf-8")).hexdigest()[:13]
         key = "preview-" + digest
         url = "/furnish/" + key + ".glb"
-        models[url] = (path, {"id": key, "name": item["label"], "furniture": url}, int(digest, 16))
+        personal = bool(item.get("metadata", {}).get("userOwned"))
+        name = ("个人 · " if personal else "") + item["label"]
+        models[url] = (path, {"id": key, "name": name, "furniture": url}, int(digest, 16))
     return models
 for asset, filename in {
     "three.module.js": "three.module.js",
@@ -927,7 +924,7 @@ class CatalogLibrary(BASE["Library"]):
                 row = {"id": "r11:" + ident, "name": source.get("label") or name,
                              "sourceName": name, "url": url, "library": True,
                              "aliases": source.get("aliases", [])}
-                for key in ("sourceKind", "sourceLabel"):
+                for key in ("sourceKind", "sourceLabel", "userOwned"):
                     if source.get(key):
                         row[key] = source[key]
                 if source.get("primaryClass"):
@@ -1147,7 +1144,18 @@ def studio_group_furniture(installed, origin):
                        "href":origin + RACING_PREVIEW["href"]+"?scene=race"})
     return scenes
 
+import gateway95 as gateway91
+ASSEMBLY60 = vars(gateway91)
+SHELF63 = BASE["SAVED65"]
+
 class Handler(BASE["Handler"]):
+    def cafe_json(self, status, obj, *, etag=None):
+        # The UI cancels the previous motion lookup when the query changes.
+        try:
+            return super().cafe_json(status, obj, etag=etag)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            self.close_connection = True
+
     def read_layout_bytes(self):
         for path in (self.server.layout, *self.server.legacy_layouts):
             try:
@@ -1352,6 +1360,7 @@ class Handler(BASE["Handler"]):
             "assets": assets, "voicePacks": voice_packs,
             "previewMatchPending": ASSET_PREVIEWS.needs_match(),
             "performancePreviews": PERFORMANCES.preview_counts(),
+            "userDropDiagnostics": ASSET_LIBRARY["user_drop_diagnostics"](),
             "audioFiles": ASSET_LIBRARY.get("raw_audio_count", lambda: 0)() if force else None,
             "selfcheck": self.asset_selfcheck(counts, voice_packs),
         }
@@ -1402,15 +1411,20 @@ class Handler(BASE["Handler"]):
                 if self.headers.get_content_type() != "application/octet-stream":
                     return self.cafe_json(415, {"error": "请选择本机 GLB 或 ZIP 文件"})
                 import_models = runpy.run_path(str(APP / "asset_import.py"))["import_models"]
-                folder = PATHS["asset_category"](kind)
+                # Imports are player-owned and must not modify the official
+                # asset root. Existing manually placed files remain readable
+                # through the normal scanner for backward compatibility.
+                folder = PATHS["user_asset_category"](kind)
                 with ASSET_LOCK:
                     # Buffer inside the lock: a second tab importing at the same
                     # moment must not add a second full-size body to memory.
                     data = self.rfile.read(size)
                     if len(data) != size:
                         raise ValueError("上传未读完，请重试")
+                    if not folder.is_absolute() or folder.resolve()!=folder or folder.parent!=PATHS["user_import_root"]():
+                        raise ValueError("素材目标位置无效")
                     folder.mkdir(parents=True, exist_ok=True)
-                    if not folder.resolve().is_relative_to(ASSET_ROOT.resolve()):
+                    if folder.resolve(strict=True)!=folder:
                         raise ValueError("素材目标位置无效")
                     result = import_models(data, name, folder, _validate_asset_glb, max_model_bytes=ASSET_MAX_BYTES)
                     ASSET_LIBRARY["scan"](force=True)
@@ -1454,6 +1468,10 @@ class Handler(BASE["Handler"]):
             return self.cafe_json(400, {"error": str(error)})
 
     def do_POST(self):
+        if self.path == "/api/my-actors":
+            return SHELF63.request(self, ASSEMBLY60, True)
+        if self.path == "/api/assembly60":
+            return ASSEMBLY60["post"](self)
         refresh_material_content(self.server)
         prefix = "/api/scene-control/"
         route = urlsplit(self.path).path
@@ -1590,7 +1608,8 @@ class Handler(BASE["Handler"]):
                 exported["previewImage"] = "/generated-furniture-preview/" + row["id"] + ".webp"
                 preview_by_path[path] = exported["previewImage"]
             rows.append(exported)
-            local_rows[path.stem.casefold()] = exported
+            if not path.is_relative_to(PATHS["user_import_root"]()):
+                local_rows[path.stem.casefold()] = exported
         localized = BASE["read_json"](localized_file) if localized_file.is_file() else {}
         ids = {row["id"] for row in rows}
         prefabs = {row["prefab"].casefold() for row in rows}
@@ -1676,6 +1695,23 @@ class Handler(BASE["Handler"]):
     def do_GET(self):
         request = urlsplit(self.path)
         route = request.path
+        if route == '/api/my-actors':
+            return SHELF63.request(self, ASSEMBLY60)
+        if route == '/api/assembly60':
+            return self.cafe_json(200,gateway91.live())
+        if route == '/shared/pair91.js':
+            return self.serve_static_file(APP / route[1:], "text/javascript; charset=utf-8")
+        if route == '/shared/join60.js':
+            return self.serve_static_file(APP / route[1:], "text/javascript; charset=utf-8")
+        if route == '/shared/save65.js':
+            return self.serve_static_file(APP / route[1:], "text/javascript; charset=utf-8")
+        if m := re.fullmatch(r'/api/assembly60/([a-f0-9]{64})',route):
+            if not self.local_asset_access(): return self.send_error(403)
+            return self.cafe_json(200,{'item':SHELF63.retrieve(m.group(1))[0] or ASSEMBLY60['recover'](m.group(1))})
+        if m := re.fullmatch(r'/assemblies60/([a-f0-9]{64})\.glb',route):
+            if not self.local_asset_access(): return self.send_error(403)
+            path = SHELF63.retrieve(m.group(1))[1] or ASSEMBLY60['asset'](m.group(1))
+            return self.serve_glb(path) if path else self.send_error(404)
         if BASE["JP42"]["handle"](self,route):
             return
         if _needs_material_refresh(route):
@@ -1752,6 +1788,10 @@ class Handler(BASE["Handler"]):
             _, assets = PERFORMANCES.native_previews()
             if path := assets.get(route):
                 return self.serve_glb(path)
+        if route in ("/shared/actors58.js", "/shared/borrow58.js", "/shared/append58.js", "/shared/desk58.js", "/shared/donor100.js", "/shared/object100.js"):
+            return self.serve_static_file(APP / route[1:], "text/javascript; charset=utf-8")
+        if route in ("/shared/combo48.js", "/shared/parts47.js"):
+            return self.serve_static_file(APP / route[1:], "text/javascript; charset=utf-8")
         if route.startswith("/shared/") and route.removeprefix("/shared/") in BASE["SHARED_UI"]:
             path = BASE["STATIC"][route]
             return self.serve_static_file(path, "text/javascript; charset=utf-8") if path.is_file() else self.send_error(404)
@@ -1790,8 +1830,6 @@ class Handler(BASE["Handler"]):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if route == "/api/trial71" and os.environ.get("BA_TRIAL_REVISION"):
-            return self.cafe_json(200, {"name":"R27.71","revision":os.environ.get("BA_TRIAL_REVISION","")})
         if route == "/trial-fitting":
             port = ensure_r11_server(self.server)
             self.send_response(302)
@@ -1874,7 +1912,7 @@ class Handler(BASE["Handler"]):
         if route == "/api/stage-actors":
             return self.cafe_json(200, {"actors": [
                 {"id": row["id"].removeprefix("r11:"), "label": row["name"], "sourceName": row["sourceName"],
-                 **{key: row[key] for key in ("primaryClass", "aliases", "icon") if key in row}}
+                 **{key: row[key] for key in ("primaryClass", "aliases", "icon","jp42","userOwned","sourceKind","sourceLabel","packId") if key in row}}
                 for row in BASE["JP42"]["gallery"]()+BASE["JP42"]["keep_base"](self.server.library.actor_choices())
             ]})
         if re.fullmatch(r"/stage-models/[\w~-]{1,100}", route):
@@ -2123,12 +2161,10 @@ if __name__ == "__main__":
     if CANDIDATE_CONTENT.is_file():
         dependencies.append(CANDIDATE_CONTENT)
     mode="workbench" if args.workbench else "cafe"
-    if os.environ.get('BA_TRIAL_REVISION'):
-        mode+='-trial71-'+os.environ['BA_TRIAL_REVISION']
     dependencies.append(APP / "shared/increment42.py")
     dependencies.append(APP / "shared/module66.py")
 
-    mode+="-0.4.1-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
+    mode+="-0.4.2-"+asset_version(BASE["JP42"]["actors"](),os.environ.get("ANI002_READ44"),
                                     os.environ.get("ANI002_LIBRARY66",""),BASE["JP42"]["status66"]())
     start="stages#studio"
     if args.lan_host:

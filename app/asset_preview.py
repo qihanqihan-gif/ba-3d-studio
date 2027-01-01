@@ -305,6 +305,8 @@ class AssetPreview:
             if record is None:
                 continue
             record["origin"] = "sample" if item.get("bundled") else meta.get("sourceKind", "library")
+            if meta.get('userOwned'): record['userOwned']=True
+            if meta.get('sourceLabel'): record['sourceLabel']=meta['sourceLabel']
             records[record["id"]] = record
         with self._lock:
             self._records = records
@@ -325,6 +327,7 @@ class AssetPreview:
             version = self._version_token(record)
             output.append({"id": record["id"], "kind": record["kind"], "label": record["label"],
                            "bytes": record["bytes"], "origin": record["origin"],
+                           **{k:record[k] for k in ('userOwned','sourceLabel') if k in record},
                            "previewUrl": url, "previewSource": "sidecar" if sidecar else "cache" if preview else None,
                            "modelUrl": f"/api/local-assets/model/{record['id']}?v={version}",
                            "previewGeneration": generation,

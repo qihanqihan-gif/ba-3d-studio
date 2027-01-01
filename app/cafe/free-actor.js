@@ -7,7 +7,18 @@ import {createMotionEffects} from '/motion-effects.js';
 // Each actor loads a separate scene and mixer through the same loader as furniture.
 // Keep array indices: two clips on one GLB can share a display name.
 export async function createFreeActor(def, world, clipIndex, loadModel, roomConfig, redraw) {
-  const {model:root, mixer, animations, releaseLoader} = await loadModel(def.url);
+  const {model:root, mixer, animations, releaseLoader,parser104} = await loadModel(def.url);
+  let held104;
+  if(def.id?.startsWith('local:') && parser104?.json?.asset?.extras?.assembly46){
+    try{
+      const {known}=await import('/shared/actors58.js')
+      const meta=known(def.id.slice(6))
+      if(meta?.body && 'local:'+meta.sha256===def.id){
+        const {carry104}=await import('/carry104.js')
+        held104=await carry104(root,parser104.json,{id:meta.body,parser:parser104})
+      }
+    }catch{ console.warn('未读取到本场组合的独立持物，保留原动作') }
+  }
   const clips = animations.map((clip,index)=>{
     const name=clip.name || 'animation_'+index;
     return {index, name, duration:clip.duration, ...def.motionText?.[name]};
@@ -64,6 +75,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     selected=index;
     previewParts(root,def.jp42,index);
     layers?.(animations[index].name);
+    held104?.choose(animations[index].name);
     action=mixer.clipAction(fieldPlayback(animations[index],def.jp42),root);
     action.reset().play();
     action.paused=true;
@@ -71,6 +83,7 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     if(appliedOffset)root.position.sub(appliedOffset);
   }
   function dispose() {
+    held104?.dispose();
     face58?.restore();
     effects?.dispose();
     mixer.stopAllAction();
@@ -97,12 +110,16 @@ export async function createFreeActor(def, world, clipIndex, loadModel, roomConf
     const fieldIdle=gaitIndex!=null ? clips.find(c=>/(?:^|_)idle$/i.test(c.name) && c.duration>0)?.index : null;
     // An explicit choice (including a saved pose) wins. A newly added walker
     // should start from ordinary rest, even if Idle_Fishing is listed first.
-    const initial=clipIndex ?? (nativeRig && !nativeRig.wander ? fieldIdle : null) ??
+    const pairedIdle93 = {"r11:jp42_gacha_arona":"Arona_Original_AroPla_Cacha_02_Idle","r11:jp42_gacha_plana":"Plana_Original_AroPla_Cacha_02_Idle"};
+    const restored93 = clipIndex==null && nativeRig && !nativeRig.wander && !def.wanderIdleClip &&
+      Object.hasOwn(pairedIdle93,def.id) ? clips.find(c=>c.name===pairedIdle93[def.id] &&
+      c.duration>0 && nativeRig.rule(c.index)?.loop===true)?.index : null;
+    const initial=clipIndex ?? restored93 ?? (nativeRig && !nativeRig.wander ? fieldIdle : null) ??
       (nativeIdle>=0 ? nativeIdle : null) ??
       preferred.map(name=>clips.find(c=>c.name===name)).find(Boolean)?.index ?? fieldIdle ?? clips[0]?.index;
     if (initial != null) selectClip(initial);
     return {
-      name:def.name, root, head, clips, selectClip, dispose, nativeRig, gaitIndex,
+      name:def.name, root, head, clips, selectClip, dispose, nativeRig, gaitIndex, parser104,
       sample(time, step=null) {
         if (!action) return;
         nativeRig?.wanderPose?.clear();

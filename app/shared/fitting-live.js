@@ -90,7 +90,10 @@ export async function buildAppearance(actor,pick,catalog,signal,read=readUnit){
    last=seam
    return seam
   }
-  return {root:actor.root,pick,pose,observe58:{combo,head,body},
+  const {createTone}=await import('./tone-adapter.js')
+  const tone=await createTone({bodyGroup:combo.group.children[0],headGroup:combo.group.children[1],bodyFaceRoot:body.rig.top,headFaceRoot:head.rig.top})
+  let toneReady=false
+  const skin={root:actor.root,pick,pose,observe58:{combo,head,body},
    // Compare the actual two pivots in actor-local space on inspection only.
    alignment(){
     if(!hip)return null
@@ -115,14 +118,28 @@ export async function buildAppearance(actor,pick,catalog,signal,read=readUnit){
    mount(){
     for(const mesh of new Set([...meshes,...lips])){masks.set(mesh,mesh.layers.mask);mesh.layers.mask=0}
     this.root.add(combo.group);mounted=true
+    if(!toneReady){
+     const result=tone.set(pick.tone||'off',pick.toneRule||'v1')
+     this.toneResult=result
+     if(result?.ok){pick.tone=result.mode||pick.tone||'off';pick.toneRule=result.ruleVersion?'v2':(pick.toneRule||'v1')}
+     toneReady=true
+    }
    },
+   setTone(mode,rule=this.pick.toneRule||'v1'){
+    const result=tone.set(mode,rule)
+    if(result?.ok){this.pick.tone=mode;this.pick.toneRule=rule;this.toneResult=result}
+    return result
+   },
+   get tone(){return tone},
    dispose(){
     if(disposed)return
     disposed=true
+    tone.dispose()
     if(mounted)combo.group.removeFromParent()
     for(const [mesh,mask] of masks)mesh.layers.mask=mask
     head.rig.mouth.reset()
     release(owned)
    }}
+  return skin
  }catch(e){release(owned);throw e}
 }
